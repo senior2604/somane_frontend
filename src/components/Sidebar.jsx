@@ -1,4 +1,6 @@
 import { Link, useLocation, useNavigate } from "react-router-dom";
+import { authService } from "../services/authService";
+import { clearSession } from "../services/session";
 import { 
   FiHome, 
   FiUsers, 
@@ -147,6 +149,37 @@ function DynamicMenuEntry({ menu, depth, location, isCollapsed, isMobile, openCa
         </div>
       )}
     </div>
+  );
+}
+
+export function SectionSidebar({ group, currentPath }) {
+  if (!group) return null;
+
+  const matches = (path) => currentPath === path || currentPath.startsWith(`${path}/`);
+  const activePath = group.links
+    .filter((item) => matches(item.path))
+    .sort((first, second) => second.path.length - first.path.length)[0]?.path;
+
+  return (
+    <aside className="somane-sidebar flex h-full w-60 shrink-0 flex-col border-r border-gray-200 bg-white text-gray-800">
+      <nav aria-label={`Navigation ${group.name}`} className="flex-1 space-y-1 overflow-y-auto px-3 py-3">
+        {group.links.map((item) => {
+          const Icon = item.Icon;
+          const active = item.path === activePath;
+          return (
+            <Link
+              key={item.path}
+              to={item.path}
+              aria-current={active ? "page" : undefined}
+              className={`flex min-h-10 items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors ${active ? "bg-violet-50 font-semibold text-violet-700" : "text-gray-700 hover:bg-gray-50 hover:text-violet-700"}`}
+            >
+              <Icon className="shrink-0" aria-hidden="true" />
+              <span className="min-w-0">{item.name}</span>
+            </Link>
+          );
+        })}
+      </nav>
+    </aside>
   );
 }
 
@@ -313,9 +346,11 @@ export default function Sidebar() {
   }, [configuration?.menus, location.pathname]);
 
   const handleLogout = () => {
-    localStorage.removeItem("authToken");
-    localStorage.removeItem("user");
-    navigate("/login");
+    // Invalide la session côté serveur puis efface toutes les clés locales.
+    const serverLogout = authService.logout();
+    clearSession();
+    navigate("/login", { replace: true });
+    serverLogout.catch(() => {});
   };
 
   const isActive = (path) => location.pathname === path;

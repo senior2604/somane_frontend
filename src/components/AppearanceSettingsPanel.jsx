@@ -24,6 +24,7 @@ const OPTIONS = {
   tooltipDelay: [[0, 'Immédiat'], [250, '250 ms'], [500, '500 ms'], [800, '800 ms']],
   tooltipPlacement: [['auto', 'Automatique'], ['top', 'Haut'], ['bottom', 'Bas'], ['left', 'Gauche'], ['right', 'Droite']],
   notificationPosition: [['right', 'À droite'], ['left', 'À gauche']],
+  traceabilityPosition: [['side', 'Sur le côté'], ['bottom', 'En bas'], ['hidden', 'Masquée']],
   notificationAnimation: [['slide', 'Glissement depuis le bord'], ['fade', 'Fondu'], ['none', 'Aucune']],
   notificationDuration: [[3000, '3 secondes'], [4500, '4,5 secondes'], [8000, '8 secondes'], [0, 'Jusqu’à fermeture']],
 };
@@ -144,6 +145,7 @@ export default function AppearanceSettingsPanel() {
           <PreferenceSelect label="Position des notifications" value={preferences.notificationPosition} options={OPTIONS.notificationPosition} onChange={(value) => updatePreference('notificationPosition', value)} />
           <PreferenceSelect label="Animation des notifications" value={preferences.notificationAnimation} options={OPTIONS.notificationAnimation} onChange={(value) => updatePreference('notificationAnimation', value)} />
           <PreferenceSelect label="Durée des notifications" value={preferences.notificationDuration} options={OPTIONS.notificationDuration} onChange={(value) => updatePreference('notificationDuration', Number(value))} />
+          <PreferenceSelect label="Panneau de traçabilité" value={preferences.traceabilityPosition} options={OPTIONS.traceabilityPosition} onChange={(value) => updatePreference('traceabilityPosition', value)} />
           <label className="somane-preference-field">
             <span className="somane-preference-field__label">Échelle des espacements</span>
             <span className="somane-font-scale">

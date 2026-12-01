@@ -20,7 +20,10 @@ import { useOptionalUi } from '../context/UiContext';
 import { apiClient } from '../services/apiClient';
 import { can } from '../services/securityAccess';
 import { readDeveloperMode, subscribeDeveloperMode, writeDeveloperMode } from '../services/developerMode';
+import { authService } from '../services/authService';
+import { clearSession } from '../services/session';
 import { getHeaderNavigation } from './headerNavigation';
+import { NAVIGATION_GROUPS } from '../config/navigationGroups';
 
 // ===== CONFIGURATION CENTRALISEE DES MODULES =====
 const MODULES_CONFIG = [
@@ -216,7 +219,16 @@ const MODULES_CONFIG = [
     path: "/hr",
     color: "rose",
     navigation: []
-  }
+  },
+  ...NAVIGATION_GROUPS.map((group) => ({
+    id: group.id,
+    name: group.name,
+    path: group.path,
+    defaultPath: group.links[0]?.path || group.path,
+    color: group.id === 'system' ? 'slate' : 'cyan',
+    navigation: [],
+    routePaths: group.links.map((item) => item.path),
+  })),
 ];
 
 // ===== UTILITAIRES DE COULEUR =====
@@ -478,6 +490,8 @@ export default function UnifiedHeader() {
     const isPathInModuleNavigation = (module) => module.navigation?.some((group) => (
       (group.path && location.pathname.startsWith(group.path)) ||
       group.items?.some((item) => location.pathname.startsWith(item.path))
+    )) || module.routePaths?.some((path) => (
+      location.pathname === path || location.pathname.startsWith(`${path}/`)
     ));
 
     const matched = MODULES_CONFIG.find((mod) => (
@@ -553,12 +567,12 @@ export default function UnifiedHeader() {
 
   // === DECONNEXION ===
   const handleLogout = () => {
-    localStorage.removeItem("authToken");
-    localStorage.removeItem("user");
-    localStorage.removeItem("currentEntite");
-    localStorage.removeItem("entiteActive");
-    localStorage.removeItem("entiteSelectedAt");
+    // Invalide la session côté serveur puis efface TOUTES les clés locales
+    // (access_token, refresh_token, user_data, sécurité, entité...).
+    const serverLogout = authService.logout();
+    clearSession();
     navigate("/login", { replace: true });
+    serverLogout.catch(() => {});
   };
 
   // === CHANGEMENT D'ENTITE ===
@@ -585,7 +599,21 @@ export default function UnifiedHeader() {
       <div className="somane-global-header__inner px-6">
         <div className="somane-global-header__row flex items-center justify-between">
           {/* GAUCHE - SIMPLIFIEE : Seulement icone menu */}
-          <div className="somane-global-header__module-picker flex items-center">
+          <div className="somane-global-header__module-picker flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => navigate(-1)}
+              title="Retour à la page précédente"
+              aria-label="Retour à la page précédente"
+              className="rounded-lg p-1 transition-colors hover:bg-gray-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-400"
+            >
+              <img
+                src="/somane-mark.png"
+                alt=""
+                aria-hidden="true"
+                className="somane-global-header__brand-mark"
+              />
+            </button>
             {/* Menu des modules */}
             <div className="relative" ref={modulesMenuRef}>
               <button
@@ -602,12 +630,6 @@ export default function UnifiedHeader() {
                 title={isOnEntitySelectionPage ? "Navigation desactivee sur cette page" : "Changer de module"}
                 disabled={isOnEntitySelectionPage}
               >
-                <img
-                  src="/somane-mark.png"
-                  alt=""
-                  aria-hidden="true"
-                  className="somane-global-header__brand-mark"
-                />
                 <span className="somane-global-header__module-name text-sm font-medium">{currentModule.name}</span>
                 <FiChevronDown size={14} className={`transition-transform ${showModules ? "rotate-180" : ""}`} />
               </button>
@@ -625,7 +647,7 @@ export default function UnifiedHeader() {
                         <button
                           key={module.id}
                           onClick={() => {
-                            navigate(module.path + (module.path === "/dashboard" ? "" : "/dashboard"));
+                            navigate(module.defaultPath || module.path + (module.path === "/dashboard" ? "" : "/dashboard"));
                             setShowModules(false);
                           }}
                           className={`somane-nav-menu__item w-full text-left px-4 py-2 text-sm transition-colors hover:bg-gray-50 ${
