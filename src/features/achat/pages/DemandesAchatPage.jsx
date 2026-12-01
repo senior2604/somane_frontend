@@ -2,22 +2,20 @@
 import React, { useMemo, useState, useEffect } from 'react';
 import { apiClient } from '../../../services/apiClient';
 import { useUi } from '../../../context/UiContext';
-import MetadataFieldDisplay from '../../../components/MetadataFieldDisplay';
+import UnifiedIndexPage from '../../../components/UnifiedIndexPage';
+import StatusBadge from '../../../components/StatusBadge';
+import RowActions from '../../../components/shared/RowActions';
+import { displayValue, formatDate } from '../../../utils/format';
 import { applyConfiguredListColumns, getConfiguredModelView } from '../../../services/metadataViews';
 import {
   FiPlus,
   FiEdit2,
   FiTrash2,
-  FiSearch,
   FiEye,
-  FiChevronLeft,
-  FiChevronRight,
   FiRefreshCw,
-  FiFilter,
   FiUser,
   FiBriefcase,
   FiCalendar,
-  FiCheckCircle,
   FiXCircle
 } from "react-icons/fi";
 import SomaneSelect from '../../../components/SomaneSelect';
@@ -33,6 +31,7 @@ export default function DemandesAchatPage() {
   const [societes, setSocietes] = useState([]);
   
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage, setItemsPerPage] = useState(10);
@@ -50,6 +49,7 @@ export default function DemandesAchatPage() {
   const fetchData = async () => {
     try {
       setLoading(true);
+      setError('');
       
       const [demandesResponse, utilisateursResponse, departementsResponse, societesResponse] = await Promise.all([
         apiClient.get('/achats/demandes-achat/').catch(() => ({ data: [] })),
@@ -58,13 +58,16 @@ export default function DemandesAchatPage() {
         apiClient.get('/societes/').catch(() => ({ data: [] }))
       ]);
 
-      setDemandes(demandesResponse.data || []);
-      setUtilisateurs(utilisateursResponse.data || []);
-      setDepartements(departementsResponse.data || []);
-      setSocietes(societesResponse.data || []);
+      const list = (payload) => (Array.isArray(payload) ? payload : payload?.results || payload?.data || []);
 
-    } catch (error) {
-      console.error('Erreur lors du chargement:', error);
+      setDemandes(list(demandesResponse.data));
+      setUtilisateurs(list(utilisateursResponse.data));
+      setDepartements(list(departementsResponse.data));
+      setSocietes(list(societesResponse.data));
+
+    } catch (requestError) {
+      console.error('Erreur lors du chargement:', requestError);
+      setError('Impossible de charger les demandes d\'achat.');
     } finally {
       setLoading(false);
     }
@@ -76,44 +79,34 @@ export default function DemandesAchatPage() {
     return item ? item.name : 'N/A';
   };
 
-  const formatDate = (dateString) => {
-    if (!dateString) return 'N/A';
-    return new Date(dateString).toLocaleDateString('fr-FR');
-  };
-
-  const getStatusBadge = (status) => {
-    const statusConfig = {
-      'brouillon': { label: 'Brouillon', color: 'bg-gray-100 text-gray-800' },
-      'en_cours': { label: 'En cours', color: 'bg-blue-100 text-blue-800' },
-      'valide': { label: 'Validé', color: 'bg-green-100 text-green-800' },
-      'annule': { label: 'Annulé', color: 'bg-red-100 text-red-800' }
-    };
-    const config = statusConfig[status] || { label: status, color: 'bg-gray-100 text-gray-800' };
-    return (
-      <span className={`inline-flex px-2 py-1 text-xs font-semibold rounded-full ${config.color}`}>
-        {config.label}
-      </span>
-    );
-  };
-
   const baseColumns = [
-    { id: 'name', label: 'N° Demande', value: (row) => row.name, render: (row) => <span className="font-medium text-gray-900">{row.name || 'N/A'}</span> },
-    { id: 'user', label: 'Demandeur', value: (row) => row.user || row.user_id, render: (row) => <div className="flex items-center"><FiUser className="mr-2 text-gray-400" size={16} /><span>{row.user?.username || row.user?.name || getReferenceName(utilisateurs, row.user_id)}</span></div> },
-    { id: 'department', label: 'Département', value: (row) => row.department || row.department_id, render: (row) => <div className="flex items-center"><FiBriefcase className="mr-2 text-gray-400" size={16} /><span>{row.department?.name || getReferenceName(departements, row.department_id)}</span></div> },
-    { id: 'company', label: 'Société', value: (row) => row.company || row.company_id, render: (row) => row.company?.name || row.company?.raison_sociale || getReferenceName(societes, row.company_id) },
-    { id: 'date_start', label: 'Date Début', value: (row) => row.date_start, render: (row) => <div className="flex items-center"><FiCalendar className="mr-2 text-gray-400" size={16} /><span>{formatDate(row.date_start)}</span></div> },
-    { id: 'state', label: 'Statut', value: (row) => row.state, render: (row) => getStatusBadge(row.state) },
-    { id: 'notes', label: 'Notes', value: (row) => row.notes, render: (row) => row.notes || '—' },
+    { id: 'name', label: 'N° Demande', minWidth: 130, value: (row) => row.name, render: (_, row) => <span className="font-medium text-gray-900">{row.name || 'N/A'}</span> },
+    { id: 'user', label: 'Demandeur', minWidth: 150, value: (row) => row.user?.username || row.user?.name || getReferenceName(utilisateurs, row.user_id), render: (_, row) => <div className="flex items-center"><FiUser className="mr-2 text-gray-400" size={16} /><span>{row.user?.username || row.user?.name || getReferenceName(utilisateurs, row.user_id)}</span></div> },
+    { id: 'department', label: 'Département', minWidth: 150, value: (row) => row.department?.name || getReferenceName(departements, row.department_id), render: (_, row) => <div className="flex items-center"><FiBriefcase className="mr-2 text-gray-400" size={16} /><span>{row.department?.name || getReferenceName(departements, row.department_id)}</span></div> },
+    { id: 'company', label: 'Société', minWidth: 150, value: (row) => row.company?.name || row.company?.raison_sociale || getReferenceName(societes, row.company_id), render: (_, row) => row.company?.name || row.company?.raison_sociale || getReferenceName(societes, row.company_id) },
+    { id: 'date_start', label: 'Date Début', width: 130, value: (row) => row.date_start, render: (_, row) => <div className="flex items-center"><FiCalendar className="mr-2 text-gray-400" size={16} /><span>{formatDate(row.date_start, 'N/A')}</span></div> },
+    { id: 'state', label: 'Statut', width: 110, value: (row) => row.state, render: (_, row) => <StatusBadge status={row.state} /> },
+    { id: 'notes', label: 'Notes', minWidth: 140, value: (row) => row.notes, render: (_, row) => displayValue(row.notes) },
+    {
+      id: 'actions',
+      label: 'Actions',
+      width: 108,
+      sortable: false,
+      value: () => '',
+      render: (_, row) => (
+        <RowActions
+          actions={[
+            { id: 'view', label: 'Voir détails', icon: <FiEye />, tone: 'info', onClick: () => { setSelectedItem(row); setShowDetailModal(true); } },
+            { id: 'edit', label: 'Modifier', icon: <FiEdit2 />, onClick: () => { setEditingItem(row); setShowForm(true); } },
+            { id: 'delete', label: 'Supprimer', icon: <FiTrash2 />, tone: 'danger', onClick: () => handleDelete(row.id) },
+          ]}
+        />
+      ),
+    },
   ];
   const columns = applyConfiguredListColumns(baseColumns, configuredList?.fields, {
     user: 'user', department: 'department', company: 'company',
   });
-  const renderConfiguredCell = (column, row) => {
-    const value = column.value ? column.value(row) : row[column.id];
-    return column.metadataField?.widget
-      ? <MetadataFieldDisplay value={value} field={column.metadataField} record={row} />
-      : column.render ? column.render(row) : (value ?? '—');
-  };
 
   // Filtrage et pagination
   const filteredData = demandes.filter(demande => {
@@ -124,11 +117,6 @@ export default function DemandesAchatPage() {
       (demande.state && demande.state.toLowerCase().includes(searchString))
     );
   });
-
-  const indexOfLastItem = currentPage * itemsPerPage;
-  const indexOfFirstItem = indexOfLastItem - itemsPerPage;
-  const currentItems = filteredData.slice(indexOfFirstItem, indexOfLastItem);
-  const totalPages = Math.ceil(filteredData.length / itemsPerPage);
 
   // Gestion des formulaires
   const handleSubmit = async (formData) => {
@@ -160,153 +148,42 @@ export default function DemandesAchatPage() {
     }
   };
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-violet-600"></div>
-      </div>
-    );
-  }
-
   return (
     <div className="space-y-6">
-      {/* En-tête de la page */}
-      <div className="flex justify-between items-center">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">Demandes d'Achat</h1>
-          <p className="text-gray-600 mt-1">Gestion des demandes d'achat internes</p>
-        </div>
-        <div className="flex gap-3">
-          <button
-            onClick={fetchData}
-            className="px-4 py-2 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50 flex items-center"
-          >
-            <FiRefreshCw className="mr-2" />
-            Actualiser
-          </button>
-          <button
-            onClick={() => setShowForm(true)}
-            className="bg-violet-600 text-white px-4 py-2 rounded-lg hover:bg-violet-700 flex items-center"
-          >
-            <FiPlus className="mr-2" />
-            Nouvelle Demande
-          </button>
-        </div>
-      </div>
-
-      {/* Barre de recherche et filtres */}
-      <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-4">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="relative flex-1">
-            <FiSearch className="absolute left-3 top-3 text-gray-400" />
-            <input
-              type="text"
-              placeholder="Rechercher par numéro, demandeur, statut..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-violet-500 focus:border-transparent"
-            />
-          </div>
-          <div className="flex items-center gap-4">
-            <SomaneSelect
-              value={itemsPerPage}
-              onChange={(e) => setItemsPerPage(Number(e.target.value))}
-              className="border border-gray-300 rounded-lg px-3 py-2"
-            >
-              <option value={5}>5 par page</option>
-              <option value={10}>10 par page</option>
-              <option value={25}>25 par page</option>
-              <option value={50}>50 par page</option>
-            </SomaneSelect>
-            <button className="px-4 py-2 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50 flex items-center">
-              <FiFilter className="mr-2" />
-              Filtres
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Table principale */}
-      <div className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="min-w-full divide-y divide-gray-200">
-            <thead className="bg-gray-50">
-              <tr>
-                {columns.map((column) => <th key={column.id} className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">{column.label}</th>)}
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                  Actions
-                </th>
-              </tr>
-            </thead>
-            <tbody className="bg-white divide-y divide-gray-200">
-              {currentItems.map((demande) => (
-                <tr key={demande.id} className="hover:bg-gray-50">
-                  {columns.map((column) => <td key={column.id} className="px-6 py-4 whitespace-nowrap">{renderConfiguredCell(column, demande)}</td>)}
-                  <td className="px-6 py-4 whitespace-nowrap">
-                    <div className="flex items-center gap-2">
-                      <button
-                        onClick={() => {
-                          setSelectedItem(demande);
-                          setShowDetailModal(true);
-                        }}
-                        className="text-blue-600 hover:text-blue-800 p-1 rounded hover:bg-blue-50"
-                        title="Voir détails"
-                      >
-                        <FiEye size={18} />
-                      </button>
-                      <button
-                        onClick={() => {
-                          setEditingItem(demande);
-                          setShowForm(true);
-                        }}
-                        className="text-violet-600 hover:text-violet-800 p-1 rounded hover:bg-violet-50"
-                        title="Modifier"
-                      >
-                        <FiEdit2 size={18} />
-                      </button>
-                      <button
-                        onClick={() => handleDelete(demande.id)}
-                        className="text-red-600 hover:text-red-800 p-1 rounded hover:bg-red-50"
-                        title="Supprimer"
-                      >
-                        <FiTrash2 size={18} />
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-
-        {/* Pagination */}
-        {totalPages > 1 && (
-          <div className="px-6 py-4 border-t border-gray-200 flex items-center justify-between">
-            <div className="text-sm text-gray-700">
-              Affichage de {indexOfFirstItem + 1} à {Math.min(indexOfLastItem, filteredData.length)} sur {filteredData.length} résultats
-            </div>
-            <div className="flex items-center space-x-2">
-              <button
-                onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
-                disabled={currentPage === 1}
-                className="p-2 border border-gray-300 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed hover:bg-gray-50"
-              >
-                <FiChevronLeft />
-              </button>
-              <span className="px-3 py-2 text-sm">
-                Page {currentPage} sur {totalPages}
-              </span>
-              <button
-                onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
-                disabled={currentPage === totalPages}
-                className="p-2 border border-gray-300 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed hover:bg-gray-50"
-              >
-                <FiChevronRight />
-              </button>
-            </div>
-          </div>
-        )}
-      </div>
+      <UnifiedIndexPage
+        title="Demandes d'Achat"
+        modelName="achats.PurchaseRequisition"
+        description="Gestion des demandes d'achat internes"
+        memoryKey="achats:demandes-achat:index"
+        rows={filteredData}
+        rowKey="id"
+        columns={columns}
+        loading={loading}
+        error={error}
+        onDismissError={() => setError('')}
+        emptyText="Aucune demande d'achat"
+        searchValue={searchTerm}
+        onSearchChange={(value) => { setSearchTerm(value); setCurrentPage(1); }}
+        searchPlaceholder="Rechercher par numéro, demandeur, statut..."
+        primaryAction={{
+          label: 'Nouvelle Demande',
+          icon: <FiPlus size={14} />,
+          onClick: () => { setEditingItem(null); setShowForm(true); },
+        }}
+        trailingActions={[
+          { id: 'refresh', label: 'Actualiser', icon: <FiRefreshCw size={13} />, onClick: fetchData },
+        ]}
+        onRowOpen={(row) => { setSelectedItem(row); setShowDetailModal(true); }}
+        selectable={false}
+        page={currentPage}
+        onPageChange={setCurrentPage}
+        pageSize={itemsPerPage}
+        onPageSizeChange={(value) => { setItemsPerPage(value); setCurrentPage(1); }}
+        pageSizeOptions={[5, 10, 25, 50]}
+        defaultSortColumn="date_start"
+        defaultSortDirection="desc"
+        footerText={`${filteredData.length} demande(s) d'achat`}
+      />
 
       {/* Modal de formulaire */}
       {showForm && (
@@ -490,11 +367,6 @@ function DemandeAchatDetailModal({ item, utilisateurs, departements, societes, o
   const getReferenceName = (list, id) => {
     const found = list.find(i => i.id === id);
     return found ? found.name : 'N/A';
-  };
-
-  const formatDate = (dateString) => {
-    if (!dateString) return 'N/A';
-    return new Date(dateString).toLocaleDateString('fr-FR');
   };
 
   return (

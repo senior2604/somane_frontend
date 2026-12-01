@@ -7,6 +7,7 @@ import {
 } from 'react-icons/fi';
 import { useEntity } from '../../../../context/EntityContext';
 import { commandesService, referentielsService, formatAmount } from '../../services';
+import { appendEditableRowOnTab } from '../../../../utils/appendEditableRowOnTab';
 
 // ==========================================
 // TOOLTIP (Strictement identique à Comptabilité)
@@ -302,17 +303,14 @@ export default function Create() {
 
   // ✅ TABULATION → NOUVELLE LIGNE (Sur le dernier champ saisissable : Taxe)
   const handleLastFieldTab = (e, lineIndex) => {
-    if (e.key === 'Tab' && !e.shiftKey) {
-      const isLast = lineIndex === formData.lines.length - 1;
-      if (isLast) {
-        e.preventDefault();
+    const isLast = lineIndex === formData.lines.length - 1;
+    if (appendEditableRowOnTab(e, { isLastRow: isLast })) {
         addLine();
         setTimeout(() => {
           // Focus sur le premier champ (Produit) de la nouvelle ligne
           const inputs = document.querySelectorAll(`tbody tr:last-child input[type="text"]`);
           if (inputs[0]) inputs[0].focus();
         }, 50);
-      }
     }
   };
 

@@ -8,6 +8,7 @@ import {
 } from 'react-icons/fi';
 import { useEntity } from '../../../../context/EntityContext';
 import { commandesService, referentielsService, formatAmount } from '../../services';
+import { appendEditableRowOnTab } from '../../../../utils/appendEditableRowOnTab';
 
 // ==========================================
 // TOOLTIP (Identique à Comptabilité)
@@ -313,16 +314,13 @@ export default function Show() {
 
   // ✅ TABULATION → NOUVELLE LIGNE
   const handleLastFieldTab = (e, lineIndex) => {
-    if (e.key === 'Tab' && !e.shiftKey) {
-      const isLast = lineIndex === (order?.order_line?.length || 0) - 1;
-      if (isLast) {
-        e.preventDefault();
+    const isLast = lineIndex === (order?.order_line?.length || 0) - 1;
+    if (appendEditableRowOnTab(e, { isLastRow: isLast, canAppend: !!order })) {
         addLine();
         setTimeout(() => {
           const firstInput = document.querySelector(`tbody tr:last-child input[type="text"]`);
           firstInput?.focus();
         }, 50);
-      }
     }
   };
 

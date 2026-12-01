@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { FiPlus, FiTrash2, FiCheck, FiPaperclip, FiUpload, FiCopy, FiRotateCcw, FiMoreVertical, FiSave, FiX } from 'react-icons/fi';
 import { apiClient } from '../../../../services/apiClient';
 import SomaneSelect from '../../../../components/SomaneSelect';
+import { appendEditableRowOnTab } from '../../../../utils/appendEditableRowOnTab';
 
 // ==========================================
 // COMPOSANT AUTOCOMPLETE RÉUTILISABLE
@@ -445,12 +446,9 @@ export default function LignesCommandeClientCreate() {
 
   // Gestion du Tab pour créer une nouvelle ligne
   const handleLastFieldTab = (e, lineIndex) => {
-    if (e.key === 'Tab' && !e.shiftKey) {
-      const isLastLine = lineIndex === formData.lines.length - 1;
-      const isLastField = e.target.name === 'montant' || e.target.id?.includes('montant');
-      
-      if (isLastLine && isLastField) {
-        e.preventDefault();
+    const isLastLine = lineIndex === formData.lines.length - 1;
+    const isLastField = e.target.name === 'montant' || e.target.id?.includes('montant');
+    if (isLastField && appendEditableRowOnTab(e, { isLastRow: isLastLine })) {
         addLine();
         
         setTimeout(() => {
@@ -462,7 +460,6 @@ export default function LignesCommandeClientCreate() {
             newRowInputs[0].focus();
           }
         }, 10);
-      }
     }
   };
 

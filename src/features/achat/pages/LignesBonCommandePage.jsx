@@ -2,21 +2,24 @@
 import React, { useMemo, useState, useEffect } from 'react';
 import { apiClient } from '../../../services/apiClient';
 import { useUi } from '../../../context/UiContext';
-import MetadataFieldDisplay from '../../../components/MetadataFieldDisplay';
+import UnifiedIndexPage from '../../../components/UnifiedIndexPage';
+import RowActions from '../../../components/shared/RowActions';
+import {
+  FilterClear,
+  FilterField,
+  FilterPanel,
+  FilterSelect,
+} from '../../../components/shared/FilterPanel';
+import { displayValue, formatCurrency, formatDate } from '../../../utils/format';
 import { applyConfiguredListColumns, getConfiguredModelView } from '../../../services/metadataViews';
 import {
   FiPlus,
   FiEdit2,
   FiTrash2,
-  FiSearch,
   FiEye,
-  FiChevronLeft,
-  FiChevronRight,
   FiRefreshCw,
-  FiFilter,
   FiPackage,
   FiCalendar,
-  FiDollarSign,
   FiXCircle
 } from "react-icons/fi";
 import SomaneSelect from '../../../components/SomaneSelect';
@@ -32,6 +35,7 @@ export default function LignesBonCommandePage() {
   const [taxes, setTaxes] = useState([]);
   
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage, setItemsPerPage] = useState(10);
@@ -81,35 +85,37 @@ export default function LignesBonCommandePage() {
     return bon ? bon.name : 'N/A';
   };
 
-  const formatCurrency = (amount) => {
-    return new Intl.NumberFormat('fr-FR', {
-      style: 'currency',
-      currency: 'XOF'
-    }).format(amount || 0);
-  };
-
-  const formatDate = (dateString) => {
-    if (!dateString) return 'N/A';
-    return new Date(dateString).toLocaleDateString('fr-FR');
-  };
-
   const baseColumns = [
-    { id: 'order', label: 'Bon Commande', value: (row) => row.order || row.order_id, render: (row) => <span className="font-medium text-gray-900">{row.order?.name || getBonCommandeName(row.order_id)}</span> },
-    { id: 'product', label: 'Article', value: (row) => row.product || row.product_id, render: (row) => <div className="flex items-center"><FiPackage className="mr-2 text-gray-400" size={16} /><span>{row.product?.name || getReferenceName(produits, row.product_id)}</span></div> },
-    { id: 'name', label: 'Description', value: (row) => row.name, render: (row) => <span className="text-sm text-gray-600">{row.name || 'N/A'}</span> },
-    { id: 'product_qty', label: 'Quantité', value: (row) => row.product_qty, render: (row) => <span className="font-medium">{row.product_qty || 0}</span> },
-    { id: 'price_unit', label: 'Prix Unit.', value: (row) => row.price_unit, render: (row) => formatCurrency(row.price_unit) },
-    { id: 'taxes', label: 'Taxes', value: (row) => row.taxes || row.taxes_id, render: (row) => Array.isArray(row.taxes) ? row.taxes.map((tax) => tax.name).join(', ') : Array.isArray(row.taxes_id) ? row.taxes_id.map((id) => getReferenceName(taxes, id)).join(', ') : 'N/A' },
-    { id: 'date_planned', label: 'Date Prévue', value: (row) => row.date_planned, render: (row) => <div className="flex items-center"><FiCalendar className="mr-2 text-gray-400" size={16} /><span>{formatDate(row.date_planned)}</span></div> },
-    { id: 'price_subtotal', label: 'Sous-total', value: (row) => row.price_subtotal, render: (row) => <span className="font-semibold">{formatCurrency(row.price_subtotal)}</span> },
+    { id: 'order', label: 'Bon Commande', minWidth: 140, value: (row) => row.order?.name || getBonCommandeName(row.order_id), render: (_, row) => <span className="font-medium text-gray-900">{row.order?.name || getBonCommandeName(row.order_id)}</span> },
+    { id: 'product', label: 'Article', minWidth: 160, value: (row) => row.product?.name || getReferenceName(produits, row.product_id), render: (_, row) => <div className="flex items-center"><FiPackage className="mr-2 text-gray-400" size={16} /><span>{row.product?.name || getReferenceName(produits, row.product_id)}</span></div> },
+    { id: 'name', label: 'Description', minWidth: 160, value: (row) => row.name, render: (_, row) => <span className="text-sm text-gray-600">{displayValue(row.name)}</span> },
+    { id: 'product_qty', label: 'Quantité', width: 100, numeric: true, value: (row) => row.product_qty, render: (_, row) => <span className="font-medium">{row.product_qty || 0}</span> },
+    { id: 'price_unit', label: 'Prix Unit.', width: 120, numeric: true, value: (row) => row.price_unit, render: (_, row) => formatCurrency(row.price_unit) },
+    { id: 'taxes', label: 'Taxes', minWidth: 140, value: (row) => Array.isArray(row.taxes) ? row.taxes.map((tax) => tax.name).join(', ') : Array.isArray(row.taxes_id) ? row.taxes_id.map((id) => getReferenceName(taxes, id)).join(', ') : '', render: (_, row) => {
+      if (Array.isArray(row.taxes)) return row.taxes.map((tax) => tax.name).join(', ') || '—';
+      if (Array.isArray(row.taxes_id)) return row.taxes_id.map((id) => getReferenceName(taxes, id)).join(', ') || '—';
+      return '—';
+    } },
+    { id: 'date_planned', label: 'Date Prévue', width: 130, value: (row) => row.date_planned, render: (_, row) => <div className="flex items-center"><FiCalendar className="mr-2 text-gray-400" size={16} /><span>{formatDate(row.date_planned, 'N/A')}</span></div> },
+    { id: 'price_subtotal', label: 'Sous-total', width: 130, numeric: true, value: (row) => row.price_subtotal, render: (_, row) => <span className="font-semibold">{formatCurrency(row.price_subtotal)}</span> },
+    {
+      id: 'actions',
+      label: 'Actions',
+      width: 108,
+      sortable: false,
+      value: () => '',
+      render: (_, row) => (
+        <RowActions
+          actions={[
+            { id: 'view', label: 'Voir détails', icon: <FiEye />, tone: 'info', onClick: () => { setSelectedItem(row); setShowDetailModal(true); } },
+            { id: 'edit', label: 'Modifier', icon: <FiEdit2 />, onClick: () => { setEditingItem(row); setShowForm(true); } },
+            { id: 'delete', label: 'Supprimer', icon: <FiTrash2 />, tone: 'danger', onClick: () => handleDelete(row.id) },
+          ]}
+        />
+      ),
+    },
   ];
   const columns = applyConfiguredListColumns(baseColumns, configuredList?.fields);
-  const renderConfiguredCell = (column, row) => {
-    const value = column.value ? column.value(row) : row[column.id];
-    return column.metadataField?.widget
-      ? <MetadataFieldDisplay value={value} field={column.metadataField} record={row} />
-      : column.render ? column.render(row) : (value ?? '—');
-  };
 
   // Filtrage et pagination
   const filteredData = lignes.filter(ligne => {
@@ -124,10 +130,35 @@ export default function LignesBonCommandePage() {
     return matchesSearch && matchesBon;
   });
 
-  const indexOfLastItem = currentPage * itemsPerPage;
-  const indexOfFirstItem = indexOfLastItem - itemsPerPage;
-  const currentItems = filteredData.slice(indexOfFirstItem, indexOfLastItem);
-  const totalPages = Math.ceil(filteredData.length / itemsPerPage);
+  const filterChips = selectedBon !== 'all'
+    ? [{ id: 'bon', label: `Bon : ${getBonCommandeName(Number(selectedBon))}` }]
+    : [];
+
+  const removeFilterChip = (chip) => {
+    if (chip.id === 'bon') {
+      setSelectedBon('all');
+      setCurrentPage(1);
+    }
+  };
+
+  const renderFilters = () => (
+    <FilterPanel>
+      <FilterField label="Bon de commande">
+        <FilterSelect
+          value={selectedBon}
+          onChange={(event) => { setSelectedBon(event.target.value); setCurrentPage(1); }}
+        >
+          <option value="all">Tous les bons</option>
+          {bonsCommande.map(bon => (
+            <option key={bon.id} value={bon.id}>{bon.name}</option>
+          ))}
+        </FilterSelect>
+      </FilterField>
+      {selectedBon !== 'all' && (
+        <FilterClear onClick={() => { setSelectedBon('all'); setCurrentPage(1); }} />
+      )}
+    </FilterPanel>
+  );
 
   // Gestion des formulaires
   const handleSubmit = async (formData) => {
@@ -159,164 +190,45 @@ export default function LignesBonCommandePage() {
     }
   };
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-violet-600"></div>
-      </div>
-    );
-  }
-
   return (
     <div className="space-y-6">
-      {/* En-tête de la page */}
-      <div className="flex justify-between items-center">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">Lignes de Bon de Commande</h1>
-          <p className="text-gray-600 mt-1">Gestion des lignes de commandes</p>
-        </div>
-        <div className="flex gap-3">
-          <button
-            onClick={fetchData}
-            className="px-4 py-2 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50 flex items-center"
-          >
-            <FiRefreshCw className="mr-2" />
-            Actualiser
-          </button>
-          <button
-            onClick={() => setShowForm(true)}
-            className="bg-violet-600 text-white px-4 py-2 rounded-lg hover:bg-violet-700 flex items-center"
-          >
-            <FiPlus className="mr-2" />
-            Nouvelle Ligne
-          </button>
-        </div>
-      </div>
-
-      {/* Barre de recherche et filtres */}
-      <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-4">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="relative flex-1">
-            <FiSearch className="absolute left-3 top-3 text-gray-400" />
-            <input
-              type="text"
-              placeholder="Rechercher par bon, produit, description..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-violet-500 focus:border-transparent"
-            />
-          </div>
-          
-          <div className="flex items-center gap-4">
-            <div>
-              <label className="text-sm text-gray-600 mr-2">Bon de commande:</label>
-              <SomaneSelect
-                value={selectedBon}
-                onChange={(e) => setSelectedBon(e.target.value)}
-                className="border border-gray-300 rounded-lg px-3 py-2"
-              >
-                <option value="all">Tous les bons</option>
-                {bonsCommande.map(bon => (
-                  <option key={bon.id} value={bon.id}>{bon.name}</option>
-                ))}
-              </SomaneSelect>
-            </div>
-            
-            <SomaneSelect
-              value={itemsPerPage}
-              onChange={(e) => setItemsPerPage(Number(e.target.value))}
-              className="border border-gray-300 rounded-lg px-3 py-2"
-            >
-              <option value={5}>5 par page</option>
-              <option value={10}>10 par page</option>
-              <option value={25}>25 par page</option>
-              <option value={50}>50 par page</option>
-            </SomaneSelect>
-          </div>
-        </div>
-      </div>
-
-      {/* Table principale */}
-      <div className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="min-w-full divide-y divide-gray-200">
-            <thead className="bg-gray-50">
-              <tr>
-                {columns.map((column) => <th key={column.id} className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">{column.label}</th>)}
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                  Actions
-                </th>
-              </tr>
-            </thead>
-            <tbody className="bg-white divide-y divide-gray-200">
-              {currentItems.map((ligne) => (
-                <tr key={ligne.id} className="hover:bg-gray-50">
-                  {columns.map((column) => <td key={column.id} className="px-6 py-4 whitespace-nowrap">{renderConfiguredCell(column, ligne)}</td>)}
-                  <td className="px-6 py-4 whitespace-nowrap">
-                    <div className="flex items-center gap-2">
-                      <button
-                        onClick={() => {
-                          setSelectedItem(ligne);
-                          setShowDetailModal(true);
-                        }}
-                        className="text-blue-600 hover:text-blue-800 p-1 rounded hover:bg-blue-50"
-                        title="Voir détails"
-                      >
-                        <FiEye size={18} />
-                      </button>
-                      <button
-                        onClick={() => {
-                          setEditingItem(ligne);
-                          setShowForm(true);
-                        }}
-                        className="text-violet-600 hover:text-violet-800 p-1 rounded hover:bg-violet-50"
-                        title="Modifier"
-                      >
-                        <FiEdit2 size={18} />
-                      </button>
-                      <button
-                        onClick={() => handleDelete(ligne.id)}
-                        className="text-red-600 hover:text-red-800 p-1 rounded hover:bg-red-50"
-                        title="Supprimer"
-                      >
-                        <FiTrash2 size={18} />
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-
-        {/* Pagination */}
-        {totalPages > 1 && (
-          <div className="px-6 py-4 border-t border-gray-200 flex items-center justify-between">
-            <div className="text-sm text-gray-700">
-              Affichage de {indexOfFirstItem + 1} à {Math.min(indexOfLastItem, filteredData.length)} sur {filteredData.length} résultats
-            </div>
-            <div className="flex items-center space-x-2">
-              <button
-                onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
-                disabled={currentPage === 1}
-                className="p-2 border border-gray-300 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed hover:bg-gray-50"
-              >
-                <FiChevronLeft />
-              </button>
-              <span className="px-3 py-2 text-sm">
-                Page {currentPage} sur {totalPages}
-              </span>
-              <button
-                onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
-                disabled={currentPage === totalPages}
-                className="p-2 border border-gray-300 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed hover:bg-gray-50"
-              >
-                <FiChevronRight />
-              </button>
-            </div>
-          </div>
-        )}
-      </div>
+      <UnifiedIndexPage
+        title="Lignes de Bon de Commande"
+        modelName="achats.PurchaseOrderLine"
+        description="Gestion des lignes de commandes"
+        memoryKey="achats:lignes-bon-commande:index"
+        rows={filteredData}
+        rowKey="id"
+        columns={columns}
+        loading={loading}
+        error={error}
+        onDismissError={() => setError('')}
+        emptyText="Aucune ligne de bon de commande"
+        searchValue={searchTerm}
+        onSearchChange={(value) => { setSearchTerm(value); setCurrentPage(1); }}
+        searchPlaceholder="Rechercher par bon, produit, description..."
+        primaryAction={{
+          label: 'Nouvelle Ligne',
+          icon: <FiPlus size={14} />,
+          onClick: () => { setEditingItem(null); setShowForm(true); },
+        }}
+        trailingActions={[
+          { id: 'refresh', label: 'Actualiser', icon: <FiRefreshCw size={13} />, onClick: fetchData },
+        ]}
+        filterChips={filterChips}
+        onRemoveFilterChip={removeFilterChip}
+        renderFilters={renderFilters}
+        onRowOpen={(row) => { setSelectedItem(row); setShowDetailModal(true); }}
+        selectable={false}
+        page={currentPage}
+        onPageChange={setCurrentPage}
+        pageSize={itemsPerPage}
+        onPageSizeChange={(value) => { setItemsPerPage(value); setCurrentPage(1); }}
+        pageSizeOptions={[5, 10, 25, 50]}
+        defaultSortColumn="date_planned"
+        defaultSortDirection="desc"
+        footerText={`${filteredData.length} ligne(s)`}
+      />
 
       {/* Modal de formulaire */}
       {showForm && (
