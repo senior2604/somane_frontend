@@ -66,16 +66,28 @@ export default function SomaneSelect({
     const rect = trigger.getBoundingClientRect();
     const gap = 4;
     const viewportPadding = 8;
-    const roomBelow = window.innerHeight - rect.bottom - viewportPadding - gap;
-    const width = Math.min(rect.width, window.innerWidth - viewportPadding * 2);
+    const roomBelow = Math.max(0, window.innerHeight - rect.bottom - viewportPadding - gap);
+    const roomAbove = Math.max(0, rect.top - viewportPadding - gap);
+    const expectedHeight = Math.min(240, options.length * 42 + 10);
+    const openAbove = roomBelow < expectedHeight && roomAbove > roomBelow;
+    const availableHeight = openAbove ? roomAbove : roomBelow;
+    const maxHeight = Math.min(expectedHeight, availableHeight);
+    const width = Math.min(
+      Math.max(rect.width, 180),
+      window.innerWidth - viewportPadding * 2,
+    );
     const left = Math.max(viewportPadding, Math.min(rect.left, window.innerWidth - width - viewportPadding));
+    const isInsideOverlay = trigger.closest('[role="dialog"][aria-modal="true"], .somane-overlay-backdrop');
     setPlacement({
       left,
       width,
-      maxHeight: Math.max(0, Math.min(240, roomBelow)),
-      top: rect.bottom + gap,
+      maxHeight,
+      top: openAbove ? Math.max(viewportPadding, rect.top - gap - maxHeight) : rect.bottom + gap,
+      zIndex: isInsideOverlay
+        ? 'calc(var(--somane-z-modal, 1050) + 1)'
+        : 'var(--somane-z-dropdown, 1030)',
     });
-  }, []);
+  }, [options.length]);
 
   const close = useCallback(() => {
     setOpen(false);

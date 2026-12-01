@@ -7,10 +7,17 @@ import React, {
   useState,
 } from 'react';
 import { createPortal } from 'react-dom';
+import HoverPreviewCard from './HoverPreviewCard';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useNotifications } from '../context/NotificationContext';
-import { isCorePage } from '../services/pageModule';
+import { useOptionalUi } from '../context/UiContext';
+import { useOptionalEntity } from '../context/EntityContext';
+import MetadataFieldDisplay from './MetadataFieldDisplay';
+import DataToolsDropdown from './DataToolsDropdown';
+import { resolveIndexViewConfiguration } from '../services/indexViewRegistry';
+import { exportRowsToCsv } from '../utils/exportTableRows';
 import { FeedbackState } from './FeedbackPrimitives';
+import { BiSortAlt2 } from 'react-icons/bi';
 import {
   FiArrowDown,
   FiArrowUp,
@@ -19,10 +26,13 @@ import {
   FiChevronRight,
   FiFilter,
   FiColumns,
+  FiDownload,
   FiList,
   FiMoreHorizontal,
   FiPlus,
+  FiPrinter,
   FiSearch,
+  FiStar,
   FiX,
 } from 'react-icons/fi';
 
@@ -37,6 +47,7 @@ const DEFAULT_COLUMN_WIDTH = 120;
 const MIN_COLUMN_WIDTH = 56;
 const SELECT_COLUMN_WIDTH = 44;
 const ACTION_COLUMN_WIDTH = 32;
+const FILTER_PANEL_WIDTH_EXTRA = 112;
 const DEFAULT_ROW_STRIPES = ['bg-white', 'bg-slate-50/70'];
 
 const PAGE_ROUTE_LABELS = [
@@ -60,6 +71,20 @@ const PAGE_ROUTE_LABELS = [
 ];
 
 const classNames = (...values) => values.filter(Boolean).join(' ');
+
+const getPlainText = (node) => {
+  if (node === null || node === undefined || typeof node === 'boolean') return '';
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map(getPlainText).join(' ');
+  if (React.isValidElement(node)) return getPlainText(node.props?.children);
+  return '';
+};
+
+const getColumnLabelText = (column) => (
+  getPlainText(column?.label).replace(/\s+/g, ' ').trim()
+  || getPlainText(column?.title).replace(/\s+/g, ' ').trim()
+  || String(column?.id || '')
+);
 
 const getPageLabelFromPath = (pathname) => {
   const match = PAGE_ROUTE_LABELS
@@ -125,6 +150,25 @@ const clearMemory = (key) => {
   } catch {}
 };
 
+const readSearchFavorites = (key) => {
+  if (!key || typeof window === 'undefined') return [];
+  try {
+    const stored = JSON.parse(window.localStorage.getItem(`somane:search-favorites:${key}`) || '[]');
+    return Array.isArray(stored) ? stored.filter((item) => item?.id && item?.name && item?.state) : [];
+  } catch {
+    return [];
+  }
+};
+
+const writeSearchFavorites = (key, favorites) => {
+  if (!key || typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(`somane:search-favorites:${key}`, JSON.stringify(favorites));
+  } catch (error) {
+    console.warn('[UnifiedIndexPage] Impossible de memoriser les favoris de recherche', error);
+  }
+};
+
 const readStoredPage = (key) => {
   if (typeof window === 'undefined') return null;
   try {
@@ -172,6 +216,16 @@ const readPreviousPages = (currentPath) => {
   return visitsBeforeCurrent.slice(-2);
 };
 
+const measurePanelPosition = (anchor, width) => {
+  const rect = anchor?.getBoundingClientRect();
+  if (!rect) return { top: 0, left: 0, width };
+  return {
+    top: rect.bottom + 5,
+    left: Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8)),
+    width,
+  };
+};
+
 const getValue = (row, column) => {
   if (typeof column.value === 'function') return column.value(row);
   return row?.[column.dataIndex || column.id];
@@ -195,6 +249,7 @@ const resolveButtonClass = (variant = 'default') => ({
  */
 export default function UnifiedIndexPage({
   title,
+  indexDefinition,
   rows = [],
   columns = [],
   rowKey = 'id',
@@ -218,21 +273,24 @@ export default function UnifiedIndexPage({
   searchValue,
   defaultSearchValue = '',
   onSearchChange,
-  searchPlaceholder = 'Rechercher...',
+  searchPlaceholder,
   searchActions = [],
   renderToolbarExtension,
   filterChips = [],
   onRemoveFilterChip,
   renderFilters,
   onFiltersOpen,
-  filterPanelWidth = 900,
+  filterPanelWidth,
   filterPanelCustomContent = false,
   groupByOptions,
   onGroupByChange,
+  favoriteState = {},
+  onApplyFavoriteState,
 
   primaryAction,
   leadingActions = [],
   trailingActions = [],
+  pageHeader = {},
   selectionActions = [],
   renderSelectionSummary,
 
@@ -245,6 +303,7 @@ export default function UnifiedIndexPage({
   onRowDoubleClick,
   getRowClassName,
   renderRow,
+  rowPreview,
   renderBody,
   renderContent,
   renderCollectionCard,
@@ -256,7 +315,7 @@ export default function UnifiedIndexPage({
   defaultPage = 1,
   onPageChange,
   pageSize,
-  defaultPageSize = 15,
+  defaultPageSize,
   total,
   serverSide = false,
   visibleColumnIds,
@@ -275,26 +334,77 @@ export default function UnifiedIndexPage({
   allowColumnSort = true,
 
   onBack,
-  showHistoryNavigation = true,
+  showHistoryNavigation = false,
   previousPageLabel,
   previousPagePath,
   lockMainScroll = true,
-  pullToHeader = 24,
   className = '',
   toolbarClassName = '',
-  viewModes = ['list', 'kanban'],
+  modelName,
+  viewModes,
+  defaultViewMode,
   viewModeLabels = {},
+  viewModeDefinitions = [],
+  viewModeRenderers = {},
   kanbanGroupBy,
   kanbanLayout = 'grid',
   disableGrouping = false,
   description,
-  pageSummary = [],
 }) {
+  const resolvedSearchPlaceholder = searchPlaceholder
+    || (indexDefinition?.features.search.enabled ? indexDefinition.features.search.placeholder : 'Rechercher...');
+  const resolvedDefaultPageSize = defaultPageSize
+    || (indexDefinition?.features.pagination.enabled ? indexDefinition.features.pagination.defaultPageSize : 15);
+  const resolvedTitleActions = pageHeader.actions;
+  const resolvedPageSummary = pageHeader.summary || [];
   const { notify } = useNotifications();
+  const ui = useOptionalUi();
+  const entityContext = useOptionalEntity();
+  const activeEntity = entityContext?.activeEntity || null;
+  const fallbackViewDefinitions = useMemo(() => {
+    const definitions = new Map([
+      ['list', { type: 'list' }],
+      ['kanban', { type: 'kanban' }],
+    ]);
+    viewModeDefinitions.forEach((definition) => {
+      const type = definition?.type || definition?.mode;
+      if (type) definitions.set(type, { ...definition, type });
+    });
+    Object.keys(viewModeRenderers).forEach((type) => {
+      if (!definitions.has(type)) definitions.set(type, { type });
+    });
+    return Array.from(definitions.values());
+  }, [viewModeDefinitions, viewModeRenderers]);
+  const metadataViewConfiguration = useMemo(() => (
+    modelName
+      ? resolveIndexViewConfiguration(ui?.configuration, modelName, fallbackViewDefinitions)
+      : null
+  ), [fallbackViewDefinitions, modelName, ui?.configuration]);
+  const supportedViewModes = useMemo(() => new Set([
+    'list',
+    'kanban',
+    ...Object.keys(viewModeRenderers),
+  ]), [viewModeRenderers]);
+  const configuredViewModes = useMemo(
+    () => viewModes || metadataViewConfiguration?.viewModes || ['list', 'kanban'],
+    [metadataViewConfiguration?.viewModes, viewModes],
+  );
+  const availableViewModes = useMemo(
+    () => configuredViewModes.filter((mode) => supportedViewModes.has(mode)),
+    [configuredViewModes, supportedViewModes],
+  );
+  const preferredDefaultViewMode = defaultViewMode
+    || metadataViewConfiguration?.defaultViewMode
+    || 'list';
+  const effectiveDefaultViewMode = availableViewModes.includes(preferredDefaultViewMode)
+    ? preferredDefaultViewMode
+    : availableViewModes[0] || 'list';
+  const availableViewDefinitions = viewModeDefinitions.length
+    ? viewModeDefinitions
+    : metadataViewConfiguration?.resolvedViews || [];
   const navigate = useNavigate();
   const location = useLocation();
-  const isCoreModulePage = isCorePage(location.pathname);
-  const effectivePullToHeader = isCoreModulePage ? 0 : pullToHeader;
+  const effectivePullToHeader = 24;
   const isAccountingModulePage = location.pathname.startsWith('/comptabilite/');
   const currentPagePath = `${location.pathname}${location.search}`;
   const resolvePreviousPages = useCallback(() => {
@@ -332,6 +442,11 @@ export default function UnifiedIndexPage({
   const columnsPanelRef = useRef(null);
   const saveTimerRef = useRef(null);
   const rowClickTimerRef = useRef(null);
+  const rowPreviewOpenTimerRef = useRef(null);
+  const rowPreviewCloseTimerRef = useRef(null);
+  const rowPreviewRequestRef = useRef(0);
+  const rowPreviewAbortRef = useRef(null);
+  const [activeRowPreview, setActiveRowPreview] = useState(null);
   const restoreScrollRef = useRef(null);
   const stateSnapshotRef = useRef(null);
   const dismissErrorRef = useRef(onDismissError);
@@ -365,7 +480,7 @@ export default function UnifiedIndexPage({
       : defaultSelectedRowKeys
   ));
   const [internalPage, setInternalPage] = useState(Number(initialMemory.page) || defaultPage);
-  const [internalPageSize] = useState(Number(initialMemory.pageSize) || defaultPageSize);
+  const [internalPageSize] = useState(Number(initialMemory.pageSize) || resolvedDefaultPageSize);
   const [internalColumnWidths, setInternalColumnWidths] = useState(() => (
     initialMemory.columnWidths && typeof initialMemory.columnWidths === 'object'
       ? initialMemory.columnWidths
@@ -378,7 +493,9 @@ export default function UnifiedIndexPage({
     return columns.filter((column) => column.defaultVisible !== false).map((column) => column.id);
   });
   const [internalSortColumn, setInternalSortColumn] = useState(
-    initialMemory.sortColumn || defaultSortColumn,
+    Object.prototype.hasOwnProperty.call(initialMemory, 'sortColumn')
+      ? initialMemory.sortColumn
+      : defaultSortColumn,
   );
   const [internalSortDirection, setInternalSortDirection] = useState(
     initialMemory.sortDirection || defaultSortDirection,
@@ -386,15 +503,30 @@ export default function UnifiedIndexPage({
   const [groupBy, setGroupBy] = useState(() => (
     Array.isArray(initialMemory.groupBy) ? initialMemory.groupBy : []
   ));
+  const [searchFavorites, setSearchFavorites] = useState(() => readSearchFavorites(resolvedMemoryKey));
+  const [activeFavoriteId, setActiveFavoriteId] = useState(initialMemory.searchFavoriteId || '');
+  const [favoriteRestoreState, setFavoriteRestoreState] = useState(initialMemory.favoriteRestoreState || null);
+  const [newFavoriteName, setNewFavoriteName] = useState('');
   const [viewMode, setViewMode] = useState(
-    viewModes.includes(initialMemory.viewMode) ? initialMemory.viewMode : 'list',
+    availableViewModes.includes(initialMemory.viewMode) ? initialMemory.viewMode : effectiveDefaultViewMode,
   );
+  const activeViewDefinition = availableViewDefinitions.find((definition) => definition.mode === viewMode);
+  useEffect(() => {
+    if (modelName && !availableViewModes.includes(viewMode)) {
+      setViewMode(effectiveDefaultViewMode);
+    }
+  }, [availableViewModes, effectiveDefaultViewMode, modelName, viewMode]);
   const [showFilters, setShowFilters] = useState(false);
   const [showColumns, setShowColumns] = useState(false);
-  const [filterPanelPosition, setFilterPanelPosition] = useState({ top: 0, left: 0 });
+  const [filterPanelPosition, setFilterPanelPosition] = useState({ top: 0, left: 0, width: 0 });
   const [columnsPanelPosition, setColumnsPanelPosition] = useState({ top: 0, left: 0 });
+
   const lastErrorRef = useRef('');
   const lastSuccessRef = useRef('');
+
+  useEffect(() => {
+    setSearchFavorites(readSearchFavorites(resolvedMemoryKey));
+  }, [resolvedMemoryKey]);
 
   useEffect(() => {
     if (!error) { lastErrorRef.current = ''; return; }
@@ -419,20 +551,30 @@ export default function UnifiedIndexPage({
   const currentSortColumn = controlledSortColumn !== undefined ? controlledSortColumn : internalSortColumn;
   const currentSortDirection = controlledSortDirection !== undefined ? controlledSortDirection : internalSortDirection;
   const groupingOptions = useMemo(() => (
-    groupByOptions || (renderBody ? [] : columns
-      .filter((column) => column.groupable === true)
-      .map((column) => ({ id: column.id, label: column.label || column.title || column.id })))
-  ), [columns, groupByOptions, renderBody]);
+    groupByOptions || (indexDefinition?.features?.grouping?.enabled
+      ? indexDefinition.features.grouping.fields.map(({ key, label }) => ({ id: key, label }))
+      : (renderBody ? [] : columns
+        .filter((column) => column.groupable === true)
+        .map((column) => ({ id: column.id, label: column.label || column.title || column.id }))))
+  ), [columns, groupByOptions, indexDefinition, renderBody]);
+  const activeSearchFavorite = searchFavorites.find((favorite) => favorite.id === activeFavoriteId) || null;
   const activeSearchChips = [
-    ...filterChips,
-    ...(!filterPanelCustomContent && groupBy.length ? [{
-      id: 'groupBy:chain',
-      label: groupBy.map((id) => (
-        groupingOptions.find((option) => (option.id || option.value) === id)?.label || id
-      )).join('  >  '),
-      kind: 'groupBy',
-      value: groupBy,
-    }] : []),
+    ...(activeSearchFavorite ? [{
+      id: `favorite:${activeSearchFavorite.id}`,
+      label: activeSearchFavorite.name,
+      kind: 'favorite',
+      value: activeSearchFavorite.id,
+    }] : [
+      ...filterChips,
+      ...(!filterPanelCustomContent && groupBy.length ? [{
+        id: 'groupBy:chain',
+        label: groupBy.map((id) => (
+          groupingOptions.find((option) => (option.id || option.value) === id)?.label || id
+        )).join('  >  '),
+        kind: 'groupBy',
+        value: groupBy,
+      }] : []),
+    ]),
   ];
   const searchExtraWidth = Math.min(
     Math.max(activeSearchChips.length + Math.max(groupBy.length - 1, 0) - 1, 0) * 52,
@@ -442,6 +584,29 @@ export default function UnifiedIndexPage({
   const activeColumns = useMemo(() => (
     columns.filter((column) => currentVisibleIds.includes(column.id))
   ), [columns, currentVisibleIds]);
+
+  const defaultHeaderActions = useMemo(() => ([
+    {
+      id: 'shared-page-actions',
+      render: () => <DataToolsDropdown compact items={[
+        {
+          id: 'print',
+          label: 'Imprimer la page',
+          icon: <FiPrinter size={15} aria-hidden="true" />,
+          onSelect: () => window.print(),
+        },
+        {
+          id: 'export',
+          label: serverSide ? 'Exporter les lignes chargées' : 'Exporter les résultats',
+          icon: <FiDownload size={15} aria-hidden="true" />,
+          onSelect: () => exportRowsToCsv(rows, activeColumns, title),
+        },
+      ]} />,
+    },
+  ]), [activeColumns, rows, serverSide, title]);
+  const titleActions = resolvedTitleActions === undefined
+    ? defaultHeaderActions
+    : (resolvedTitleActions || []);
 
   useLayoutEffect(() => {
     if (viewMode !== 'list') return undefined;
@@ -547,12 +712,15 @@ export default function UnifiedIndexPage({
 
   const changeSort = useCallback((column) => {
     if (!allowColumnSort || column.sortable === false) return;
-    const nextDirection = currentSortColumn === column.id && currentSortDirection === 'asc'
-      ? 'desc'
-      : 'asc';
-    if (controlledSortColumn === undefined) setInternalSortColumn(column.id);
-    if (controlledSortDirection === undefined) setInternalSortDirection(nextDirection);
-    onSortChange?.(column.id, nextDirection, column);
+    let nextSortColumn = column.id;
+    let nextDirection = 'asc';
+    if (currentSortColumn === column.id) {
+      if (currentSortDirection === 'asc') nextDirection = 'desc';
+      else nextSortColumn = null;
+    }
+    if (controlledSortColumn === undefined) setInternalSortColumn(nextSortColumn);
+    if (controlledSortDirection === undefined) setInternalSortDirection(nextSortColumn ? nextDirection : 'asc');
+    onSortChange?.(nextSortColumn, nextSortColumn ? nextDirection : null, column);
     if (page === undefined) setInternalPage(1);
     onPageChange?.(1);
     if (tableScrollRef.current) tableScrollRef.current.scrollTop = 0;
@@ -571,6 +739,27 @@ export default function UnifiedIndexPage({
     typeof document === 'undefined' ? content : createPortal(content, document.body)
   ), []);
 
+  const closeRowPreview = useCallback((delay = 450) => {
+    window.clearTimeout(rowPreviewOpenTimerRef.current);
+    window.clearTimeout(rowPreviewCloseTimerRef.current);
+    rowPreviewCloseTimerRef.current = window.setTimeout(() => {
+      rowPreviewRequestRef.current += 1;
+      rowPreviewAbortRef.current?.abort();
+      rowPreviewAbortRef.current = null;
+      setActiveRowPreview(null);
+      document.dispatchEvent(new CustomEvent('somane:row-preview-toggle', { detail: { open: false } }));
+    }, delay);
+  }, []);
+
+  useEffect(() => () => {
+    window.clearTimeout(rowPreviewOpenTimerRef.current);
+    window.clearTimeout(rowPreviewCloseTimerRef.current);
+    rowPreviewAbortRef.current?.abort();
+    rowPreviewAbortRef.current = null;
+    rowPreviewRequestRef.current += 1;
+    document.dispatchEvent(new CustomEvent('somane:row-preview-toggle', { detail: { open: false } }));
+  }, []);
+
   const buildMemoryState = useCallback(() => ({
     search: currentSearch,
     selectedRowKeys: rememberSelection ? currentSelectedKeys : [],
@@ -582,6 +771,8 @@ export default function UnifiedIndexPage({
     sortDirection: currentSortDirection,
     viewMode,
     groupBy,
+    searchFavoriteId: activeFavoriteId,
+    favoriteRestoreState,
     tableScrollTop: tableScrollRef.current?.scrollTop || 0,
     tableScrollLeft: tableScrollRef.current?.scrollLeft || 0,
     custom: memoryState,
@@ -593,6 +784,8 @@ export default function UnifiedIndexPage({
     currentSortColumn,
     currentSortDirection,
     currentVisibleIds,
+    activeFavoriteId,
+    favoriteRestoreState,
     groupBy,
     memoryState,
     rememberSelection,
@@ -606,11 +799,59 @@ export default function UnifiedIndexPage({
     writeMemory(resolvedMemoryKey, stateSnapshotRef.current?.() || {});
   }, [resolvedMemoryKey]);
 
+  const effectiveRowPreview = rowPreview;
+
+  const openRowPreview = useCallback((row, event) => {
+    if (!effectiveRowPreview?.render || !event?.currentTarget) return;
+    window.clearTimeout(rowPreviewOpenTimerRef.current);
+    window.clearTimeout(rowPreviewCloseTimerRef.current);
+    rowPreviewAbortRef.current?.abort();
+    rowPreviewAbortRef.current = null;
+    const requestId = rowPreviewRequestRef.current + 1;
+    rowPreviewRequestRef.current = requestId;
+    setActiveRowPreview(null);
+    const delay = Number.isFinite(effectiveRowPreview.delay) ? effectiveRowPreview.delay : 600;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const width = Math.min(effectiveRowPreview.width || 440, window.innerWidth - 24);
+    const pointerX = Number.isFinite(event.clientX) && event.clientX > 0 ? event.clientX : rect.left + Math.min(rect.width / 2, 160);
+    const pointerY = Number.isFinite(event.clientY) && event.clientY > 0 ? event.clientY : rect.top + Math.min(rect.height / 2, 24);
+    const anchor = { x: pointerX, y: pointerY, targetRect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height } };
+
+    rowPreviewOpenTimerRef.current = window.setTimeout(async () => {
+      setActiveRowPreview({ row, anchor, width, loading: Boolean(effectiveRowPreview.load), data: null, error: '' });
+      if (!effectiveRowPreview.load) return;
+      const controller = new AbortController();
+      rowPreviewAbortRef.current = controller;
+
+      try {
+        const data = await effectiveRowPreview.load(row, { signal: controller.signal });
+        if (!controller.signal.aborted && rowPreviewRequestRef.current === requestId) {
+          setActiveRowPreview((current) => current?.row === row ? { ...current, loading: false, data } : current);
+        }
+      } catch (previewError) {
+        if (!controller.signal.aborted && rowPreviewRequestRef.current === requestId) {
+          setActiveRowPreview((current) => current?.row === row
+            ? { ...current, loading: false, error: previewError?.message || 'Impossible de charger l’aperçu.' }
+            : current);
+        }
+      }
+    }, delay);
+  }, [effectiveRowPreview]);
+
+  const getRowPreviewProps = useCallback((row) => (effectiveRowPreview ? {
+    onMouseEnter: (event) => openRowPreview(row, event),
+    onMouseLeave: () => closeRowPreview(),
+    onFocus: (event) => openRowPreview(row, event),
+    onBlur: () => closeRowPreview(),
+  } : {}), [closeRowPreview, effectiveRowPreview, openRowPreview]);
+
   const toggleGroupBy = (id) => {
     const next = groupBy.includes(id)
       ? groupBy.filter((item) => item !== id)
       : [...groupBy, id];
     setGroupBy(next);
+    setActiveFavoriteId('');
+    setFavoriteRestoreState(null);
     onGroupByChange?.(next, groupingOptions);
     if (page === undefined) setInternalPage(1);
     onPageChange?.(1);
@@ -618,13 +859,70 @@ export default function UnifiedIndexPage({
 
   const clearGroupBy = () => {
     setGroupBy([]);
+    setActiveFavoriteId('');
+    setFavoriteRestoreState(null);
     onGroupByChange?.([], groupingOptions);
     if (page === undefined) setInternalPage(1);
     onPageChange?.(1);
   };
 
+  const saveSearchFavorite = () => {
+    const name = newFavoriteName.trim();
+    if (!name) return;
+    const favorite = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      name,
+      state: { search: currentSearch, groupBy, custom: favoriteState },
+    };
+    const nextFavorites = [favorite, ...searchFavorites];
+    setSearchFavorites(nextFavorites);
+    writeSearchFavorites(resolvedMemoryKey, nextFavorites);
+    setNewFavoriteName('');
+  };
+
+  const applySearchFavorite = (favorite) => {
+    setFavoriteRestoreState((previous) => previous || ({
+      search: currentSearch,
+      groupBy,
+      custom: favoriteState,
+    }));
+    setActiveFavoriteId(favorite.id);
+    const nextSearch = favorite.state.search || '';
+    const nextGroupBy = Array.isArray(favorite.state.groupBy) ? favorite.state.groupBy : [];
+    if (searchValue === undefined) setInternalSearch(nextSearch);
+    onSearchChange?.(nextSearch);
+    setGroupBy(nextGroupBy);
+    onGroupByChange?.(nextGroupBy, groupingOptions);
+    onApplyFavoriteState?.(favorite.state.custom || {});
+    if (page === undefined) setInternalPage(1);
+    onPageChange?.(1);
+    setShowFilters(false);
+  };
+
+  const removeAppliedSearchFavorite = () => {
+    if (favoriteRestoreState) {
+      if (searchValue === undefined) setInternalSearch(favoriteRestoreState.search || '');
+      onSearchChange?.(favoriteRestoreState.search || '');
+      const previousGroupBy = Array.isArray(favoriteRestoreState.groupBy) ? favoriteRestoreState.groupBy : [];
+      setGroupBy(previousGroupBy);
+      onGroupByChange?.(previousGroupBy, groupingOptions);
+      onApplyFavoriteState?.(favoriteRestoreState.custom || {});
+    }
+    setActiveFavoriteId('');
+    setFavoriteRestoreState(null);
+    if (page === undefined) setInternalPage(1);
+    onPageChange?.(1);
+  };
+
+  const removeSearchFavorite = (favoriteId) => {
+    if (favoriteId === activeFavoriteId) removeAppliedSearchFavorite();
+    const nextFavorites = searchFavorites.filter((favorite) => favorite.id !== favoriteId);
+    setSearchFavorites(nextFavorites);
+    writeSearchFavorites(resolvedMemoryKey, nextFavorites);
+  };
+
   const changeViewMode = (nextMode) => {
-    if (!viewModes.includes(nextMode)) return;
+    if (!availableViewModes.includes(nextMode)) return;
     setViewMode(nextMode);
     restoreScrollRef.current = { top: 0, left: 0 };
     writeMemory(resolvedMemoryKey, {
@@ -680,6 +978,8 @@ export default function UnifiedIndexPage({
     currentVisibleIds,
     groupBy,
     memoryState,
+    activeFavoriteId,
+    favoriteRestoreState,
     safePage,
     saveNow,
   ]);
@@ -736,10 +1036,13 @@ export default function UnifiedIndexPage({
 
   useEffect(() => {
     const handleOutsideClick = (event) => {
+      const target = event.target instanceof Element ? event.target : null;
+      const isSelectPopover = Boolean(target?.closest('.somane-select__menu'));
       if (
         showFilters
         && !filterPanelRef.current?.contains(event.target)
         && !filterButtonRef.current?.contains(event.target)
+        && !isSelectPopover
       ) setShowFilters(false);
       if (
         showColumns
@@ -751,19 +1054,31 @@ export default function UnifiedIndexPage({
     return () => document.removeEventListener('mousedown', handleOutsideClick);
   }, [showColumns, showFilters]);
 
-  const measurePanelPosition = (button, width) => {
-    const rect = button?.getBoundingClientRect();
-    if (!rect) return { top: 0, left: 0 };
-    return {
+  const updateFilterPanelPosition = useCallback(() => {
+    const searchBar = filterButtonRef.current?.closest('.somane-list-search');
+    const anchor = searchBar || filterButtonRef.current;
+    const measuredWidth = searchBar
+      ? searchBar.getBoundingClientRect().width
+      : (filterPanelWidth || 760);
+    const preferredWidth = measuredWidth + FILTER_PANEL_WIDTH_EXTRA;
+    const panelWidth = Math.min(Math.max(preferredWidth, 1), window.innerWidth - 16);
+    const rect = anchor?.getBoundingClientRect();
+    if (!rect) return;
+    setFilterPanelPosition({
       top: rect.bottom + 5,
-      left: Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8)),
-    };
-  };
+      left: Math.max(8, Math.min(
+        searchBar
+          ? rect.left + (rect.width - panelWidth) / 2
+          : rect.right - panelWidth,
+        window.innerWidth - panelWidth - 8,
+      )),
+      width: panelWidth,
+    });
+  }, [filterPanelWidth]);
 
   const openFilterPanel = () => {
     if (!showFilters) {
-      const panelWidth = Math.min(Math.max(filterPanelWidth, 600), window.innerWidth - 16);
-      setFilterPanelPosition(measurePanelPosition(filterButtonRef.current, panelWidth));
+      updateFilterPanelPosition();
       onFiltersOpen?.();
     }
     setShowColumns(false);
@@ -778,11 +1093,16 @@ export default function UnifiedIndexPage({
 
   useLayoutEffect(() => {
     if (!showFilters) return undefined;
+    const reposition = () => updateFilterPanelPosition();
+    window.addEventListener('resize', reposition);
     const frame = window.requestAnimationFrame(() => {
       if (filterPanelRef.current) filterPanelRef.current.scrollTop = 0;
     });
-    return () => window.cancelAnimationFrame(frame);
-  }, [showFilters]);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.removeEventListener('resize', reposition);
+    };
+  }, [showFilters, updateFilterPanelPosition]);
 
   useLayoutEffect(() => {
     if (!showColumns) return undefined;
@@ -941,16 +1261,16 @@ export default function UnifiedIndexPage({
   }, [activeColumns, allowColumnVisibility, columnWidths, selectable, tableViewportWidth]);
 
   const renderHeaderRow = (interactive) => (
-    <tr className="somane-list-table__header h-11 border-y border-gray-300 bg-gray-100 text-xs font-semibold text-gray-700">
+    <tr className="somane-list-table__header">
       {selectable && (
-        <th style={{ width: SELECT_COLUMN_WIDTH, minWidth: SELECT_COLUMN_WIDTH, maxWidth: SELECT_COLUMN_WIDTH }} className="group w-11 min-w-11 border-r border-gray-200 px-2 text-center transition-colors duration-150 hover:bg-purple-50 hover:text-purple-700">
+        <th data-column-select="true" style={{ width: SELECT_COLUMN_WIDTH, minWidth: SELECT_COLUMN_WIDTH, maxWidth: SELECT_COLUMN_WIDTH }} className="somane-list-table__select-cell">
           {interactive && (
             <input
               type="checkbox"
               checked={allDisplayedSelected}
               onChange={toggleDisplayedRows}
               aria-label="Selectionner les lignes affichees"
-              className="h-4 w-4 rounded border-gray-300 accent-teal-700 transition-transform duration-150 group-hover:scale-110"
+              className="somane-list-table__checkbox"
             />
           )}
         </th>
@@ -959,12 +1279,13 @@ export default function UnifiedIndexPage({
         <th
           key={column.id}
           style={columnWidthStyle(column)}
+          data-numeric={column.numeric || undefined}
+          onClick={() => changeSort(column)}
           aria-sort={currentSortColumn === column.id
             ? (currentSortDirection === 'desc' ? 'descending' : 'ascending')
-            : undefined}
+            : (allowColumnSort && column.sortable !== false ? 'none' : undefined)}
           className={classNames(
-            'somane-list-table__heading group relative border-r border-gray-200 px-3 text-left transition-colors duration-150 hover:bg-purple-50 hover:text-purple-700',
-            column.numeric && 'text-right',
+            'somane-list-table__heading',
             column.headerClassName,
           )}
           title={column.label}
@@ -972,45 +1293,51 @@ export default function UnifiedIndexPage({
           {allowColumnSort && column.sortable !== false ? (
             <button
               type="button"
-              onClick={() => changeSort(column)}
               className={classNames(
-                'flex w-full cursor-pointer items-center gap-1 overflow-hidden transition-transform duration-150 group-hover:-translate-y-px',
-                column.numeric ? 'justify-end text-right' : 'justify-start text-left',
+                'somane-list-table__sort-button',
               )}
-              title={`Trier par ${column.label}`}
+              title={currentSortColumn !== column.id
+                ? `Trier ${column.label} par ordre croissant`
+                : currentSortDirection === 'asc'
+                  ? `Trier ${column.label} par ordre décroissant`
+                  : `Annuler le tri de ${column.label}`}
+              aria-label={currentSortColumn !== column.id
+                ? `Trier ${column.label} par ordre croissant`
+                : currentSortDirection === 'asc'
+                  ? `Trier ${column.label} par ordre décroissant`
+                  : `Annuler le tri de ${column.label}`}
             >
               <span className="truncate">{column.label}</span>
               {currentSortColumn === column.id ? (
                 currentSortDirection === 'desc'
-                  ? <FiArrowDown className="shrink-0 text-purple-700" size={12} />
-                  : <FiArrowUp className="shrink-0 text-purple-700" size={12} />
+                  ? <FiArrowDown className="somane-list-table__sort-icon" size={12} />
+                  : <FiArrowUp className="somane-list-table__sort-icon" size={12} />
               ) : (
-                <FiArrowUp className="shrink-0 text-gray-400 opacity-0 transition-opacity duration-150 group-hover:opacity-70" size={11} />
+                <BiSortAlt2 className="somane-list-table__sort-hint" size={13} />
               )}
             </button>
           ) : (
-            <span className="block truncate transition-transform duration-150 group-hover:-translate-y-px">{column.label}</span>
+            <span>{column.label}</span>
           )}
           {interactive && allowColumnResize && (
             <button
               type="button"
               aria-label={`Redimensionner ${column.label}`}
               onMouseDown={(event) => startColumnResize(event, column.id)}
-              className="group absolute -right-1 top-0 z-10 h-full w-2 cursor-col-resize bg-transparent"
+              className="somane-list-table__resize-handle"
             >
-              <span className="absolute right-1 top-0 h-full w-px bg-transparent group-hover:bg-purple-400" />
             </button>
           )}
         </th>
       ))}
       {allowColumnVisibility && (
-        <th style={{ width: ACTION_COLUMN_WIDTH, minWidth: ACTION_COLUMN_WIDTH, maxWidth: ACTION_COLUMN_WIDTH }} className="group w-10 min-w-10 px-1 text-center transition-colors duration-150 hover:bg-purple-50 hover:text-purple-700">
+        <th data-column-actions="true" style={{ width: ACTION_COLUMN_WIDTH, minWidth: ACTION_COLUMN_WIDTH, maxWidth: ACTION_COLUMN_WIDTH }} className="somane-list-table__actions-cell">
           {interactive && (
             <button
               ref={columnsButtonRef}
               type="button"
               onClick={openColumnsPanel}
-              className="inline-flex h-7 w-7 items-center justify-center rounded text-gray-500 transition-transform duration-150 hover:bg-purple-100 hover:text-purple-700 group-hover:scale-105"
+              className="somane-list-table__columns-button"
               title="Afficher ou masquer les colonnes"
             >
               <FiMoreHorizontal size={17} />
@@ -1029,36 +1356,45 @@ export default function UnifiedIndexPage({
       <tr
         key={key ?? rowIndex}
         {...interactionProps}
-        className={classNames(
-          'somane-list-table__row border-b border-gray-200 text-xs text-gray-700',
-          selected ? 'is-selected bg-purple-50' : `${getStripeClassName(rowIndex)} hover:bg-purple-50/40`,
+        {...getRowPreviewProps(row)}
+        tabIndex={effectiveRowPreview ? 0 : undefined}
+          className={classNames(
+          'somane-list-table__row',
+          selected ? 'is-selected' : (stripedRows && rowIndex % 2 === 1 ? 'is-striped' : ''),
           (onRowOpen || onRowClick || onRowDoubleClick) && 'cursor-pointer',
           getRowClassName?.(row, rowIndex),
         )}
+          aria-selected={selectable ? selected : undefined}
       >
         {selectable && (
-          <td data-row-select="true" className="w-11 min-w-11 border-r border-gray-100 px-2 py-1.5 text-center" onClick={(event) => event.stopPropagation()}>
+          <td data-row-select="true" className="somane-list-table__select-cell" onClick={(event) => event.stopPropagation()}>
             <input
               type="checkbox"
               checked={selected}
               onChange={() => toggleRow(key)}
               aria-label="Selectionner cette ligne"
-              className="h-4 w-4 rounded border-gray-300 accent-teal-700"
+              className="somane-list-table__checkbox"
             />
           </td>
         )}
         {activeColumns.map((column) => {
           const value = getValue(row, column);
-          const content = column.render ? column.render(value, row, rowIndex) : (value ?? '—');
+          // Le rendu du widget configuré sur le modèle appartient au conteneur.
+          // Sans cela, chaque page devait réimplémenter renderRow (5 copies).
+          const content = column.metadataField?.widget
+            ? <MetadataFieldDisplay value={value} field={column.metadataField} entity={activeEntity} />
+            : column.render
+              ? column.render(value, row, rowIndex)
+              : (value ?? '—');
           const titleValue = typeof content === 'string' || typeof content === 'number' ? String(content) : String(value ?? '');
           return (
             <td
               key={column.id}
-              data-label={column.label}
+              data-label={getColumnLabelText(column)}
               style={columnWidthStyle(column)}
               className={classNames(
-                'somane-list-table__cell overflow-hidden border-r border-gray-100 px-2 py-1.5 text-xs',
-                column.numeric ? 'whitespace-nowrap text-right tabular-nums' : 'whitespace-nowrap',
+                'somane-list-table__cell',
+                column.numeric && 'text-right tabular-nums',
                 column.className,
               )}
               title={column.title ? column.title(value, row) : titleValue}
@@ -1071,33 +1407,41 @@ export default function UnifiedIndexPage({
             </td>
           );
         })}
-        {allowColumnVisibility && <td style={{ width: ACTION_COLUMN_WIDTH, minWidth: ACTION_COLUMN_WIDTH, maxWidth: ACTION_COLUMN_WIDTH }} className="w-6 min-w-6 px-0.5 py-1.5" />}
+        {allowColumnVisibility && <td style={{ width: ACTION_COLUMN_WIDTH, minWidth: ACTION_COLUMN_WIDTH, maxWidth: ACTION_COLUMN_WIDTH }} className="somane-list-table__actions-cell" />}
       </tr>
     );
   }, [
     activeColumns,
+    activeEntity,
     allowColumnVisibility,
     columnWidthStyle,
     getRowClassName,
-    getStripeClassName,
     getRowInteractionProps,
+    getRowPreviewProps,
     onRowClick,
     onRowDoubleClick,
     onRowOpen,
     rowKey,
     selectable,
     selectedKeySet,
+    stripedRows,
     toggleRow,
+    effectiveRowPreview,
   ]);
 
   const clearViewFilters = () => {
+    if (activeFavoriteId) {
+      setActiveFavoriteId('');
+      setFavoriteRestoreState(null);
+    }
     if (onClearFilters) {
       onClearFilters();
       return;
     }
     setSearch('');
     activeSearchChips.forEach((chip) => {
-      if (chip.kind === 'groupBy') clearGroupBy();
+      if (chip.kind === 'favorite') removeAppliedSearchFavorite();
+      else if (chip.kind === 'groupBy') clearGroupBy();
       else if (onRemoveFilterChip) onRemoveFilterChip(chip);
       else chip.onRemove?.();
     });
@@ -1160,7 +1504,9 @@ export default function UnifiedIndexPage({
         if (containsCheckbox) return React.cloneElement(cell, { 'data-row-select': 'true' });
         const column = activeColumns[columnIndex];
         columnIndex += 1;
-        return column ? React.cloneElement(cell, { 'data-label': cell.props['data-label'] || column.label }) : cell;
+        return column
+          ? React.cloneElement(cell, { 'data-label': cell.props['data-label'] || getColumnLabelText(column) })
+          : cell;
       });
       return React.cloneElement(node, {}, children);
     });
@@ -1261,7 +1607,7 @@ export default function UnifiedIndexPage({
     .slice(0, 3);
   const getGroupLabel = (row) => {
     if (!kanbanColumn) return 'Tous les éléments';
-    const raw = row?.[kanbanColumn.dataIndex || kanbanColumn.id];
+    const raw = getValue(row, kanbanColumn);
     const value = raw && typeof raw === 'object'
       ? raw.label || raw.name || raw.display_name || String(raw.id || '')
       : raw;
@@ -1314,6 +1660,8 @@ export default function UnifiedIndexPage({
                   <article
                     key={key}
                     {...interactionProps}
+                    {...getRowPreviewProps(row)}
+                    tabIndex={effectiveRowPreview ? 0 : undefined}
                     className={classNames('somane-record-card', 'somane-record-card--collection', onRowOpen && 'somane-record-card--interactive', selectedKeySet.has(key) && 'is-selected')}
                   >
                     {renderCollectionCard ? renderCollectionCard(row, {
@@ -1418,6 +1766,7 @@ export default function UnifiedIndexPage({
         isAccountingModulePage && 'somane-page-layout--accounting',
         className,
       )}
+      data-index-contract={indexDefinition?.entity || undefined}
       style={{ '--somane-page-pull': `${effectivePullToHeader}px` }}
     >
       <style>{`
@@ -1433,8 +1782,9 @@ export default function UnifiedIndexPage({
           <div
             className={classNames(
               'somane-page-header-row',
+              'has-summary-slot',
               activeSearchChips.length > 0 && 'has-search-chips',
-              pageSummary.length > 0 && 'has-page-summary',
+              resolvedPageSummary.length > 0 && 'has-page-summary',
             )}
           >
             <div className="somane-list-header-left">
@@ -1492,22 +1842,32 @@ export default function UnifiedIndexPage({
                   ))}
                 </div>
               )}
-              <h1 className="min-w-0 truncate whitespace-nowrap text-base font-bold leading-tight text-gray-900">{title}</h1>
+              <div className="somane-list-title-row">
+                <h1 className="min-w-0 truncate whitespace-nowrap text-base font-bold leading-tight text-gray-900">{title}</h1>
+                {titleActions.map((action) => (
+                  <React.Fragment key={action.id || action.label}>
+                    {action.render ? action.render() : action}
+                  </React.Fragment>
+                ))}
+              </div>
               {description && <p className="somane-list-header-description">{description}</p>}
             </div>
             </div>
 
-            {pageSummary.length > 0 && (
-              <div className="somane-page-summary" role="group" aria-label="Synthèse de la page">
-                {pageSummary.map((item) => (
-                  <div key={item.id || item.label} className="somane-page-summary__item" title={item.title}>
-                    <span className="somane-page-summary__label">{item.label}</span>
-                    <span className="somane-page-summary__value">{item.value}</span>
-                    {item.detail && <span className="somane-page-summary__detail">{item.detail}</span>}
-                  </div>
-                ))}
-              </div>
-            )}
+            <div
+              className="somane-page-summary"
+              role={resolvedPageSummary.length > 0 ? 'group' : undefined}
+              aria-label={resolvedPageSummary.length > 0 ? 'Synthèse de la page' : undefined}
+              aria-hidden={resolvedPageSummary.length === 0 ? 'true' : undefined}
+            >
+              {resolvedPageSummary.map((item) => (
+                <div key={item.id || item.label} className="somane-page-summary__item" title={item.title}>
+                  <span className="somane-page-summary__label">{item.label}</span>
+                  <span className="somane-page-summary__value">{item.value}</span>
+                  {item.detail && <span className="somane-page-summary__detail">{item.detail}</span>}
+                </div>
+              ))}
+            </div>
 
             <div
               className={classNames('somane-list-search', activeSearchChips.length > 0 && 'somane-list-search--has-chips')}
@@ -1521,12 +1881,18 @@ export default function UnifiedIndexPage({
                   </span>
                 )}
                 {activeSearchChips.map((chip) => (
-                  <span key={chip.id} title={chip.label} className={classNames('somane-list-search__chip', ['group', 'groupBy'].includes(chip.kind) && 'somane-list-search__group-chip')}>
+                  <span key={chip.id} title={chip.label} className={classNames(
+                    'somane-list-search__chip',
+                    ['group', 'groupBy'].includes(chip.kind) && 'somane-list-search__group-chip',
+                    chip.kind === 'favorite' && 'somane-list-search__favorite-chip',
+                  )}>
+                    {chip.kind === 'favorite' && <FiStar className="somane-list-search__favorite-icon" size={13} aria-hidden="true" />}
                     <span className="somane-list-search__chip-label">{chip.label}</span>
                     <button
                       type="button"
                       onClick={() => {
-                        if (chip.kind === 'groupBy') clearGroupBy();
+                        if (chip.kind === 'favorite') removeAppliedSearchFavorite();
+                        else if (chip.kind === 'groupBy') clearGroupBy();
                         else if (onRemoveFilterChip) onRemoveFilterChip(chip);
                         else if (chip.onRemove) chip.onRemove();
                       }}
@@ -1535,9 +1901,12 @@ export default function UnifiedIndexPage({
                   </span>
                 ))}
                 <input
-                  value={currentSearch}
-                  onChange={(event) => setSearch(event.target.value)}
-                  placeholder={searchPlaceholder}
+                  value={activeSearchFavorite ? '' : currentSearch}
+                  onChange={(event) => {
+                    if (activeFavoriteId) removeAppliedSearchFavorite();
+                    setSearch(event.target.value);
+                  }}
+                  placeholder={resolvedSearchPlaceholder}
                   className="somane-list-search__input"
                 />
               </div>
@@ -1578,33 +1947,21 @@ export default function UnifiedIndexPage({
             </div>
 
             <div className="somane-list-header-right">
-            {trailingActions.map((action) => (
-              <button
-                key={action.id || action.label}
-                type="button"
-                onClick={() => executeAction(action)}
-                disabled={action.disabled}
-                title={action.title}
-                className={classNames(
-                  'somane-btn font-medium disabled:cursor-not-allowed',
-                  resolveButtonClass(action.variant),
-                  action.className,
-                )}
-              >
-                {action.icon}{action.label}
-              </button>
-            ))}
 
-            {!renderContent && viewModes.length > 1 && (
+            {!renderContent && availableViewModes.length > 1 && (
               <div className="somane-view-switch" role="group" aria-label="Mode d’affichage">
-                {viewModes.map((mode) => {
+                {availableViewModes.map((mode) => {
                   const options = {
                     list: { label: 'Tableau', icon: <FiList size={15} /> },
                     kanban: { label: 'Kanban', icon: <FiColumns size={15} /> },
                   };
-                  const baseOption = options[mode];
+                  const definition = availableViewDefinitions.find((item) => item.mode === mode);
+                  const baseOption = options[mode] || definition;
                   if (!baseOption) return null;
                   const option = { ...baseOption, ...viewModeLabels[mode] };
+                  const icon = typeof option.icon === 'function'
+                    ? React.createElement(option.icon, { size: 15, 'aria-hidden': 'true' })
+                    : option.icon;
                   return (
                     <button
                       key={mode}
@@ -1615,7 +1972,7 @@ export default function UnifiedIndexPage({
                       title={option.label}
                       onClick={() => changeViewMode(mode)}
                     >
-                      {option.icon}<span>{option.label}</span>
+                      {icon}<span>{option.label}</span>
                     </button>
                   );
                 })}
@@ -1624,10 +1981,10 @@ export default function UnifiedIndexPage({
 
             <div className="somane-list-results-control">
               <div className="somane-list-pagination" role="group" aria-label="Pagination">
+                <button type="button" onClick={() => changePage(safePage - 1)} disabled={safePage === 1} className="somane-list-page-button" aria-label="Page précédente"><FiChevronLeft size={14} /></button>
                 <span className="somane-list-pagination__label">
                   {totalItems === 0 ? '0' : `${(safePage - 1) * currentPageSize + 1}–${Math.min(safePage * currentPageSize, totalItems)}`} sur {totalItems}
                 </span>
-                <button type="button" onClick={() => changePage(safePage - 1)} disabled={safePage === 1} className="somane-list-page-button" aria-label="Page précédente"><FiChevronLeft size={14} /></button>
                 <button type="button" onClick={() => changePage(safePage + 1)} disabled={safePage === totalPages} className="somane-list-page-button" aria-label="Page suivante"><FiChevronRight size={14} /></button>
               </div>
             </div>
@@ -1697,7 +2054,21 @@ export default function UnifiedIndexPage({
               viewMode === 'kanban' && kanbanLayout === 'grid' && 'somane-kanban-scroll--grid',
             )}
           >
-            {renderViewMode()}
+            {viewMode === 'kanban'
+              ? renderViewMode()
+              : viewModeRenderers[viewMode]?.({
+                viewDefinition: activeViewDefinition,
+                rows: displayedRows,
+                allRows: sortedRows,
+                columns: activeColumns,
+                loading,
+                error,
+                empty: sortedRows.length === 0,
+                emptyText,
+                onRowOpen,
+                saveNow,
+                onViewModeChange: changeViewMode,
+              }) || <FeedbackState kind="empty" title="Vue indisponible" description="Cette vue n’est pas encore configurée pour cette page." />}
           </div>
         ) : <>
           <div ref={fixedHeaderScrollRef} className="shrink-0 overflow-hidden">
@@ -1725,6 +2096,28 @@ export default function UnifiedIndexPage({
 
       </section>
 
+      {activeRowPreview && effectiveRowPreview?.render && (
+        <HoverPreviewCard
+          className="somane-row-preview"
+          anchor={activeRowPreview.anchor}
+          style={{ width: activeRowPreview.width }}
+          label={effectiveRowPreview.label || 'Aperçu détaillé'}
+          onMouseEnter={() => window.clearTimeout(rowPreviewCloseTimerRef.current)}
+          onMouseLeave={() => closeRowPreview()}
+          onFocus={() => window.clearTimeout(rowPreviewCloseTimerRef.current)}
+          onBlur={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget)) closeRowPreview();
+          }}
+          onClick={(event) => event.stopPropagation()}
+        >
+          {activeRowPreview.loading ? (
+            <div className="somane-row-preview__loading" role="status">Chargement de l’aperçu…</div>
+          ) : activeRowPreview.error ? (
+            <div className="somane-row-preview__error" role="status">{activeRowPreview.error}</div>
+          ) : effectiveRowPreview.render({ row: activeRowPreview.row, data: activeRowPreview.data })}
+        </HoverPreviewCard>
+      )}
+
       {showFilters && renderFilters && renderPortal(
         <div
           ref={filterPanelRef}
@@ -1733,15 +2126,12 @@ export default function UnifiedIndexPage({
             position: 'fixed',
             top: filterPanelPosition.top,
             left: filterPanelPosition.left,
-            width: Math.min(Math.max(filterPanelWidth, 600), window.innerWidth - 16),
+            width: filterPanelPosition.width || Math.min(filterPanelWidth || 760, window.innerWidth - 16),
             maxHeight: `calc(100vh - ${filterPanelPosition.top + 10}px)`,
           }}
           className="somane-list-filter-panel"
         >
-          {filterPanelCustomContent ? (
-            renderFilters({ close: () => setShowFilters(false), saveNow, clearSavedState })
-          ) : (
-            <div className="somane-search-panel">
+          <div className="somane-search-panel">
               <section className="somane-search-panel__section somane-search-panel__section--filters">
                 <h2>Ajouter un filtre</h2>
                 <div className="somane-search-panel__content">
@@ -1776,8 +2166,53 @@ export default function UnifiedIndexPage({
                   )}
                 </div>
               </section>
-            </div>
-          )}
+
+              <section className="somane-search-panel__section somane-search-panel__section--favorites">
+                <h2>Favoris</h2>
+                <div className="somane-search-panel__content">
+                  <form
+                    className="somane-search-panel__favorite-form"
+                    onSubmit={(event) => { event.preventDefault(); saveSearchFavorite(); }}
+                  >
+                    <input
+                      type="text"
+                      value={newFavoriteName}
+                      onChange={(event) => setNewFavoriteName(event.target.value)}
+                      placeholder="Nom du favori..."
+                      aria-label="Nom du favori de recherche"
+                      maxLength={60}
+                    />
+                    <button type="submit" disabled={!newFavoriteName.trim()}>Enregistrer</button>
+                  </form>
+                  {searchFavorites.length ? (
+                    <ul className="somane-search-panel__favorite-list">
+                      {searchFavorites.map((favorite) => (
+                        <li key={favorite.id}>
+                          <button
+                            type="button"
+                            className="somane-search-panel__favorite-apply"
+                            onClick={() => applySearchFavorite(favorite)}
+                            title={`Appliquer « ${favorite.name} »`}
+                          >
+                            <FiStar size={14} aria-hidden="true" />
+                            <span>{favorite.name}</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="somane-search-panel__favorite-remove"
+                            onClick={() => removeSearchFavorite(favorite.id)}
+                            aria-label={`Supprimer le favori ${favorite.name}`}
+                            title="Supprimer"
+                          >
+                            <FiX size={14} aria-hidden="true" />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : <p className="somane-search-panel__empty">Aucun favori enregistré.</p>}
+                </div>
+              </section>
+          </div>
         </div>
       )}
 

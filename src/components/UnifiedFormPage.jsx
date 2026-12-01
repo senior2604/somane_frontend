@@ -9,6 +9,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { useLanguage } from '../context/LanguageContext';
 import { isCorePage } from '../services/pageModule';
 import { useNotifications } from '../context/NotificationContext';
+import { useAppearancePreferences } from '../context/AppearancePreferencesContext';
 import { FormMessage } from './FeedbackPrimitives';
 import {
   FiChevronRight,
@@ -198,6 +199,8 @@ export default function UnifiedFormPage({
   const location = useLocation();
   const { t } = useLanguage();
   const { notify } = useNotifications();
+  const { preferences } = useAppearancePreferences();
+  const traceabilityPosition = preferences.traceabilityPosition || 'side';
   const isAccountingModulePage = location.pathname.startsWith('/comptabilite/');
   const isCoreModulePage = isCorePage(location.pathname);
   const effectivePullToHeader = isCoreModulePage ? 0 : pullToHeader;
@@ -484,22 +487,18 @@ export default function UnifiedFormPage({
       style={{ '--somane-page-pull': `${effectivePullToHeader}px` }}
     >
       <style>{`
-        .unified-form-scroll { scrollbar-width: none; -ms-overflow-style: none; }
-        .unified-form-scroll::-webkit-scrollbar { width: 0; height: 0; display: none; }
         @keyframes unified-form-message-in {
           from { opacity: 0; transform: translateY(-4px); }
           to { opacity: 1; transform: translateY(0); }
         }
         .unified-form-message { animation: unified-form-message-in 180ms ease-out; }
-        @media (max-width: 1159px) {
-          .unified-form-grid[data-trace-open="true"] {
-            grid-template-columns: minmax(0, 1fr) !important;
-            grid-template-rows: minmax(0, 1fr) minmax(180px, 32vh);
-          }
-          .unified-form-grid[data-trace-open="true"] > aside {
-            border-left: 0;
-            border-top: 1px solid rgb(209 213 219);
-          }
+        .unified-form-grid[data-trace-position="bottom"][data-trace-open="true"] {
+          grid-template-columns: minmax(0, 1fr) !important;
+          grid-template-rows: minmax(0, 1fr) minmax(180px, 32vh);
+        }
+        .unified-form-grid[data-trace-position="bottom"][data-trace-open="true"] > aside {
+          border-left: 0;
+          border-top: 1px solid rgb(209 219 226);
         }
       `}</style>
 
@@ -569,7 +568,7 @@ export default function UnifiedFormPage({
               </div>
             </div>
 
-            {recordNavigator && recordNavigatorRecords.length > 0 && (
+            {recordNavigator && (
               <div className="somane-list-search somane-record-navigator" ref={recordNavigatorRef}>
                 <FiSearch className="somane-list-search__icon" size={17} aria-hidden="true" />
                 <div className="somane-list-search__query">
@@ -609,7 +608,9 @@ export default function UnifiedFormPage({
                 </div>
                 {recordNavigatorOpen && (
                   <div className="somane-record-navigator__menu" id="somane-record-navigator-options" role="listbox">
-                    {visibleRecordNavigatorRecords.length > 0 ? visibleRecordNavigatorRecords.map((record) => (
+                    {recordNavigator.loading ? (
+                      <p className="somane-record-navigator__empty">Chargement…</p>
+                    ) : visibleRecordNavigatorRecords.length > 0 ? visibleRecordNavigatorRecords.map((record) => (
                       <button
                         type="button"
                         role="option"
@@ -710,11 +711,15 @@ export default function UnifiedFormPage({
 
         <div
           className="unified-form-grid grid min-h-0 flex-1 gap-0"
-          data-trace-open={traceOpen ? 'true' : 'false'}
+          data-trace-open={traceOpen && traceabilityPosition !== 'hidden' ? 'true' : 'false'}
+          data-trace-position={traceabilityPosition}
           style={{
-            gridTemplateColumns: traceOpen
+            gridTemplateColumns: traceOpen && traceabilityPosition === 'side'
               ? `minmax(0, 1fr) ${traceabilityWidth}px`
               : 'minmax(0, 1fr)',
+            gridTemplateRows: traceOpen && traceabilityPosition === 'bottom'
+              ? 'minmax(0, 1fr) minmax(180px, 32vh)'
+              : undefined,
           }}
         >
           <div className="flex min-h-0 min-w-0 flex-col">
@@ -724,7 +729,7 @@ export default function UnifiedFormPage({
               </div>
             )}
 
-            {hasTraceability && !traceOpen && !traceability.headerToggle && (
+            {hasTraceability && traceabilityPosition !== 'hidden' && !traceOpen && (
               <div className="relative z-20 h-0 shrink-0 overflow-visible">
                 <button
                   type="button"
@@ -756,7 +761,7 @@ export default function UnifiedFormPage({
             </main>
           </div>
 
-          {hasTraceability && traceOpen && (
+          {hasTraceability && traceOpen && traceabilityPosition !== 'hidden' && (
             <aside className="somane-side-panel somane-traceability-panel unified-form-scroll relative z-10 min-h-0 overflow-y-auto border-l border-gray-300 bg-gray-50 pointer-events-auto">
               <div className="somane-traceability-panel__header sticky top-0 z-10 flex items-center justify-between border-b border-gray-300 bg-white px-4 py-3">
                 <div className="flex min-w-0 items-center gap-2">
@@ -768,12 +773,11 @@ export default function UnifiedFormPage({
                 <button
                   type="button"
                   onClick={traceability.onClose}
-                  className="flex h-7 items-center gap-1 border border-gray-300 px-2 text-xs text-gray-600 transition-all hover:border-purple-500 hover:bg-purple-50 hover:text-purple-700"
+                  className="flex h-7 w-7 items-center justify-center rounded border border-gray-300 text-gray-600 transition-colors hover:border-purple-500 hover:bg-purple-50 hover:text-purple-700"
                   title={t('Fermer la traçabilité')}
                   aria-label={t('Fermer la traçabilité')}
                 >
-                  <FiX size={12} />
-                  <span>{t('Fermer')}</span>
+                  <FiX size={14} aria-hidden="true" />
                 </button>
               </div>
               <div className="somane-traceability-content">{traceability.content}</div>

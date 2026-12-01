@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { getPlacementCandidates } from '../utils/overlayPlacement';
 
 const TOOLTIP_ID = 'somane-global-tooltip';
-
 const moveNativeTitles = (root) => {
   const candidates = [];
   if (root instanceof Element && root.hasAttribute('title')) candidates.push(root);
@@ -73,9 +73,10 @@ export default function GlobalTooltipLayer() {
           || target.closest('[data-somane-tooltip-placement]')?.getAttribute('data-somane-tooltip-placement')
           || document.documentElement.dataset.tooltipPlacement
           || 'auto';
-        const candidates = preference === 'auto'
-          ? ['bottom', 'top', 'right', 'left']
-          : [preference, ...['bottom', 'top', 'right', 'left'].filter((place) => place !== preference)];
+        const card = document.querySelector('.somane-hover-preview');
+        const cardDirection = card?.dataset.placement;
+        const oppositeCardDirection = cardDirection === 'top' ? 'bottom' : cardDirection === 'bottom' ? 'top' : undefined;
+        const candidates = getPlacementCandidates(preference, centerY, window.innerHeight, oppositeCardDirection);
         const available = {
           top: rect.top - margin - gap,
           bottom: window.innerHeight - rect.bottom - margin - gap,
@@ -130,7 +131,9 @@ export default function GlobalTooltipLayer() {
 
     const show = (target, focused = false, owner = target) => {
       const preferences = document.documentElement.dataset.tooltips || 'always';
-      if (preferences === 'off' || (preferences === 'focus' && !focused)) return;
+      if (preferences === 'off' || (preferences === 'focus' && !focused)) {
+        return;
+      }
       const triggerMode = owner.getAttribute('data-somane-tooltip-trigger') || 'both';
       if ((focused && triggerMode === 'hover') || (!focused && triggerMode === 'focus') || isDropdownOpenFor(target)) {
         if (activeTargetRef.current === target) restoreActiveTarget();
@@ -143,7 +146,9 @@ export default function GlobalTooltipLayer() {
         || target.getAttribute('data-tooltip')
         || target.getAttribute('title')
         || iconButtonLabel(target);
-      if (!text?.trim()) return;
+      if (!text?.trim()) {
+        return;
+      }
 
       if (activeTargetRef.current === target) return;
       if (pendingTargetRef.current === target) return;
@@ -177,7 +182,9 @@ export default function GlobalTooltipLayer() {
     const onPointerOver = (event) => {
       if (event.pointerType === 'touch') return;
       const target = findTarget(event.target);
-      if (target) show(target, false);
+      if (target) {
+        show(target, false);
+      }
     };
 
     const onPointerOut = (event) => {
@@ -215,11 +222,16 @@ export default function GlobalTooltipLayer() {
       if (activeTargetRef.current) positionForTarget();
     };
 
+    const onOverlayPositionChange = () => {
+      if (activeTargetRef.current) positionForTarget();
+    };
+
     document.addEventListener('pointerover', onPointerOver, true);
     document.addEventListener('pointerout', onPointerOut, true);
     document.addEventListener('focusin', onFocusIn, true);
     document.addEventListener('focusout', onFocusOut, true);
     document.addEventListener('click', onClick, true);
+    document.addEventListener('somane:overlay-position-change', onOverlayPositionChange);
     document.addEventListener('scroll', reposition, true);
     window.addEventListener('resize', reposition);
 
@@ -229,6 +241,7 @@ export default function GlobalTooltipLayer() {
       document.removeEventListener('focusin', onFocusIn, true);
       document.removeEventListener('focusout', onFocusOut, true);
       document.removeEventListener('click', onClick, true);
+      document.removeEventListener('somane:overlay-position-change', onOverlayPositionChange);
       document.removeEventListener('scroll', reposition, true);
       window.removeEventListener('resize', reposition);
       titleObserver.disconnect();
