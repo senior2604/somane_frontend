@@ -1,35 +1,35 @@
 // src/features/comptabilite/pages/types/TypeList.jsx
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { FiEdit2, FiEye, FiPlus, FiTrash2 } from 'react-icons/fi';
 import UnifiedIndexPage from '../../../../components/UnifiedIndexPage';
-import MetadataFieldDisplay from '../../../../components/MetadataFieldDisplay';
+import Badge from '../../../../components/shared/Badge';
+import {
+  FilterField,
+  FilterGrid,
+  FilterPanel,
+  FilterSection,
+  FilterSelect,
+} from '../../../../components/shared/FilterPanel';
 import { useUi } from '../../../../context/UiContext';
 import { applyConfiguredListColumns, getConfiguredModelView } from '../../../../services/metadataViews';
 import useFrameworkStore from '../../../../stores/comptabilite/frameworkStore';
 import useTypeStore from '../../../../stores/comptabilite/typeStore';
-import SomaneSelect from '../../../../components/SomaneSelect';
+import useRouteBootstrap from '../../../../hooks/useRouteBootstrap';
+import { accountTypesIndex } from '../../../../entities/accounting/referenceIndexes';
+import { resolveIndexSummary } from '../../../../entities/standardReferenceIndex';
 
 const FRAMEWORK_SESSION_KEY = 'type_list_selected_framework';
 const MEMORY_KEY = 'comptabilite:types:index:v2';
 const DEFAULT_COLUMNS = ['code', 'name', 'internal_group', 'parent', 'balance', 'reconciliation', 'closing', 'status'];
 const CLOSING_LABELS = { none: 'Aucun', carry_forward: 'Report à nouveau' };
 
-const Badge = ({ children, color = 'slate' }) => {
-  const colors = {
-    green: 'bg-green-100 text-green-700',
-    blue: 'bg-blue-100 text-blue-700',
-    purple: 'bg-purple-100 text-purple-700',
-    slate: 'bg-slate-100 text-slate-700',
-  };
-  return <span className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-medium ${colors[color]}`}>{children}</span>;
-};
-
 const frameworkLabel = (framework) => [framework?.code, framework?.name].filter(Boolean).join(' - ');
 const errorMessage = (error, fallback) => error?.response?.data?.detail || error?.message || fallback;
 
 export default function TypeList() {
   const navigate = useNavigate();
+  const { data: routeData, consume: consumeRouteData } = useRouteBootstrap(['frameworks', 'types', 'frameworkId']);
   const { configuration } = useUi();
   const configuredList = useMemo(
     () => getConfiguredModelView(configuration, 'comptabilite.AccountAccountType', 'list', {
@@ -37,8 +37,9 @@ export default function TypeList() {
     }),
     [configuration],
   );
-  const { types = [], loading, error: storeError, fetchTypes, deleteType } = useTypeStore();
-  const { frameworks = [], fetchFrameworks } = useFrameworkStore();
+  const { types = [], loading, error: storeError, fetchTypes, deleteType, hydrateTypes } = useTypeStore();
+  const { frameworks = [], fetchFrameworks, hydrateFrameworks } = useFrameworkStore();
+  const preparedFrameworkRef = useRef('');
 
   const [frameworkId, setFrameworkId] = useState(() => sessionStorage.getItem(FRAMEWORK_SESSION_KEY) || '');
   const [search, setSearch] = useState('');
@@ -53,8 +54,19 @@ export default function TypeList() {
   const [success, setSuccess] = useState('');
 
   useEffect(() => {
+    if (routeData) {
+      if (consumeRouteData()) {
+        const selectedFrameworkId = String(routeData.frameworkId || '');
+        hydrateFrameworks(routeData.frameworks);
+        hydrateTypes(routeData.types);
+        setFrameworkId(selectedFrameworkId);
+        preparedFrameworkRef.current = selectedFrameworkId;
+        setLocalError(routeData.accountingDataError || '');
+      }
+      return;
+    }
     if (!frameworks.length) fetchFrameworks({ page_size: 500 }).catch(() => {});
-  }, [fetchFrameworks, frameworks.length]);
+  }, [fetchFrameworks, frameworks.length, routeData, consumeRouteData, hydrateFrameworks, hydrateTypes]);
 
   useEffect(() => {
     if (!frameworks.length) return;
@@ -75,6 +87,10 @@ export default function TypeList() {
   useEffect(() => {
     if (!frameworkId) return;
     sessionStorage.setItem(FRAMEWORK_SESSION_KEY, String(frameworkId));
+    if (preparedFrameworkRef.current === String(frameworkId)) {
+      preparedFrameworkRef.current = '';
+      return;
+    }
     loadData();
   }, [frameworkId, loadData]);
 
@@ -196,32 +212,43 @@ export default function TypeList() {
   }, []);
 
   const renderFilters = useCallback(() => (
-    <div className="grid grid-cols-2 gap-4 p-4 text-xs">
-      <div className="col-span-2">
-        <label className="mb-1 block font-semibold text-gray-700">Référentiel comptable</label>
-        <SomaneSelect value={frameworkId} onChange={(event) => { setFrameworkId(event.target.value); setPage(1); }} className="h-9 w-full rounded border border-gray-300 bg-white px-2 outline-none focus:border-purple-500">
-          {frameworks.map((framework) => <option key={framework.id} value={framework.id}>{frameworkLabel(framework)}</option>)}
-        </SomaneSelect>
-      </div>
-      <div>
-        <label className="mb-1 block font-semibold text-gray-700">Statut</label>
-        <SomaneSelect value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }} className="h-9 w-full rounded border border-gray-300 bg-white px-2">
-          <option value="all">Tous</option><option value="active">Actifs</option><option value="inactive">Inactifs</option>
-        </SomaneSelect>
-      </div>
-      <div>
-        <label className="mb-1 block font-semibold text-gray-700">Solde par défaut</label>
-        <SomaneSelect value={balance} onChange={(event) => { setBalance(event.target.value); setPage(1); }} className="h-9 w-full rounded border border-gray-300 bg-white px-2">
-          <option value="all">Tous</option><option value="debit">Débit</option><option value="credit">Crédit</option>
-        </SomaneSelect>
-      </div>
-      <div className="col-span-2">
-        <label className="mb-1 block font-semibold text-gray-700">Lettrage</label>
-        <SomaneSelect value={reconciliation} onChange={(event) => { setReconciliation(event.target.value); setPage(1); }} className="h-9 w-full rounded border border-gray-300 bg-white px-2">
-          <option value="all">Tous</option><option value="yes">Lettrables</option><option value="no">Non lettrables</option>
-        </SomaneSelect>
-      </div>
-    </div>
+    <FilterPanel>
+      <FilterSection bordered={false}>
+        <FilterField label="Référentiel comptable" span={2}>
+          <FilterSelect
+            value={frameworkId}
+            onChange={(event) => { setFrameworkId(event.target.value); setPage(1); }}
+          >
+            {frameworks.map((framework) => (
+              <option key={framework.id} value={framework.id}>{frameworkLabel(framework)}</option>
+            ))}
+          </FilterSelect>
+        </FilterField>
+      </FilterSection>
+      <FilterGrid>
+        <FilterField label="Statut">
+          <FilterSelect value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }}>
+            <option value="all">Tous</option>
+            <option value="active">Actifs</option>
+            <option value="inactive">Inactifs</option>
+          </FilterSelect>
+        </FilterField>
+        <FilterField label="Solde par défaut">
+          <FilterSelect value={balance} onChange={(event) => { setBalance(event.target.value); setPage(1); }}>
+            <option value="all">Tous</option>
+            <option value="debit">Débit</option>
+            <option value="credit">Crédit</option>
+          </FilterSelect>
+        </FilterField>
+        <FilterField label="Lettrage" span={2}>
+          <FilterSelect value={reconciliation} onChange={(event) => { setReconciliation(event.target.value); setPage(1); }}>
+            <option value="all">Tous</option>
+            <option value="yes">Lettrables</option>
+            <option value="no">Non lettrables</option>
+          </FilterSelect>
+        </FilterField>
+      </FilterGrid>
+    </FilterPanel>
   ), [balance, frameworkId, frameworks, reconciliation, status]);
 
   const selectionActions = useMemo(() => [
@@ -230,31 +257,16 @@ export default function TypeList() {
     { id: 'delete', label: 'Supprimer', icon: <FiTrash2 size={13} />, variant: 'danger', onClick: deleteSelected },
   ], [deleteSelected, editType, openType, selectedRows]);
 
-  const renderRow = useCallback((row, rowIndex, context) => {
-    const selected = context.selectedRowKeys.map(String).includes(String(row.id));
-    return (
-      <tr
-        key={row.id}
-        className={`cursor-pointer border-b border-gray-200 transition-colors ${selected ? 'bg-purple-50' : `${context.getStripeClassName(rowIndex)} hover:bg-purple-50/40`}`}
-      >
-        <td className="border-r border-gray-100 px-2 py-1.5 text-center">
-          <input type="checkbox" checked={selected} onClick={(event) => event.stopPropagation()} onChange={() => context.toggleRow(row.id)} className="h-3.5 w-3.5 accent-teal-700" aria-label="Sélectionner cette nature" />
-        </td>
-        {context.columns.map((column) => {
-          const value = column.value ? column.value(row) : row[column.id];
-          const content = column.metadataField?.widget
-            ? <MetadataFieldDisplay value={value} field={column.metadataField} />
-            : column.render ? column.render(value, row, rowIndex) : (value ?? '-');
-          return <td key={`${row.id}-${column.id}`} title={String(value ?? '')} className="max-w-0 border-r border-gray-100 px-2 py-1.5 text-xs text-gray-700"><div className="truncate">{content}</div></td>;
-        })}
-        <td className="w-6 border-r border-gray-100 px-0.5 py-1.5" />
-      </tr>
-    );
-  }, []);
-
   return (
     <UnifiedIndexPage
       title="Types / Natures de comptes"
+      indexDefinition={accountTypesIndex}
+      modelName="comptabilite.AccountAccountType"
+      pageHeader={{ summary: resolveIndexSummary(accountTypesIndex, {
+        total: types.length,
+        active: types.filter((type) => type.active !== false).length,
+        inactive: types.filter((type) => type.active === false).length,
+      }) }}
       memoryKey={MEMORY_KEY}
       rows={filteredRows}
       rowKey="id"
@@ -268,23 +280,20 @@ export default function TypeList() {
       emptyText={frameworkId ? 'Aucune nature de compte' : 'Sélectionnez un référentiel comptable'}
       searchValue={search}
       onSearchChange={(value) => { setSearch(value); setPage(1); }}
-      searchPlaceholder="Rechercher une nature..."
+      searchPlaceholder={accountTypesIndex.features.search.placeholder}
       filterChips={filterChips}
       onRemoveFilterChip={removeFilterChip}
       renderFilters={renderFilters}
-      filterPanelWidth={520}
       primaryAction={{ label: 'Nouvelle nature', icon: <FiPlus size={14} />, onClick: () => navigate('/comptabilite/types/new', { state: { frameworkId } }) }}
       selectedRowKeys={selectedIds}
       onSelectionChange={setSelectedIds}
       selectionActions={selectionActions}
       renderSelectionSummary={() => `${selectedIds.length} nature(s) sélectionnée(s)`}
       onRowOpen={openType}
-      renderRow={renderRow}
       page={page}
       onPageChange={setPage}
       pageSize={pageSize}
       onPageSizeChange={setPageSize}
-      pageSizeOptions={[25, 50, 100, 200]}
       visibleColumnIds={visibleColumns}
       defaultVisibleColumnIds={DEFAULT_COLUMNS}
       onVisibleColumnsChange={setVisibleColumns}

@@ -1970,16 +1970,6 @@ export default function PaymentForm({ mode = 'create' }) {
             <textarea value={formData.narration || ''} onChange={(event) => setField('narration', event.target.value)} disabled={!isDraft} rows={6} className="w-full border border-gray-300 px-3 py-2 text-xs outline-none hover:border-purple-400 focus:border-purple-600 disabled:bg-gray-100" placeholder="Notes / libellé du paiement..." />
           </div>
         )}
-        <style>{`
-          .payment-accounting-scroll {
-            scrollbar-width: thin;
-            scrollbar-color: #e2e8f0 transparent;
-          }
-          .payment-accounting-scroll::-webkit-scrollbar { width: 1px; height: 1px; }
-          .payment-accounting-scroll::-webkit-scrollbar-track { background: transparent; }
-          .payment-accounting-scroll::-webkit-scrollbar-thumb { background: #e2e8f0; border-radius: 999px; }
-          .payment-accounting-scroll::-webkit-scrollbar-thumb:hover { background: #cbd5e1; }
-        `}</style>
       </div>
     </UnifiedFormPage>
     {actionDialog}

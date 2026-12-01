@@ -659,15 +659,15 @@ export default function AccountForm({ mode = 'create' }) {
             padding: 0 !important;
             box-shadow: 0 10px 24px rgba(15, 23, 42, 0.14) !important;
             scrollbar-width: thin;
-            scrollbar-color: #e2e8f0 transparent;
+            scrollbar-color: var(--somane-scrollbar-thumb) transparent;
           }
           .account-form-autocomplete-menu::-webkit-scrollbar,
           .account-form-select-dropdown .rc-virtual-list-holder::-webkit-scrollbar {
-            width: 3px;
+            width: var(--somane-scrollbar-size);
           }
           .account-form-autocomplete-menu::-webkit-scrollbar-thumb,
           .account-form-select-dropdown .rc-virtual-list-holder::-webkit-scrollbar-thumb {
-            background: #e2e8f0;
+            background: var(--somane-scrollbar-thumb);
           }
           .account-form-select-dropdown .ant-select-item {
             min-height: 26px;
@@ -720,18 +720,18 @@ export default function AccountForm({ mode = 'create' }) {
           }
           .account-fields-scroll {
             scrollbar-width: thin;
-            scrollbar-color: #e2e8f0 transparent;
+            scrollbar-color: var(--somane-scrollbar-thumb) transparent;
           }
           .account-fields-scroll::-webkit-scrollbar {
-            width: 1px;
-            height: 1px;
+            width: var(--somane-scrollbar-size);
+            height: var(--somane-scrollbar-size);
           }
           .account-fields-scroll::-webkit-scrollbar-track { background: transparent; }
           .account-fields-scroll::-webkit-scrollbar-thumb {
-            background: #e2e8f0;
+            background: var(--somane-scrollbar-thumb);
             border-radius: 999px;
           }
-          .account-fields-scroll::-webkit-scrollbar-thumb:hover { background: #cbd5e1; }
+          .account-fields-scroll::-webkit-scrollbar-thumb:hover { background: var(--somane-scrollbar-thumb-hover); }
           .account-form-notes textarea.ant-input {
             height: 150px !important;
             border: 0 !important;

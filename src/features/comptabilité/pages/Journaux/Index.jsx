@@ -8,11 +8,21 @@ import {
   FiXCircle,
 } from 'react-icons/fi';
 import UnifiedIndexPage from '../../../../components/UnifiedIndexPage';
-import MetadataFieldDisplay from '../../../../components/MetadataFieldDisplay';
+import {
+  FilterClear,
+  FilterOption,
+  FilterOptions,
+  FilterPanel,
+  FilterSection,
+} from '../../../../components/shared/FilterPanel';
 import { useEntity } from '../../../../context/EntityContext';
 import { useUi } from '../../../../context/UiContext';
 import { apiClient } from '../../../../services/apiClient';
 import { applyConfiguredListColumns, getConfiguredModelView } from '../../../../services/metadataViews';
+import { resolveIndexViewConfiguration } from '../../../../services/indexViewRegistry';
+import useRouteBootstrap from '../../../../hooks/useRouteBootstrap';
+import { journalsIndex } from '../../../../entities/accounting/referenceIndexes';
+import { resolveIndexSummary } from '../../../../entities/standardReferenceIndex';
 
 const JOURNALS_MEMORY_KEY = 'comptabilite:journaux:index:v3';
 const DEFAULT_VISIBLE_COLUMN_IDS = [
@@ -22,6 +32,10 @@ const DEFAULT_VISIBLE_COLUMN_IDS = [
   'compte',
   'banque',
   'statut',
+];
+const JOURNALS_INDEX_VIEW_FALLBACKS = [
+  { type: 'list' },
+  { type: 'kanban' },
 ];
 
 const normalizeApiResponse = (response) => {
@@ -259,8 +273,14 @@ const getCachedJournalsIndex = entityId => {
 
 export default function JournauxPage() {
   const navigate = useNavigate();
+  const { data: routeData, consume: consumeRouteData } = useRouteBootstrap(['journals', 'journalTypes']);
   const { activeEntity, entities = [] } = useEntity();
+  const hasMatchingRouteData = routeData && String(routeData.companyId || '') === String(activeEntity?.id || '');
   const { configuration } = useUi();
+  const indexViewConfiguration = useMemo(
+    () => resolveIndexViewConfiguration(configuration, 'comptabilite.AccountJournal', JOURNALS_INDEX_VIEW_FALLBACKS),
+    [configuration],
+  );
   const configuredList = useMemo(
     () => getConfiguredModelView(configuration, 'comptabilite.AccountJournal', 'list', {
       preferredViewKey: 'somane_ui.accounting_accountjournal_tree',
@@ -270,10 +290,10 @@ export default function JournauxPage() {
 
   const initialCache = getCachedJournalsIndex(activeEntity?.id);
 
-  const [journals, setJournals] = useState(initialCache?.journals || []);
-  const [journalTypes, setJournalTypes] = useState(initialCache?.types || []);
-  const [loading, setLoading] = useState(!initialCache);
-  const [error, setError] = useState('');
+  const [journals, setJournals] = useState(() => hasMatchingRouteData ? routeData.journals : initialCache?.journals || []);
+  const [journalTypes, setJournalTypes] = useState(() => hasMatchingRouteData ? routeData.journalTypes : initialCache?.types || []);
+  const [loading, setLoading] = useState(() => !hasMatchingRouteData && !initialCache);
+  const [error, setError] = useState(() => hasMatchingRouteData ? routeData.accountingDataError || '' : '');
   const [success, setSuccess] = useState('');
   const [search, setSearch] = useState('');
   const [selectedIds, setSelectedIds] = useState([]);
@@ -348,8 +368,28 @@ export default function JournauxPage() {
   }, []);
 
   useEffect(() => {
+    if (hasMatchingRouteData && consumeRouteData()) {
+      const types = routeData.journalTypes;
+      const typesById = new Map(types.map((type) => [String(type.id), type]));
+      const enrichedJournals = routeData.journals.map((journal) => ({
+        ...journal,
+        type: journal.type && typeof journal.type === 'object'
+          ? journal.type
+          : typesById.get(String(journal.type || journal.type_id || '')) || {
+            id: journal.type || journal.type_id,
+            code: journal.type_code || '',
+            name: journal.type_name || 'Type inconnu',
+          },
+      }));
+      setJournalTypes(types);
+      setJournals(enrichedJournals);
+      setError(routeData.accountingDataError || '');
+      setLoading(false);
+      journalsIndexCache.set(String(entityId || ''), { journals: enrichedJournals, types, loadedAt: Date.now() });
+      return;
+    }
     loadData(entityId);
-  }, [entityId, loadData]);
+  }, [entityId, loadData, consumeRouteData, routeData, hasMatchingRouteData]);
 
   const addFilter = useCallback((field, value, label) => {
     setActiveFilters((current) => [
@@ -393,6 +433,24 @@ export default function JournauxPage() {
       });
     });
   }, [activeFilters, journals, search]);
+
+  const pageSummary = useMemo(() => ([
+    {
+      id: 'active-journals',
+      label: 'Journaux actifs',
+      value: filteredJournals.filter((journal) => journal.active !== false).length,
+    },
+    {
+      id: 'inactive-journals',
+      label: 'Journaux inactifs',
+      value: filteredJournals.filter((journal) => journal.active === false).length,
+    },
+    {
+      id: 'journal-types',
+      label: 'Types de journaux',
+      value: new Set(filteredJournals.map((journal) => String(journal.type?.id || journal.type_id || journal.type?.name || ''))).size,
+    },
+  ]), [filteredJournals]);
 
   const runBulkUpdate = useCallback(async (payload, successMessage) => {
     if (!selectedIds.length) return;
@@ -521,11 +579,16 @@ export default function JournauxPage() {
     source: filter,
   })), [activeFilters]);
 
+  const clearFilters = useCallback(() => {
+    setActiveFilters([]);
+    setSearch('');
+    setCurrentPage(1);
+  }, []);
+
   const renderFilters = useCallback(({ close }) => (
-    <div className="grid grid-cols-1 text-xs text-gray-700 md:grid-cols-[minmax(220px,0.8fr)_minmax(360px,1.4fr)]">
-      <div className="border-b border-gray-200 p-3 md:border-b-0 md:border-r">
-        <p className="mb-2 font-semibold text-gray-800">Ajouter un filtre</p>
-        <div className="space-y-1">
+    <FilterPanel className="grid grid-cols-1 gap-3 text-xs md:grid-cols-2">
+      <FilterSection bordered={false}>
+        <FilterOptions>
           {[
             { value: 'true', label: 'Actifs' },
             { value: 'false', label: 'Inactifs' },
@@ -534,86 +597,70 @@ export default function JournauxPage() {
               (filter) => filter.field === 'status' && filter.value === option.value,
             );
             return (
-              <button
+              <FilterOption
                 key={option.value}
-                type="button"
+                active={selected}
                 onClick={() => addFilter('status', option.value, option.label)}
-                className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left hover:bg-gray-100"
               >
-                <span className="w-4 font-semibold text-purple-600">{selected ? '✓' : ''}</span>
-                <span>{option.label}</span>
-              </button>
+                {option.label}
+              </FilterOption>
             );
           })}
-        </div>
-      </div>
+        </FilterOptions>
+      </FilterSection>
 
-      <div className="p-3">
-        <p className="mb-2 font-semibold text-gray-800">Type de journal</p>
-        <div className="max-h-52 space-y-1 overflow-y-auto">
+      <FilterSection title="Type de journal" bordered={false}>
+        <FilterOptions scroll>
           {journalTypes.map((type) => {
             const value = String(type.id || type.code);
             const selected = activeFilters.some(
               (filter) => filter.field === 'type' && filter.value === value,
             );
             return (
-              <button
+              <FilterOption
                 key={value}
-                type="button"
+                active={selected}
                 onClick={() => addFilter('type', value, type.name || type.nom || type.code)}
-                className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left hover:bg-gray-100"
               >
-                <span className="w-4 shrink-0 font-semibold text-purple-600">{selected ? '✓' : ''}</span>
-                <span className="truncate">{type.name || type.nom || type.code}</span>
-              </button>
+                {type.name || type.nom || type.code}
+              </FilterOption>
             );
           })}
-        </div>
+        </FilterOptions>
+      </FilterSection>
 
-        {entities.length > 1 && (
-          <div className="mt-3 border-t border-gray-200 pt-3">
-            <p className="mb-2 font-semibold text-gray-800">Entité</p>
-            <div className="max-h-40 space-y-1 overflow-y-auto">
+      {entities.length > 1 && (
+        <FilterSection title="Entité">
+          <FilterOptions scroll>
               {entities.map((entity) => (
-                <button
+                <FilterOption
                   key={entity.id}
-                  type="button"
+                  active={String(entityId) === String(entity.id)}
                   onClick={() => {
                     setEntityId(entity.id);
                     setSelectedIds([]);
                     setCurrentPage(1);
                   }}
-                  className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left hover:bg-gray-100"
                 >
-                  <span className="w-4 shrink-0 font-semibold text-purple-600">
-                    {String(entityId) === String(entity.id) ? '✓' : ''}
-                  </span>
-                  <span className="truncate">{entity.nom || entity.name || entity.raison_sociale}</span>
-                </button>
+                  {entity.nom || entity.name || entity.raison_sociale}
+                </FilterOption>
               ))}
-            </div>
-          </div>
-        )}
-      </div>
+          </FilterOptions>
+        </FilterSection>
+      )}
 
       {(activeFilters.length > 0 || search.trim()) && (
-        <div className="border-t border-gray-200 p-3 md:col-span-2">
-          <button
-            type="button"
+        <FilterSection className="md:col-span-2">
+          <FilterClear
             onClick={() => {
-              setActiveFilters([]);
-              setSearch('');
-              setCurrentPage(1);
+              clearFilters();
               close();
             }}
-            className="w-full rounded py-1.5 text-center text-red-600 hover:bg-red-50"
-          >
-            Effacer les filtres
-          </button>
-        </div>
+          />
+        </FilterSection>
       )}
-    </div>
-  ), [activeFilters, addFilter, entities, entityId, journalTypes, search]);
+    </FilterPanel>
+  ), [activeFilters, addFilter, clearFilters, entities, entityId, journalTypes, search]);
 
   const memoryState = useMemo(() => ({
     activeFilters,
@@ -650,61 +697,16 @@ export default function JournauxPage() {
     },
   ], [handleBulkDelete, runBulkUpdate]);
 
-  const renderJournalRow = useCallback((journal, rowIndex, context) => {
-    const selected = context.selectedRowKeys.includes(journal.id);
-
-    return (
-      <tr
-        key={journal.id}
-        className={`cursor-pointer border-b border-gray-200 transition-colors duration-150 ${
-          selected
-            ? 'bg-purple-50'
-            : `${context.getStripeClassName(rowIndex)} hover:bg-purple-50/40`
-        }`}
-      >
-        <td className="border-r border-gray-100 px-2 py-1.5 text-center">
-          <input
-            type="checkbox"
-            checked={selected}
-            onClick={(event) => {
-              event.stopPropagation();
-            }}
-            onChange={() => context.toggleRow(journal.id)}
-            className="h-3.5 w-3.5 cursor-pointer accent-teal-700"
-            aria-label="Sélectionner ce journal"
-          />
-        </td>
-
-        {context.columns.map((column) => {
-          const value = typeof column.value === 'function'
-            ? column.value(journal)
-            : journal[column.dataIndex || column.id];
-          const content = column.metadataField?.widget
-            ? <MetadataFieldDisplay value={value} field={column.metadataField} entity={activeEntity} />
-            : column.render ? column.render(value, journal, rowIndex) : (value ?? '-');
-          const title = typeof value === 'string' || typeof value === 'number'
-            ? String(value)
-            : '';
-
-          return (
-            <td
-              key={`${journal.id}-${column.id}`}
-              title={title}
-              className="max-w-0 border-r border-gray-100 px-2 py-1.5 text-left text-xs text-gray-700"
-            >
-              <div className="block min-w-0 truncate text-left">{content}</div>
-            </td>
-          );
-        })}
-
-        <td className="w-6 border-r border-gray-100 px-0.5 py-1.5" />
-      </tr>
-    );
-  }, [activeEntity]);
-
   return (
     <UnifiedIndexPage
       title="Journaux"
+      indexDefinition={journalsIndex}
+      modelName="comptabilite.AccountJournal"
+      pageHeader={{ summary: resolveIndexSummary(journalsIndex, {
+        'active-journals': pageSummary[0]?.value,
+        'inactive-journals': pageSummary[1]?.value,
+        'journal-types': pageSummary[2]?.value,
+      }) }}
       description="Sélectionnez un journal pour inspecter son activité."
       memoryKey={JOURNALS_MEMORY_KEY}
       memoryState={memoryState}
@@ -724,12 +726,11 @@ export default function JournauxPage() {
         setSearch(value);
         setCurrentPage(1);
       }}
-      searchPlaceholder="Rechercher un journal..."
+      searchPlaceholder={journalsIndex.features.search.placeholder}
       filterChips={filterChips}
       onRemoveFilterChip={(chip) => removeFilter(chip.source)}
+      onClearFilters={clearFilters}
       renderFilters={renderFilters}
-      filterPanelCustomContent
-      filterPanelWidth={720}
       primaryAction={{
         label: 'Nouveau journal',
         icon: <FiPlus size={14} />,
@@ -744,19 +745,19 @@ export default function JournauxPage() {
       onRowOpen={(journal) => navigate(`/comptabilite/journaux/${journal.id}`, {
         state: { journalRecord: journal },
       })}
-      renderRow={renderJournalRow}
       kanbanSummaryColumns={[
         { id: 'summary_entries_count', label: 'Écritures', numeric: true, value: (journal) => readMetric(journal, ['entries_count', 'total_entries', 'move_count', 'posted_count']), render: formatJournalAmount },
         { id: 'summary_debit', label: 'Débit', numeric: true, align: 'right', value: (journal) => readMetric(journal, ['total_debit', 'debit_total', 'debit_sum', 'debit']), render: formatJournalAmount },
         { id: 'summary_credit', label: 'Crédit', numeric: true, align: 'right', value: (journal) => readMetric(journal, ['total_credit', 'credit_total', 'credit_sum', 'credit']), render: formatJournalAmount },
         { id: 'summary_activity', label: 'Dernière activité', value: formatJournalActivity },
       ]}
-      viewModes={['list', 'kanban']}
+      viewModes={indexViewConfiguration.viewModes}
+      defaultViewMode={indexViewConfiguration.defaultViewMode}
+      viewModeDefinitions={indexViewConfiguration.resolvedViews}
       page={currentPage}
       onPageChange={setCurrentPage}
       pageSize={pageSize}
       onPageSizeChange={setPageSize}
-      pageSizeOptions={[25, 50, 100, 200]}
       visibleColumnIds={configuredColumnIds?.length ? visibleColumnIds.filter((id) => configuredColumnIds.includes(id)) : visibleColumnIds}
       defaultVisibleColumnIds={configuredColumnIds?.length ? configuredColumnIds : DEFAULT_VISIBLE_COLUMN_IDS}
       onVisibleColumnsChange={setVisibleColumnIds}

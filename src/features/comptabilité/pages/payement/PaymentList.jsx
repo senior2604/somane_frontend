@@ -1,11 +1,20 @@
 // src/features/comptabilite/pages/payement/PaymentList.jsx
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { FiCheck, FiEye, FiPlus, FiX } from 'react-icons/fi';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate, useRouteLoaderData } from 'react-router-dom';
 
 import UnifiedIndexPage from '../../../../components/UnifiedIndexPage';
+import { paymentsIndex } from '../../../../entities/accounting/lot2Indexes';
+import {
+  FilterClear,
+  FilterOption,
+  FilterOptions,
+  FilterPanel,
+  FilterSection,
+} from '../../../../components/shared/FilterPanel';
 import { useUi } from '../../../../context/UiContext';
 import { applyConfiguredListColumns, getConfiguredModelView } from '../../../../services/metadataViews';
+import { formatDate } from '../../../../utils/format';
 import StatusBadge from '../../../../components/StatusBadge';
 import axiosInstance from '../../../../config/axiosInstance';
 import {
@@ -14,7 +23,6 @@ import {
   normalizeApiList,
   normalizeText,
 } from './paymentShared.jsx';
-import SomaneSelect from '../../../../components/SomaneSelect';
 
 const API = { payments: 'compta/payments/' };
 const MEMORY_KEY = 'comptabilite:payments:index:v3';
@@ -79,13 +87,6 @@ const currencyCode = (payment) => (
   || payment.currency_id_label?.split(' - ')[0]
   || 'XOF'
 );
-const formatDate = (value) => {
-  if (!value) return '-';
-  const date = new Date(value);
-  return Number.isNaN(date.getTime())
-    ? String(value).slice(0, 10)
-    : date.toLocaleDateString('fr-FR');
-};
 const formatAmount = (payment) => (
   `${new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2 }).format(Number(payment.amount || 0))} ${currencyCode(payment)}`
 );
@@ -98,6 +99,7 @@ const StateBadge = ({ state }) => {
 export default function PaymentList() {
   const navigate = useNavigate();
   const location = useLocation();
+  const routeData = useRouteLoaderData('app-root');
   const { configuration } = useUi();
   const configuredList = useMemo(
     () => getConfiguredModelView(configuration, 'comptabilite.AccountPayment', 'list', {
@@ -106,7 +108,12 @@ export default function PaymentList() {
     [configuration],
   );
   const entityId = getActiveEntityId();
-  const [payments, setPayments] = useState(readCache);
+  const initialRoutePayments = routeData?.pathname === location.pathname
+    && String(routeData.companyId || '') === String(entityId || '')
+    && Array.isArray(routeData.paymentRows)
+    ? routeData.paymentRows
+    : null;
+  const [payments, setPayments] = useState(() => initialRoutePayments || readCache());
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState('all');
   const [stateFilter, setStateFilter] = useState('all');
@@ -142,6 +149,16 @@ export default function PaymentList() {
   }, [entityId, payments.length]);
 
   useEffect(() => {
+    if (routeData?.pathname === location.pathname && String(routeData.companyId || '') === String(entityId || '')) {
+      if (Array.isArray(routeData.paymentRows)) {
+        setPayments(routeData.paymentRows);
+        writeCache(routeData.paymentRows);
+        setLoading(false);
+      }
+      if (routeData.paymentError) setError(routeData.paymentError);
+      return;
+    }
+
     const returned = location.state?.createdRecord || location.state?.updatedRecord;
     if (returned?.id) {
       setPayments((current) => {
@@ -154,7 +171,7 @@ export default function PaymentList() {
       });
     }
     loadPayments({ silent: payments.length > 0 });
-  }, [loadPayments, location.state, payments.length]);
+  }, [entityId, loadPayments, location.pathname, location.state, payments.length, routeData]);
 
   const filteredRows = useMemo(() => {
     const query = normalizeText(search);
@@ -181,6 +198,17 @@ export default function PaymentList() {
       ].filter(Boolean).join(' ')).includes(query);
     });
   }, [payments, search, stateFilter, typeFilter]);
+
+  const pageSummary = useMemo(() => {
+    const countState = (states) => filteredRows.filter((payment) => (
+      states.includes(['cancelled', 'canceled'].includes(payment.state) ? 'cancel' : (payment.state || 'draft'))
+    )).length;
+    return [
+      { id: 'validated', label: 'Paiements validés', value: countState(['posted']) },
+      { id: 'draft', label: 'Brouillons', value: countState(['draft']) },
+      { id: 'cancelled', label: 'Annulés', value: countState(['cancel']) },
+    ];
+  }, [filteredRows]);
 
   const selectedRows = useMemo(() => {
     const ids = new Set(selectedIds.map(String));
@@ -217,7 +245,7 @@ export default function PaymentList() {
     {
       id: 'date', label: 'Date', width: 105,
       value: (row) => row.payment_date,
-      render: (value) => formatDate(value),
+      render: (value) => formatDate(value, '-'),
     },
     {
       id: 'number', label: 'N° Paiement', minWidth: 145,
@@ -272,36 +300,58 @@ export default function PaymentList() {
     return chips;
   }, [stateFilter, typeFilter]);
 
-  const renderFilters = useCallback(() => (
-    <div className="grid grid-cols-2 gap-4 p-4 text-xs">
-      <div>
-        <label className="mb-1 block font-semibold text-gray-700">Type de paiement</label>
-        <SomaneSelect
-          value={typeFilter}
-          onChange={(event) => { setTypeFilter(event.target.value); setPage(1); }}
-          className="h-9 w-full border border-gray-300 bg-white px-2 outline-none focus:border-purple-500"
-        >
-          <option value="all">Tous</option>
-          <option value="inbound">Encaissements</option>
-          <option value="outbound">Décaissements</option>
-          <option value="transfer">Transferts</option>
-        </SomaneSelect>
-      </div>
-      <div>
-        <label className="mb-1 block font-semibold text-gray-700">État</label>
-        <SomaneSelect
-          value={stateFilter}
-          onChange={(event) => { setStateFilter(event.target.value); setPage(1); }}
-          className="h-9 w-full border border-gray-300 bg-white px-2 outline-none focus:border-purple-500"
-        >
-          <option value="all">Tous</option>
-          <option value="draft">Brouillons</option>
-          <option value="posted">Validés</option>
-          <option value="cancel">Annulés</option>
-        </SomaneSelect>
-      </div>
-    </div>
-  ), [stateFilter, typeFilter]);
+  const clearFilters = useCallback(() => {
+    setTypeFilter('all');
+    setStateFilter('all');
+    setSearch('');
+    setPage(1);
+  }, []);
+
+  const renderFilters = useCallback(({ close }) => (
+    <FilterPanel>
+      <FilterSection title="Type de paiement" bordered={false}>
+        <FilterOptions>
+          <FilterOption active={typeFilter === 'all'} onClick={() => { setTypeFilter('all'); setPage(1); }}>
+            Tous
+          </FilterOption>
+          {Object.entries(PAYMENT_TYPES).map(([value, label]) => (
+            <FilterOption
+              key={value}
+              active={typeFilter === value}
+              onClick={() => { setTypeFilter(value); setPage(1); }}
+            >
+              {label}s
+            </FilterOption>
+          ))}
+        </FilterOptions>
+      </FilterSection>
+      <FilterSection title="État">
+        <FilterOptions>
+          <FilterOption active={stateFilter === 'all'} onClick={() => { setStateFilter('all'); setPage(1); }}>
+            Tous
+          </FilterOption>
+          {[
+            ['draft', 'Brouillon'],
+            ['posted', 'Validé'],
+            ['cancel', 'Annulé'],
+          ].map(([value, label]) => (
+            <FilterOption
+              key={value}
+              active={stateFilter === value}
+              onClick={() => { setStateFilter(value); setPage(1); }}
+            >
+              {label}
+            </FilterOption>
+          ))}
+        </FilterOptions>
+      </FilterSection>
+      {(typeFilter !== 'all' || stateFilter !== 'all' || search.trim()) && (
+        <FilterSection>
+          <FilterClear onClick={() => { clearFilters(); close(); }} />
+        </FilterSection>
+      )}
+    </FilterPanel>
+  ), [clearFilters, search, stateFilter, typeFilter]);
 
   const selectionActions = useMemo(() => [
     {
@@ -323,8 +373,17 @@ export default function PaymentList() {
 
   return (
     <UnifiedIndexPage
+      indexDefinition={paymentsIndex}
       title="Paiements"
+      modelName="comptabilite.AccountPayment"
+      pageHeader={{ summary: pageSummary }}
       memoryKey={MEMORY_KEY}
+      favoriteState={{ typeFilter, stateFilter }}
+      onApplyFavoriteState={(state) => {
+        if (state?.typeFilter) setTypeFilter(state.typeFilter);
+        if (state?.stateFilter) setStateFilter(state.stateFilter);
+        setPage(1);
+      }}
       rows={filteredRows}
       rowKey="id"
       columns={columns}
@@ -344,8 +403,8 @@ export default function PaymentList() {
         if (chip.id === 'state') setStateFilter('all');
         setPage(1);
       }}
+      onClearFilters={clearFilters}
       renderFilters={renderFilters}
-      filterPanelWidth={440}
       primaryAction={{
         label: 'Nouveau paiement',
         icon: <FiPlus size={14} />,

@@ -15,6 +15,17 @@ const useFrameworkStore = create((set, get) => ({
     total: 0,
   },
 
+  hydrateFrameworks: (frameworks, params = {}) => set({
+    frameworks: Array.isArray(frameworks) ? frameworks : [],
+    pagination: {
+      current: params.page || 1,
+      pageSize: params.page_size || 500,
+      total: Array.isArray(frameworks) ? frameworks.length : 0,
+    },
+    loading: false,
+    error: null,
+  }),
+
   fetchFrameworks: async (params = {}) => {
     set({ loading: true, error: null });
     try {

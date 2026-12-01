@@ -11,8 +11,10 @@ import {
   FiX,
 } from 'react-icons/fi';
 import UnifiedIndexPage from '../../../../components/UnifiedIndexPage';
+import { fiscalPositionsIndex } from '../../../../entities/accounting/lot2Indexes';
 import { useUi } from '../../../../context/UiContext';
 import { useEntity } from '../../../../context/EntityContext';
+import useRouteBootstrap from '../../../../hooks/useRouteBootstrap';
 import { apiClient } from '../../../../services/apiClient';
 import { applyConfiguredListColumns, getConfiguredModelView } from '../../../../services/metadataViews';
 
@@ -102,6 +104,7 @@ function ChoiceBadge({ value, positive, negative, tone = 'purple' }) {
 
 export default function PositionsFiscalesIndex() {
   const navigate = useNavigate();
+  const { data: routeData, consume: consumeRouteData } = useRouteBootstrap(['fiscalPositions', 'countries', 'entities']);
   const { configuration } = useUi();
   const configuredList = useMemo(
     () => getConfiguredModelView(configuration, 'comptabilite.AccountFiscalPosition', 'list', {
@@ -112,13 +115,14 @@ export default function PositionsFiscalesIndex() {
   const { activeEntity } = useEntity();
   const companyId = activeEntity?.id;
   const cacheKey = `${CACHE_PREFIX}${companyId || 'none'}`;
+  const hasMatchingRouteData = routeData && String(routeData.companyId || '') === String(companyId || '');
   const requestRef = useRef(0);
 
-  const [positions, setPositions] = useState(() => readCache(cacheKey));
-  const [countries, setCountries] = useState({});
-  const [entities, setEntities] = useState({});
-  const [loading, setLoading] = useState(() => readCache(cacheKey).length === 0);
-  const [error, setError] = useState('');
+  const [positions, setPositions] = useState(() => hasMatchingRouteData ? routeData.fiscalPositions : readCache(cacheKey));
+  const [countries, setCountries] = useState(() => Object.fromEntries((hasMatchingRouteData ? routeData.countries : []).map((item) => [String(item.id), item])));
+  const [entities, setEntities] = useState(() => Object.fromEntries((hasMatchingRouteData ? routeData.entities : []).map((item) => [String(item.id), item])));
+  const [loading, setLoading] = useState(() => !hasMatchingRouteData && readCache(cacheKey).length === 0);
+  const [error, setError] = useState(() => routeData?.accountingDataError || '');
   const [success, setSuccess] = useState('');
   const [search, setSearch] = useState('');
   const [filters, setFilters] = useState([]);
@@ -184,6 +188,19 @@ export default function PositionsFiscalesIndex() {
   }, [cacheKey, companyId]);
 
   useEffect(() => {
+    if (hasMatchingRouteData && consumeRouteData()) {
+      setPositions(routeData.fiscalPositions.filter((position) => (
+        !position.company || String(resolveId(position.company)) === String(companyId)
+      )));
+      setCountries(Object.fromEntries(routeData.countries.map((item) => [String(item.id), item])));
+      setEntities(Object.fromEntries(routeData.entities.map((item) => [String(item.id), item])));
+      setSelectedIds([]);
+      setPage(1);
+      setError(routeData.accountingDataError || '');
+      setLoading(false);
+      writeCache(cacheKey, routeData.fiscalPositions);
+      return;
+    }
     const cached = readCache(cacheKey);
     setPositions(cached);
     setSelectedIds([]);
@@ -191,7 +208,7 @@ export default function PositionsFiscalesIndex() {
     setLoading(Boolean(companyId) && cached.length === 0);
     loadPositions();
     loadLabels();
-  }, [cacheKey, companyId, loadLabels, loadPositions]);
+  }, [cacheKey, companyId, loadLabels, loadPositions, consumeRouteData, routeData, hasMatchingRouteData]);
 
   const getCountry = useCallback((position) => {
     if (position.country && typeof position.country === 'object') return position.country;
@@ -494,10 +511,19 @@ export default function PositionsFiscalesIndex() {
 
   return (
     <UnifiedIndexPage
+      indexDefinition={fiscalPositionsIndex}
       title="Positions fiscales"
+      modelName="comptabilite.AccountFiscalPosition"
+      pageHeader={{ summary: [
+        { id: 'total', label: 'Positions', value: positions.length },
+        { id: 'active', label: 'Actives', value: positions.filter((position) => position.active !== false).length },
+        { id: 'auto', label: 'Application auto', value: positions.filter((position) => Boolean(position.auto_apply)).length },
+      ] }}
       memoryKey={MEMORY_KEY}
       memoryState={{ filters }}
       onRestoreMemoryState={restoreMemory}
+      favoriteState={{ filters }}
+      onApplyFavoriteState={(state) => { if (Array.isArray(state?.filters)) setFilters(state.filters); }}
       rows={activeEntity ? filteredPositions : []}
       columns={columns}
       rowKey="id"
@@ -517,7 +543,6 @@ export default function PositionsFiscalesIndex() {
         setPage(1);
       }}
       renderFilters={renderFilters}
-      filterPanelWidth={680}
       primaryAction={{
         label: 'Nouvelle position',
         icon: <FiPlus size={14} />,

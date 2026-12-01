@@ -4,6 +4,8 @@ import { FiEye, FiPlus, FiPower, FiTrash2 } from 'react-icons/fi';
 import { useLocation, useNavigate } from 'react-router-dom';
 
 import UnifiedIndexPage from '../../../../components/UnifiedIndexPage';
+import { paymentMethodsIndex } from '../../../../entities/accounting/lot2Indexes';
+import { FilterField, FilterGrid, FilterPanel, FilterSelect } from '../../../../components/shared/FilterPanel';
 import axiosInstance from '../../../../config/axiosInstance';
 import {
   getActionErrorMessage,
@@ -11,7 +13,7 @@ import {
   normalizeApiList,
   normalizeText,
 } from './paymentShared.jsx';
-import SomaneSelect from '../../../../components/SomaneSelect';
+import useRouteBootstrap from '../../../../hooks/useRouteBootstrap';
 
 const API = { methods: 'compta/payment-methods/' };
 const MEMORY_KEY = 'comptabilite:payment-methods:index:v3';
@@ -62,8 +64,10 @@ const StatusBadge = ({ active }) => (
 export default function PaymentMethods() {
   const navigate = useNavigate();
   const location = useLocation();
+  const { data: routeData, consume: consumeRouteData } = useRouteBootstrap(['paymentMethods']);
   const entityId = getActiveEntityId();
-  const [methods, setMethods] = useState(readCache);
+  const hasMatchingRouteData = routeData && String(routeData.companyId || '') === String(entityId || '');
+  const [methods, setMethods] = useState(() => hasMatchingRouteData ? routeData.paymentMethods : readCache());
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -71,7 +75,7 @@ export default function PaymentMethods() {
   const [visibleColumns, setVisibleColumns] = useState(DEFAULT_COLUMNS);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(() => !hasMatchingRouteData && !readCache().length);
   const [actionLoading, setActionLoading] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -103,6 +107,19 @@ export default function PaymentMethods() {
 
   useEffect(() => {
     const returned = location.state?.createdRecord || location.state?.updatedRecord;
+    if (hasMatchingRouteData) {
+      if (consumeRouteData()) {
+        const preparedMethods = routeData.paymentMethods;
+        const rows = returned?.id
+          ? [returned, ...preparedMethods.filter((method) => String(method.id) !== String(returned.id))]
+          : preparedMethods;
+        setMethods(rows);
+        writeCache(rows);
+        setError(routeData.accountingDataError || '');
+        setLoading(false);
+      }
+      return;
+    }
     if (returned?.id) {
       setMethods((current) => {
         const exists = current.some((row) => String(row.id) === String(returned.id));
@@ -114,7 +131,7 @@ export default function PaymentMethods() {
       });
     }
     loadMethods({ silent: methods.length > 0 });
-  }, [loadMethods, location.state, methods.length]);
+  }, [loadMethods, location.state, methods.length, consumeRouteData, routeData, hasMatchingRouteData]);
 
   const filteredRows = useMemo(() => {
     const query = normalizeText(search);
@@ -240,33 +257,31 @@ export default function PaymentMethods() {
   }, [statusFilter, typeFilter]);
 
   const renderFilters = useCallback(() => (
-    <div className="grid grid-cols-2 gap-4 p-4 text-xs">
-      <div>
-        <label className="mb-1 block font-semibold text-gray-700">Type de paiement</label>
-        <SomaneSelect
+    <FilterPanel>
+      <FilterGrid>
+        <FilterField label="Type de paiement">
+          <FilterSelect
           value={typeFilter}
           onChange={(event) => { setTypeFilter(event.target.value); setPage(1); }}
-          className="h-9 w-full border border-gray-300 bg-white px-2 outline-none focus:border-purple-500"
         >
           <option value="all">Tous</option>
           <option value="inbound">Encaissement</option>
           <option value="outbound">Décaissement</option>
           <option value="both">Encaissement et décaissement</option>
-        </SomaneSelect>
-      </div>
-      <div>
-        <label className="mb-1 block font-semibold text-gray-700">Statut</label>
-        <SomaneSelect
+          </FilterSelect>
+        </FilterField>
+        <FilterField label="Statut">
+          <FilterSelect
           value={statusFilter}
           onChange={(event) => { setStatusFilter(event.target.value); setPage(1); }}
-          className="h-9 w-full border border-gray-300 bg-white px-2 outline-none focus:border-purple-500"
         >
           <option value="all">Tous</option>
           <option value="active">Actives</option>
           <option value="inactive">Inactives</option>
-        </SomaneSelect>
-      </div>
-    </div>
+          </FilterSelect>
+        </FilterField>
+      </FilterGrid>
+    </FilterPanel>
   ), [statusFilter, typeFilter]);
 
   const selectionActions = useMemo(() => [
@@ -294,8 +309,20 @@ export default function PaymentMethods() {
 
   return (
     <UnifiedIndexPage
+      indexDefinition={paymentMethodsIndex}
       title="Méthodes de paiement"
+      pageHeader={{ summary: [
+        { id: 'total', label: 'Méthodes', value: methods.length },
+        { id: 'active', label: 'Actives', value: methods.filter((method) => method.active !== false).length },
+        { id: 'inactive', label: 'Inactives', value: methods.filter((method) => method.active === false).length },
+      ] }}
       memoryKey={MEMORY_KEY}
+      favoriteState={{ typeFilter, statusFilter }}
+      onApplyFavoriteState={(state) => {
+        if (state?.typeFilter) setTypeFilter(state.typeFilter);
+        if (state?.statusFilter) setStatusFilter(state.statusFilter);
+        setPage(1);
+      }}
       rows={filteredRows}
       rowKey="id"
       columns={columns}
@@ -316,7 +343,6 @@ export default function PaymentMethods() {
         setPage(1);
       }}
       renderFilters={renderFilters}
-      filterPanelWidth={440}
       primaryAction={{
         label: 'Nouvelle méthode',
         icon: <FiPlus size={14} />,

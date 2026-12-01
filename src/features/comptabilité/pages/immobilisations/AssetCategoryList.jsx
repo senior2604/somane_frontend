@@ -3,6 +3,8 @@ import { FiEye, FiPlus, FiTrash2 } from 'react-icons/fi';
 import { useLocation, useNavigate } from 'react-router-dom';
 
 import UnifiedIndexPage from '../../../../components/UnifiedIndexPage';
+import { assetCategoriesIndex } from '../../../../entities/accounting/lot3Indexes';
+import { FilterField, FilterGrid, FilterPanel, FilterSelect } from '../../../../components/shared/FilterPanel';
 import axiosInstance from '../../../../config/axiosInstance';
 import { useUi } from '../../../../context/UiContext';
 import { applyConfiguredListColumns, getConfiguredModelView } from '../../../../services/metadataViews';
@@ -15,7 +17,7 @@ import {
   normalizeApiList,
   normalizeText,
 } from './assetShared.jsx';
-import SomaneSelect from '../../../../components/SomaneSelect';
+import useRouteBootstrap from '../../../../hooks/useRouteBootstrap';
 
 const CACHE_KEY = 'somane:asset-categories:list-cache:v1';
 const DEFAULT_COLUMNS = ['code', 'name', 'method', 'duration', 'asset_account', 'journal', 'active'];
@@ -36,8 +38,10 @@ export default function AssetCategoryList() {
 
   const navigate = useNavigate();
   const location = useLocation();
+  const { data: routeData, consume: consumeRouteData } = useRouteBootstrap(['assetCategories']);
   const entityId = getActiveEntityId();
-  const [rows, setRows] = useState(readCache);
+  const hasMatchingRouteData = routeData && String(routeData.companyId || '') === String(entityId || '');
+  const [rows, setRows] = useState(() => hasMatchingRouteData ? routeData.assetCategories : readCache());
   const [search, setSearch] = useState('');
   const [activeFilter, setActiveFilter] = useState('all');
   const [methodFilter, setMethodFilter] = useState('all');
@@ -45,7 +49,7 @@ export default function AssetCategoryList() {
   const [visibleColumns, setVisibleColumns] = useState(DEFAULT_COLUMNS);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
-  const [loading, setLoading] = useState(() => !rows.length);
+  const [loading, setLoading] = useState(() => !hasMatchingRouteData && !readCache().length);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
@@ -71,8 +75,17 @@ export default function AssetCategoryList() {
         return next;
       });
     }
+    if (hasMatchingRouteData) {
+      if (consumeRouteData()) {
+        setRows(routeData.assetCategories);
+        writeCache(routeData.assetCategories);
+        setError(routeData.accountingDataError || '');
+        setLoading(false);
+      }
+      return;
+    }
     loadRows({ silent: true });
-  }, [loadRows, location.state]);
+  }, [loadRows, location.state, consumeRouteData, routeData, hasMatchingRouteData]);
 
   const filteredRows = useMemo(() => {
     const query = normalizeText(search);
@@ -129,15 +142,33 @@ export default function AssetCategoryList() {
   }, [activeFilter, methodFilter]);
 
   const renderFilters = useCallback(() => (
-    <div className="grid grid-cols-2 gap-4 p-4 text-xs">
-      <label><span className="mb-1 block font-semibold text-gray-700">État</span><SomaneSelect className="h-9 w-full border border-gray-300 bg-white px-2" value={activeFilter} onChange={(event) => { setActiveFilter(event.target.value); setPage(1); }}><option value="all">Tous</option><option value="true">Actif</option><option value="false">Inactif</option></SomaneSelect></label>
-      <label><span className="mb-1 block font-semibold text-gray-700">Méthode</span><SomaneSelect className="h-9 w-full border border-gray-300 bg-white px-2" value={methodFilter} onChange={(event) => { setMethodFilter(event.target.value); setPage(1); }}><option value="all">Toutes les méthodes</option>{METHODS.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</SomaneSelect></label>
-    </div>
+    <FilterPanel>
+      <FilterGrid>
+        <FilterField label="État">
+          <FilterSelect value={activeFilter} onChange={(event) => { setActiveFilter(event.target.value); setPage(1); }}>
+            <option value="all">Tous</option><option value="true">Actif</option><option value="false">Inactif</option>
+          </FilterSelect>
+        </FilterField>
+        <FilterField label="Méthode">
+          <FilterSelect value={methodFilter} onChange={(event) => { setMethodFilter(event.target.value); setPage(1); }}>
+            <option value="all">Toutes les méthodes</option>
+            {METHODS.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+          </FilterSelect>
+        </FilterField>
+      </FilterGrid>
+    </FilterPanel>
   ), [activeFilter, methodFilter]);
 
   return (
     <UnifiedIndexPage
+      indexDefinition={assetCategoriesIndex}
       title="Catégories d'immobilisations"
+      pageHeader={{ summary: [
+        { id: 'total', label: 'Catégories', value: rows.length },
+        { id: 'active', label: 'Actives', value: rows.filter((row) => row.active !== false).length },
+        { id: 'inactive', label: 'Inactives', value: rows.filter((row) => row.active === false).length },
+      ] }}
+      modelName="comptabilite.AccountAssetCategory"
       memoryKey="comptabilite:asset-categories:index:v1"
       rows={filteredRows}
       rowKey="id"
@@ -152,6 +183,12 @@ export default function AssetCategoryList() {
       onSearchChange={(value) => { setSearch(value); setPage(1); }}
       searchPlaceholder="Rechercher une catégorie..."
       filterChips={filterChips}
+      favoriteState={{ activeFilter, methodFilter }}
+      onApplyFavoriteState={(favorite) => {
+        setActiveFilter(favorite.activeFilter || 'all');
+        setMethodFilter(favorite.methodFilter || 'all');
+        setPage(1);
+      }}
       onRemoveFilterChip={(chip) => { if (chip.id === 'active') setActiveFilter('all'); if (chip.id === 'method') setMethodFilter('all'); }}
       renderFilters={renderFilters}
       primaryAction={{ label: 'Nouvelle catégorie', icon: <FiPlus size={14} />, onClick: () => navigate('/comptabilite/categories-immobilisations/create') }}

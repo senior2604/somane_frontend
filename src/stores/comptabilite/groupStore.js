@@ -15,6 +15,12 @@ const useGroupStore = create((set, get) => ({
     parent: null,
   },
 
+  hydrateGroups: (groups) => set({
+    groups: Array.isArray(groups) ? groups : [],
+    loading: false,
+    error: null,
+  }),
+
   // Actions
   fetchGroups: async (params = {}) => {
     set({ loading: true, error: null });

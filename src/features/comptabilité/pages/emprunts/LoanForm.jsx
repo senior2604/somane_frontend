@@ -16,6 +16,7 @@ import {
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 
 import UnifiedFormPage from '../../../../components/UnifiedFormPage';
+import { appendEditableRowOnTab } from '../../../../utils/appendEditableRowOnTab';
 import ColumnVisibilityMenu from '../../../../components/ColumnVisibilityMenu';
 import StatusTrack from '../../../../components/StatusTrack';
 import axiosInstance from '../../../../config/axiosInstance';
@@ -1229,8 +1230,7 @@ export default function LoanForm({ mode = 'create' }) {
   };
 
   const handleLastScheduleFieldTab = (event, index) => {
-    if (event.key !== 'Tab' || event.shiftKey || !editable || index !== lines.length - 1) return;
-    event.preventDefault();
+    if (!appendEditableRowOnTab(event, { isLastRow: index === lines.length - 1, canAppend: editable })) return;
     event.stopPropagation();
     const newLine = emptyLine(lines.length + 1);
     pendingScheduleFocusRef.current = newLine.id;
@@ -2153,27 +2153,6 @@ export default function LoanForm({ mode = 'create' }) {
       {!loading && (
         <>
         <div>
-          <style>{`
-            .loan-lines-scroll {
-              scrollbar-width: thin;
-              scrollbar-color: #e2e8f0 transparent;
-            }
-            .loan-lines-scroll::-webkit-scrollbar {
-              width: 1px;
-              height: 1px;
-            }
-            .loan-lines-scroll::-webkit-scrollbar-track {
-              background: transparent;
-            }
-            .loan-lines-scroll::-webkit-scrollbar-thumb {
-              background: #e2e8f0;
-              border-radius: 999px;
-            }
-            .loan-lines-scroll::-webkit-scrollbar-thumb:hover {
-              background: #cbd5e1;
-            }
-          `}</style>
-
           <div className="border-b border-gray-300 px-4 py-3">
             <div className="mb-3 text-xs font-semibold text-gray-900">Informations principales</div>
             <div className="grid grid-cols-1 gap-x-4 gap-y-2 lg:grid-cols-2">

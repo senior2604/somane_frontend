@@ -11,6 +11,12 @@ const useTypeStore = create((set, get) => ({
   loading: false,
   error: null,
 
+  hydrateTypes: (types) => set({
+    types: Array.isArray(types) ? types : [],
+    loading: false,
+    error: null,
+  }),
+
   // Actions
   fetchTypes: async (params = {}) => {
     set({ loading: true, error: null });

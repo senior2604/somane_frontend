@@ -24,8 +24,8 @@ import {
 import axios from 'axios';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import * as XLSX from 'xlsx';
 import useFrameworkStore from '../../../../stores/comptabilite/frameworkStore';
+import loadXlsx from '../../../../services/loadXlsx';
 
 const { Dragger } = Upload;
 const { Title, Text, Paragraph } = Typography;
@@ -68,27 +68,22 @@ const AccountImport = () => {
 
   const handleFileUpload = async (file) => {
     try {
-      const reader = new FileReader();
+      const [bytes, XLSX] = await Promise.all([
+        file.arrayBuffer().then((buffer) => new Uint8Array(buffer)),
+        loadXlsx(),
+      ]);
+      const workbook = XLSX.read(bytes, { type: 'array' });
+      const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+      const jsonData = XLSX.utils.sheet_to_json(firstSheet);
 
-      reader.onload = (e) => {
-        const data = new Uint8Array(e.target.result);
-        const workbook = XLSX.read(data, { type: 'array' });
+      if (jsonData.length === 0) {
+        message.error('Le fichier est vide');
+        return;
+      }
 
-        // Lire la première feuille
-        const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
-        const jsonData = XLSX.utils.sheet_to_json(firstSheet);
-
-        if (jsonData.length === 0) {
-          message.error('Le fichier est vide');
-          return;
-        }
-
-        setFileData(jsonData);
-        setCurrentStep(1);
-        message.success(`${jsonData.length} ligne(s) détectée(s)`);
-      };
-
-      reader.readAsArrayBuffer(file);
+      setFileData(jsonData);
+      setCurrentStep(1);
+      message.success(`${jsonData.length} ligne(s) détectée(s)`);
     } catch (error) {
       message.error('Erreur lors de la lecture du fichier');
       console.error(error);

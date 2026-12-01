@@ -3,6 +3,8 @@ import { FiCheck, FiEye, FiFolder, FiPause, FiPlus, FiTrash2, FiX } from 'react-
 import { useLocation, useNavigate } from 'react-router-dom';
 
 import UnifiedIndexPage from '../../../../components/UnifiedIndexPage';
+import { assetsIndex } from '../../../../entities/accounting/lot3Indexes';
+import { FilterField, FilterGrid, FilterPanel, FilterSelect } from '../../../../components/shared/FilterPanel';
 import axiosInstance from '../../../../config/axiosInstance';
 import { useUi } from '../../../../context/UiContext';
 import { applyConfiguredListColumns, getConfiguredModelView } from '../../../../services/metadataViews';
@@ -20,7 +22,7 @@ import {
   normalizeText,
   relationId,
 } from './assetShared.jsx';
-import SomaneSelect from '../../../../components/SomaneSelect';
+import useRouteBootstrap from '../../../../hooks/useRouteBootstrap';
 
 const MEMORY_KEY = 'comptabilite:assets:index:v1';
 const CACHE_KEY = 'somane:assets:list-cache:v1';
@@ -50,9 +52,11 @@ export default function AssetList() {
 
   const navigate = useNavigate();
   const location = useLocation();
+  const { data: routeData, consume: consumeRouteData } = useRouteBootstrap(['assets']);
   const entityId = getActiveEntityId();
   const parentFilterId = new URLSearchParams(location.search).get('parent_id') || '';
-  const [assets, setAssets] = useState(readCache);
+  const hasMatchingRouteData = routeData && String(routeData.companyId || '') === String(entityId || '');
+  const [assets, setAssets] = useState(() => hasMatchingRouteData ? routeData.assets : readCache());
   const [search, setSearch] = useState('');
   const [stateFilter, setStateFilter] = useState('all');
   const [categoryFilter, setCategoryFilter] = useState('all');
@@ -61,7 +65,7 @@ export default function AssetList() {
   const [visibleColumns, setVisibleColumns] = useState(DEFAULT_COLUMNS);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
-  const [loading, setLoading] = useState(() => !assets.length);
+  const [loading, setLoading] = useState(() => !hasMatchingRouteData && !readCache().length);
   const [actionLoading, setActionLoading] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -94,8 +98,17 @@ export default function AssetList() {
         return rows;
       });
     }
+    if (hasMatchingRouteData) {
+      if (consumeRouteData()) {
+        setAssets(routeData.assets);
+        if (!parentFilterId) writeCache(routeData.assets);
+        setError(routeData.accountingDataError || '');
+        setLoading(false);
+      }
+      return;
+    }
     loadAssets({ silent: true });
-  }, [loadAssets, location.state, parentFilterId]);
+  }, [loadAssets, location.state, parentFilterId, consumeRouteData, routeData, hasMatchingRouteData]);
 
   const categories = useMemo(() => {
     const values = new Map();
@@ -194,11 +207,25 @@ export default function AssetList() {
   }, [categories, categoryFilter, stateFilter, typeFilter]);
 
   const renderFilters = useCallback(() => (
-    <div className="grid grid-cols-1 gap-4 p-4 text-xs sm:grid-cols-3">
-      <label><span className="mb-1 block font-semibold text-gray-700">État</span><SomaneSelect className="h-9 w-full border border-gray-300 bg-white px-2 outline-none focus:border-purple-500" value={stateFilter} onChange={(event) => { setStateFilter(event.target.value); setPage(1); }}><option value="all">Tous les états</option>{Object.entries(ASSET_STATES).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</SomaneSelect></label>
-      <label><span className="mb-1 block font-semibold text-gray-700">Nature</span><SomaneSelect className="h-9 w-full border border-gray-300 bg-white px-2 outline-none focus:border-purple-500" value={typeFilter} onChange={(event) => { setTypeFilter(event.target.value); setPage(1); }}><option value="all">Toutes les natures</option>{ASSET_TYPES.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</SomaneSelect></label>
-      <label><span className="mb-1 block font-semibold text-gray-700">Catégorie</span><SomaneSelect className="h-9 w-full border border-gray-300 bg-white px-2 outline-none focus:border-purple-500" value={categoryFilter} onChange={(event) => { setCategoryFilter(event.target.value); setPage(1); }}><option value="all">Toutes les catégories</option>{categories.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</SomaneSelect></label>
-    </div>
+    <FilterPanel>
+      <FilterGrid columns={3}>
+        <FilterField label="État">
+          <FilterSelect value={stateFilter} onChange={(event) => { setStateFilter(event.target.value); setPage(1); }}>
+            <option value="all">Tous les états</option>{Object.entries(ASSET_STATES).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+          </FilterSelect>
+        </FilterField>
+        <FilterField label="Nature">
+          <FilterSelect value={typeFilter} onChange={(event) => { setTypeFilter(event.target.value); setPage(1); }}>
+            <option value="all">Toutes les natures</option>{ASSET_TYPES.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+          </FilterSelect>
+        </FilterField>
+        <FilterField label="Catégorie">
+          <FilterSelect value={categoryFilter} onChange={(event) => { setCategoryFilter(event.target.value); setPage(1); }}>
+            <option value="all">Toutes les catégories</option>{categories.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+          </FilterSelect>
+        </FilterField>
+      </FilterGrid>
+    </FilterPanel>
   ), [categories, categoryFilter, stateFilter, typeFilter]);
 
   const selectionActions = useMemo(() => [
@@ -211,7 +238,14 @@ export default function AssetList() {
 
   return (
     <UnifiedIndexPage
+      indexDefinition={assetsIndex}
       title="Immobilisations"
+      pageHeader={{ summary: [
+        { id: 'total', label: 'Immobilisations', value: assets.length },
+        { id: 'running', label: 'En service', value: assets.filter((asset) => asset.state === 'running').length },
+        { id: 'waiting', label: 'En attente', value: assets.filter((asset) => asset.state === 'waiting').length },
+      ] }}
+      modelName="comptabilite.AccountAsset"
       memoryKey={MEMORY_KEY}
       rows={filteredRows}
       rowKey="id"
@@ -227,6 +261,13 @@ export default function AssetList() {
       onSearchChange={(value) => { setSearch(value); setPage(1); }}
       searchPlaceholder="Rechercher une immobilisation..."
       filterChips={filterChips}
+      favoriteState={{ stateFilter, typeFilter, categoryFilter }}
+      onApplyFavoriteState={(favorite) => {
+        setStateFilter(favorite.stateFilter || 'all');
+        setTypeFilter(favorite.typeFilter || 'all');
+        setCategoryFilter(favorite.categoryFilter || 'all');
+        setPage(1);
+      }}
       onRemoveFilterChip={(chip) => {
         if (chip.id === 'state') setStateFilter('all');
         if (chip.id === 'type') setTypeFilter('all');
@@ -234,7 +275,6 @@ export default function AssetList() {
         setPage(1);
       }}
       renderFilters={renderFilters}
-      filterPanelWidth={620}
       primaryAction={{ label: 'Nouvelle immobilisation', icon: <FiPlus size={14} />, onClick: () => navigate('/comptabilite/immobilisations/create') }}
       trailingActions={[{ id: 'categories', label: 'Catégories', icon: <FiFolder size={13} />, onClick: () => navigate('/comptabilite/categories-immobilisations') }]}
       selectedRowKeys={selectedIds}

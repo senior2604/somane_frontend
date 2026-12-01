@@ -1,19 +1,31 @@
 // src/features/comptabilité/pages/EcrituresComptables/List.jsx
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate, useRouteLoaderData } from 'react-router-dom';
 import {
   FiCheck,
   FiPlus,
-  FiRefreshCw,
-  FiX,
 } from 'react-icons/fi';
 import UnifiedIndexPage from '../../../../components/UnifiedIndexPage';
+import EntityCard from '../../../../components/entities/EntityCard';
+import {
+  FilterClear,
+  FilterOption,
+  FilterOptions,
+  FilterPanel,
+  FilterSection,
+} from '../../../../components/shared/FilterPanel';
 import { useEntity } from '../../../../context/EntityContext';
+import { formatDate } from '../../../../utils/format';
 import { apiClient } from '../../services';
+import { entryLinesEntity } from '../../../../entities/accounting/entryLines.entity';
+import { entryLinesIndex } from '../../../../entities/accounting/entryLines.index';
+import { piecesPreviewAdapter } from '../../adapters/piecesPreviewAdapter';
+import { exportRowsToCsv } from '../../../../utils/exportTableRows';
 
 const API = { moveLines: 'compta/move-lines/' };
 const MEMORY_KEY = 'comptabilite:ecritures:index:v1';
+const ACCOUNT_MOVE_LINE_MODEL = 'comptabilite.AccountMoveLine';
 const DEFAULT_COLUMNS = [
   'date', 'piece', 'journal', 'account', 'partner',
   'label', 'debit', 'credit', 'reconcile', 'state',
@@ -44,15 +56,6 @@ const normalizeText = (value) => String(value || '')
   .toLowerCase()
   .normalize('NFD')
   .replace(/[\u0300-\u036f]/g, '');
-
-const formatDate = (value) => {
-  if (!value) return '—';
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return '—';
-  return parsed.toLocaleDateString('fr-FR', {
-    day: '2-digit', month: '2-digit', year: 'numeric',
-  });
-};
 
 const formatAmount = (value, currency = 'XOF') => {
   const amount = Number(value || 0);
@@ -184,25 +187,34 @@ const getErrorMessage = (error, fallback) => {
 export default function EcrituresComptablesList() {
   const navigate = useNavigate();
   const location = useLocation();
+  const routeData = useRouteLoaderData('app-root');
   const { activeEntity } = useEntity();
   const moveIdFilter = useMemo(
     () => new URLSearchParams(location.search).get('move_id'),
     [location.search],
   );
+  const hasPreparedRouteData = routeData?.pathname === location.pathname
+    && String(routeData.companyId || '') === String(activeEntity?.id || '')
+    && String(routeData.moveIdFilter || '') === String(moveIdFilter || '')
+    && (Array.isArray(routeData.entryLines) || routeData.entryError);
+  const routeDataKey = hasPreparedRouteData
+    ? `${routeData.pathname}:${routeData.moveIdFilter || ''}`
+    : null;
 
-  const [lines, setLines] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  const [lines, setLines] = useState(() => hasPreparedRouteData ? routeData.entryLines || [] : []);
+  const [loading, setLoading] = useState(() => !hasPreparedRouteData);
+  const [error, setError] = useState(() => hasPreparedRouteData ? routeData.entryError || '' : '');
   const [search, setSearch] = useState('');
   const [activeFilters, setActiveFilters] = useState([]);
   const [selectedIds, setSelectedIds] = useState([]);
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(15);
-  const [total, setTotal] = useState(0);
+  const [pageSize, setPageSize] = useState(entryLinesIndex.features.pagination.defaultPageSize);
+  const [total, setTotal] = useState(() => hasPreparedRouteData ? Number(routeData.entryTotal || 0) : 0);
   const [visibleColumnIds, setVisibleColumnIds] = useState(DEFAULT_COLUMNS);
-  const [sortColumn, setSortColumn] = useState('date');
-  const [sortDirection, setSortDirection] = useState('desc');
+  const [sortColumn, setSortColumn] = useState(entryLinesIndex.features.sorting.defaultField);
+  const [sortDirection, setSortDirection] = useState(entryLinesIndex.features.sorting.defaultDirection);
   const requestIdRef = useRef(0);
+  const consumedRouteDataKeyRef = useRef(null);
 
   const loadLines = useCallback(async () => {
     const requestId = requestIdRef.current + 1;
@@ -221,7 +233,9 @@ export default function EcrituresComptablesList() {
           page_size: pageSize,
           search: search.trim() || undefined,
           move__state: stateFilter || undefined,
-          ordering: `${sortDirection === 'desc' ? '-' : ''}${ORDERING_FIELDS[sortColumn] || 'date'}`,
+          ordering: sortColumn
+            ? `${sortDirection === 'desc' ? '-' : ''}${ORDERING_FIELDS[sortColumn] || 'date'}`
+            : undefined,
         },
       });
       if (requestId !== requestIdRef.current) return;
@@ -234,17 +248,26 @@ export default function EcrituresComptablesList() {
       if (requestId !== requestIdRef.current) return;
       setLines([]);
       setTotal(0);
-      setError(getErrorMessage(requestError, 'Impossible de charger les écritures comptables.'));
+      setError(getErrorMessage(requestError, entryLinesIndex.features.states.error));
     } finally {
       if (requestId === requestIdRef.current) setLoading(false);
     }
   }, [activeEntity?.id, activeFilters, moveIdFilter, page, pageSize, search, sortColumn, sortDirection]);
 
   useEffect(() => {
+    if (hasPreparedRouteData && consumedRouteDataKeyRef.current !== routeDataKey) {
+      consumedRouteDataKeyRef.current = routeDataKey;
+      setLines(routeData.entryLines || []);
+      setTotal(Number(routeData.entryTotal || 0));
+      setError(routeData.entryError || '');
+      setLoading(false);
+      return undefined;
+    }
+
     const delay = search.trim() ? 250 : 0;
     const timer = window.setTimeout(() => { void loadLines(); }, delay);
     return () => window.clearTimeout(timer);
-  }, [loadLines, search]);
+  }, [hasPreparedRouteData, loadLines, location.pathname, moveIdFilter, routeData, routeDataKey, search]);
 
   useEffect(() => { setPage(1); }, [search, activeFilters, moveIdFilter, pageSize]);
 
@@ -269,10 +292,13 @@ export default function EcrituresComptablesList() {
     );
   }, [location.pathname, location.search, location.state, navigate]);
 
-  const addFilter = useCallback((field, value, label) => {
-    setActiveFilters((current) => current.some((item) => item.field === field && item.value === value)
-      ? current
-      : [...current, { id: `${field}:${value}`, field, value, label }]);
+  const toggleFilter = useCallback((field, value, label) => {
+    setActiveFilters((current) => {
+      const existing = current.some((item) => item.field === field && item.value === value);
+      return existing
+        ? current.filter((item) => item.field !== field || item.value !== value)
+        : [...current, { id: `${field}:${value}`, field, value, label }];
+    });
   }, []);
 
   const removeFilter = useCallback((filterOrId) => {
@@ -339,20 +365,88 @@ export default function EcrituresComptablesList() {
     })),
   ], [activeFilters, filteredMoveName, moveIdFilter]);
 
+  const clearAllFilters = useCallback(() => {
+    setSearch('');
+    setActiveFilters([]);
+    clearMoveFilter();
+  }, [clearMoveFilter]);
+
   const renderFilters = useCallback(({ close }) => (
-    <div className="text-sm text-gray-700">
-      <div className="flex items-center justify-between border-b border-gray-200 px-3 py-2"><span className="font-semibold">Filtres des écritures</span><button type="button" onClick={close} className="p-1 text-gray-500 hover:text-red-600"><FiX size={15} /></button></div>
-      <div className="p-2 space-y-1">
-        <p className="px-2 pt-1 text-xs font-semibold uppercase tracking-wide text-gray-500">État</p>
-        {[['draft', 'Brouillon'], ['posted', 'Comptabilisé'], ['cancel', 'Annulé'], ['deleted', 'Supprimé']].map(([value, label]) => <button key={value} type="button" onClick={() => { addFilter('state', value, label); close(); }} className="block w-full rounded px-2 py-1.5 text-left hover:bg-purple-50 hover:text-purple-700">{label}</button>)}
-        <p className="px-2 pt-3 text-xs font-semibold uppercase tracking-wide text-gray-500">Lettrage</p>
-        {[['non lettre', 'Non lettré'], ['partiel', 'Partiel'], ['lettre', 'Lettré']].map(([value, label]) => <button key={value} type="button" onClick={() => { addFilter('reconcile', value, label); close(); }} className="block w-full rounded px-2 py-1.5 text-left hover:bg-purple-50 hover:text-purple-700">{label}</button>)}
-      </div>
-    </div>
-  ), [addFilter]);
+    <FilterPanel>
+      <FilterSection title={entryLinesIndex.features.filters.items.find((filter) => filter.key === 'state')?.label} bordered={false}>
+        <FilterOptions>
+          {[
+            ['draft', 'Brouillon'],
+            ['posted', 'Comptabilisé'],
+            ['cancel', 'Annulé'],
+            ['deleted', 'Supprimé'],
+          ].map(([value, label]) => (
+            <FilterOption
+              key={value}
+              active={activeFilters.some((filter) => filter.field === 'state' && filter.value === value)}
+              onClick={() => toggleFilter('state', value, label)}
+            >
+              {label}
+            </FilterOption>
+          ))}
+        </FilterOptions>
+      </FilterSection>
+
+      <FilterSection title={entryLinesIndex.features.filters.items.find((filter) => filter.key === 'reconcile')?.label}>
+        <FilterOptions>
+          {[
+            ['non lettre', 'Non lettré'],
+            ['partiel', 'Partiel'],
+            ['lettre', 'Lettré'],
+          ].map(([value, label]) => (
+            <FilterOption
+              key={value}
+              active={activeFilters.some((filter) => filter.field === 'reconcile' && filter.value === value)}
+              onClick={() => toggleFilter('reconcile', value, label)}
+            >
+              {label}
+            </FilterOption>
+          ))}
+        </FilterOptions>
+      </FilterSection>
+
+      {(activeFilters.length > 0 || moveIdFilter || search.trim()) && (
+        <FilterSection>
+          <FilterClear onClick={() => { clearAllFilters(); close(); }} />
+        </FilterSection>
+      )}
+    </FilterPanel>
+  ), [activeFilters, clearAllFilters, moveIdFilter, search, toggleFilter]);
+
+  const rowPreview = useMemo(() => ({
+    delay: entryLinesIndex.features.hoverPreview.delay,
+    width: entryLinesIndex.features.hoverPreview.width,
+    maxHeight: entryLinesIndex.features.hoverPreview.maxHeight,
+    label: entryLinesIndex.features.hoverPreview.label,
+    load: (line, { signal } = {}) => piecesPreviewAdapter.getAccountLines(
+      { id: getMoveId(line) },
+      activeEntity?.id,
+      { signal, excludeLineId: line?.id },
+    ),
+    render: ({ data }) => <EntityCard entity={entryLinesEntity} record={data || { account_lines: [] }} />,
+  }), [activeEntity?.id]);
+
+  const selectionActions = useMemo(() => entryLinesIndex.features.bulkActions.actions.map(({ key }) => ({
+    id: key,
+    label: 'Exporter la sélection',
+    onClick: ({ selectedRows }) => exportRowsToCsv(selectedRows, columns, 'ecritures-comptables-selection'),
+  })), [columns]);
+
+  const summaryValues = {
+    'entry-count': filteredLines.length,
+    'entry-debit': formatAmount(filteredLines.reduce((sum, line) => sum + Number(line?.debit || 0), 0)),
+    'entry-credit': formatAmount(filteredLines.reduce((sum, line) => sum + Number(line?.credit || 0), 0)),
+  };
 
   return <UnifiedIndexPage
     title="Écritures comptables"
+    modelName={ACCOUNT_MOVE_LINE_MODEL}
+    pageHeader={{ summary: entryLinesIndex.features.summary.items.map((item) => ({ ...item, value: summaryValues[item.id] })) }}
     memoryKey={MEMORY_KEY}
     rows={filteredLines}
     columns={columns}
@@ -360,37 +454,36 @@ export default function EcrituresComptablesList() {
     loading={loading}
     error={error}
     onDismissError={() => setError('')}
-    emptyText={moveIdFilter ? 'Aucune écriture comptable pour cette pièce' : 'Aucune écriture comptable'}
+    emptyText={moveIdFilter ? 'Aucune écriture comptable pour cette pièce' : entryLinesIndex.features.states.empty}
+    loadingText={entryLinesIndex.features.states.loading}
     searchValue={search}
     onSearchChange={setSearch}
-    searchPlaceholder="Rechercher..."
+    searchPlaceholder={entryLinesIndex.features.search.placeholder}
     filterChips={filterChips}
     onRemoveFilterChip={removeFilter}
+    onClearFilters={clearAllFilters}
     renderFilters={renderFilters}
-    groupByOptions={[
-      { id: 'partner', label: 'Partenaire' },
-      { id: 'journal', label: 'Journal' },
-      { id: 'state', label: 'Statut' },
-      { id: 'date', label: 'Date' },
-    ]}
+    groupByOptions={entryLinesIndex.features.grouping.fields.map(({ key, label }) => ({ id: key, label }))}
     primaryAction={{ label: 'Nouvelle pièce', icon: <FiPlus size={14} />, onClick: () => navigate('/comptabilite/pieces/create') }}
-    trailingActions={[{ id: 'refresh', label: '', title: 'Actualiser la liste', icon: <FiRefreshCw size={15} className={loading ? 'animate-spin' : ''} />, onClick: loadLines, disabled: loading, className: 'w-9 justify-center px-0' }]}
     selectedRowKeys={selectedIds}
     onSelectionChange={setSelectedIds}
+    selectionActions={selectionActions}
     renderSelectionSummary={(selectedRows) => <span><FiCheck className="mr-1 inline" size={13} />{selectedRows.length} sélectionnée(s)</span>}
     onRowOpen={(line) => { const moveId = getMoveId(line); if (moveId) navigate(`/comptabilite/pieces/${moveId}`); }}
     page={page}
     onPageChange={setPage}
     pageSize={pageSize}
     onPageSizeChange={(nextPageSize) => { setPage(1); setPageSize(nextPageSize); }}
-    pageSizeOptions={[10, 15, 25, 50, 100]}
+    pageSizeOptions={entryLinesIndex.features.pagination.pageSizeOptions}
     total={total}
     serverSide
     visibleColumnIds={visibleColumnIds}
     onVisibleColumnsChange={setVisibleColumnIds}
     defaultVisibleColumnIds={DEFAULT_COLUMNS}
-    defaultSortColumn="date"
-    defaultSortDirection="desc"
+    defaultSortColumn={entryLinesIndex.features.sorting.defaultField}
+    defaultSortDirection={entryLinesIndex.features.sorting.defaultDirection}
+    viewModes={entryLinesIndex.features.views.modes}
+    defaultViewMode={entryLinesIndex.features.views.defaultMode}
     sortColumn={sortColumn}
     sortDirection={sortDirection}
     onSortChange={(columnId, direction) => {
@@ -399,5 +492,6 @@ export default function EcrituresComptablesList() {
       setSortDirection(direction);
     }}
     footerText={`${total} écriture(s)`}
+    rowPreview={rowPreview}
   />;
 }

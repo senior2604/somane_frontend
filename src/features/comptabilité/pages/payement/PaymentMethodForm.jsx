@@ -10,6 +10,7 @@ import {
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 
 import UnifiedFormPage from '../../../../components/UnifiedFormPage';
+import { appendEditableRowOnTab } from '../../../../utils/appendEditableRowOnTab';
 import axiosInstance from '../../../../config/axiosInstance';
 import {
   Field,
@@ -294,20 +295,23 @@ export default function PaymentMethodForm({ mode = 'create' }) {
   }, []);
 
   const handleLineTab = useCallback((event, lineIndex, field) => {
-    if (event.key !== 'Tab' || event.shiftKey) return;
     const fieldIndex = LINE_FIELDS.indexOf(field);
     if (fieldIndex < 0) return;
-    event.preventDefault();
 
     const nextField = LINE_FIELDS[fieldIndex + 1];
     if (nextField) {
+      if (event.key !== 'Tab' || event.shiftKey) return;
+      event.preventDefault();
       focusCell(lineDrafts[lineIndex].id, nextField);
       return;
     }
     if (lineDrafts[lineIndex + 1]) {
+      if (event.key !== 'Tab' || event.shiftKey) return;
+      event.preventDefault();
       focusCell(lineDrafts[lineIndex + 1].id, LINE_FIELDS[0]);
       return;
     }
+    if (!appendEditableRowOnTab(event, { isLastRow: lineIndex === lineDrafts.length - 1 })) return;
     const line = emptyLine();
     setLineDrafts((previous) => [...previous, line]);
     markChanged();

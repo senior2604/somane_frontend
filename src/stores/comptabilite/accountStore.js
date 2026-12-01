@@ -65,6 +65,17 @@ const useAccountStore = create((set, get) => ({
     }
   },
 
+  hydrateAccounts: (accounts, total = 0, params = {}) => set({
+    accounts: Array.isArray(accounts) ? accounts : [],
+    pagination: {
+      current: params.page || 1,
+      pageSize: params.page_size || 25,
+      total: Number(total || 0),
+    },
+    loading: false,
+    error: null,
+  }),
+
   /**
    * Récupère un compte par son ID
    * @param {number} id - ID du compte

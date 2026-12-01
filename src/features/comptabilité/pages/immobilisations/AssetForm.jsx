@@ -1002,8 +1002,8 @@ export default function AssetForm({ mode = 'create' }) {
         traceability={{ open: traceOpen, onOpen: () => setTraceOpen(true), onClose: () => setTraceOpen(false), title: 'Traçabilité', content: traceabilityContent }}
       >
         <div className="min-w-0">
-          <section className="px-4 py-3">
-            <h3 className="mb-2 text-sm font-semibold text-gray-900">Immobilisation</h3>
+          <section className="somane-form-section px-4 py-3">
+            <h3 className="somane-form-section__title">Immobilisation</h3>
             <div className="grid grid-cols-1 gap-x-8 lg:grid-cols-2">
               <div className="space-y-1 lg:pr-8">
                 <Field label="Désignation" required><input className={inputClass} value={form.name || ''} onChange={(event) => setField('name', event.target.value)} disabled={!editable} placeholder="Ex. Véhicule de livraison" /></Field>
@@ -1032,9 +1032,9 @@ export default function AssetForm({ mode = 'create' }) {
           </div>
 
           {activeTab === 'asset' && <div className="p-4">
-            <div className="grid grid-cols-1 lg:grid-cols-2">
-              <section className="space-y-1 pb-4 lg:border-r lg:border-gray-200 lg:pb-3 lg:pr-6">
-                <h3 className="mb-2 text-sm font-semibold text-gray-900">Valeur d'origine</h3>
+            <div className="somane-form-section-grid">
+              <section className="somane-form-section space-y-1 pb-4 lg:border-r lg:border-gray-200 lg:pb-3 lg:pr-6">
+                <h3 className="somane-form-section__title">Valeur d'origine</h3>
                 <Field label="Valeur d'origine" required><AmountInput value={form.original_value} onChange={setOriginalValue} disabled={!editable} /></Field>
                 <Field label="Date d'acquisition" required><input type="date" className={inputClass} value={form.acquisition_date || ''} onChange={(event) => setAcquisitionDate(event.target.value)} disabled={!editable} /></Field>
                 <Field label="Catégorie" required><AssetAutocomplete value={relationId(form.category_id)} onChange={selectCategory} options={options.categories} getLabel={(item) => joinLabel(item.code, item.name)} placeholder="Sélectionner une catégorie" disabled={!editable} onCreateOption={createCategory} createOptionLabel="Créer la catégorie" /></Field>
@@ -1042,8 +1042,8 @@ export default function AssetForm({ mode = 'create' }) {
                 <Field label="Amortissement cumulé importé"><AmountInput value={form.already_depreciated_amount_import} onChange={(value) => setField('already_depreciated_amount_import', value)} disabled={!editable} /></Field>
               </section>
 
-              <section className="space-y-1 border-t border-gray-200 py-4 lg:border-t-0 lg:pb-3 lg:pl-6 lg:pt-0">
-                <h3 className="mb-2 text-sm font-semibold text-gray-900">Valeurs actuelles</h3>
+              <section className="somane-form-section space-y-1 border-t border-gray-200 py-4 lg:border-t-0 lg:pb-3 lg:pl-6 lg:pt-0">
+                <h3 className="somane-form-section__title">Valeurs actuelles</h3>
                 <Field label="Valeur résiduelle (non amortissable)"><AmountInput value={form.salvage_value} onChange={(value) => setField('salvage_value', value)} disabled={!editable} /></Field>
                 <Field label="Valeur amortissable"><div className="flex h-[26px] items-center border border-gray-300 bg-gray-50 px-2 text-xs font-semibold text-gray-900">{formatMoney(depreciableValue, currency)}</div></Field>
                 <Field label="Cumul des amortissements"><div className="flex h-[26px] items-center border border-gray-300 bg-gray-50 px-2 text-xs text-gray-700">{formatMoney(record?.depreciated_value ?? form.already_depreciated_amount_import, currency)}</div></Field>
@@ -1054,8 +1054,8 @@ export default function AssetForm({ mode = 'create' }) {
                 {hasNegativeRevaluation && <Field label="Écart de réévaluation négatif"><div className="flex h-[26px] items-center border border-gray-300 bg-gray-50 px-2 text-xs">{formatMoney(record?.revaluation_loss, currency)}</div></Field>}
               </section>
 
-              <section className="space-y-1 border-t border-gray-200 pt-4 lg:col-span-2">
-                <h3 className="mb-2 text-sm font-semibold text-gray-900">Méthode d'amortissement</h3>
+              <section className="somane-form-section space-y-1 border-t border-gray-200 pt-4 lg:col-span-2">
+                <h3 className="somane-form-section__title">Méthode d'amortissement</h3>
                 <div className="grid grid-cols-1 gap-x-8 lg:grid-cols-2">
                   <div className="space-y-1 lg:pr-8">
                     <Field label="Mode" required><SearchSelect value={form.depreciate_method} onChange={(value) => setField('depreciate_method', value)} options={METHODS} getLabel={(item) => item.label} disabled={!editable} /></Field>

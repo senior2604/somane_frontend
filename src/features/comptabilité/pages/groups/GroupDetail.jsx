@@ -6,6 +6,7 @@ import { FiInfo, FiPlus, FiSettings } from 'react-icons/fi';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 
 import UnifiedFormPage from '../../../../components/UnifiedFormPage';
+import Badge from '../../../../components/shared/Badge';
 import useGroupStore from '../../../../stores/comptabilite/groupStore';
 
 const { confirm } = Modal;
@@ -36,15 +37,6 @@ const DetailField = ({ label, children }) => (
     <div className="min-w-0 border-l border-gray-200 px-3 py-2 text-xs text-gray-900">{children}</div>
   </div>
 );
-
-const Badge = ({ children, tone = 'gray' }) => {
-  const tones = {
-    gray: 'bg-gray-100 text-gray-700',
-    purple: 'bg-purple-100 text-purple-700',
-    green: 'bg-emerald-100 text-emerald-700',
-  };
-  return <span className={`inline-flex px-2 py-1 text-[11px] font-medium ${tones[tone]}`}>{children}</span>;
-};
 
 export default function GroupDetail() {
   const navigate = useNavigate();
@@ -233,9 +225,9 @@ export default function GroupDetail() {
         <div className="min-h-full bg-white">
           <div className="flex items-center justify-between border-b border-gray-300 px-4 py-3">
             <div className="flex flex-wrap items-center gap-2">
-              <Badge tone={isLeaf ? 'gray' : 'purple'}>{isLeaf ? 'Feuille' : 'Groupe'}</Badge>
-              <Badge tone="purple">{group.framework_name || `Plan #${frameworkId}`}</Badge>
-              <Badge tone="green">{children.length} sous-classe(s)</Badge>
+              <Badge tone={isLeaf ? 'neutral' : 'draft'}>{isLeaf ? 'Feuille' : 'Groupe'}</Badge>
+              <Badge tone="draft">{group.framework_name || `Plan #${frameworkId}`}</Badge>
+              <Badge tone="completed">{children.length} sous-classe(s)</Badge>
             </div>
             <div className="text-xs text-gray-500">
               Plage : {[group.code_prefix_start, group.code_prefix_end].filter(Boolean).join(' à ') || '-'}

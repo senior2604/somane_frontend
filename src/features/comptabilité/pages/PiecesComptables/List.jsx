@@ -9,23 +9,49 @@ import React, {
   useState,
 } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FiCalendar, FiCopy, FiPlus, FiRotateCcw, FiTrash2 } from 'react-icons/fi';
+import { FiBarChart2, FiCalendar, FiClock, FiCopy, FiDownload, FiGrid, FiPlus, FiPrinter, FiRotateCcw, FiTrash2, FiUpload } from 'react-icons/fi';
 import UnifiedIndexPage from '../../../../components/UnifiedIndexPage';
+import EntityCard from '../../../../components/entities/EntityCard';
+import DataToolsDropdown from '../../../../components/DataToolsDropdown';
 import MetadataFieldDisplay from '../../../../components/MetadataFieldDisplay';
 import StatusBadge from '../../../../components/StatusBadge';
+import { FilterClear, FilterOption, FilterOptions, FilterPanel, FilterSection } from '../../../../components/shared/FilterPanel';
 import { useEntity } from '../../../../context/EntityContext';
+import { useContextualPanel } from '../../../../context/ContextualPanelContext';
 import { useUi } from '../../../../context/UiContext';
 import { applyConfiguredListColumns, getConfiguredModelView } from '../../../../services/metadataViews';
-import { piecesService } from '../../services';
+import { resolveIndexViewConfiguration } from '../../../../services/indexViewRegistry';
+import { partenairesService, piecesService } from '../../services';
+import { copyTextToClipboard } from '../../../../utils/copyTextToClipboard';
+import PiecesDataToolsPanel from './PiecesDataToolsPanel';
+import { PiecesCalendarView, PiecesGanttView, PiecesPivotView, PiecesVolumeChartView } from './PiecesAnalyticsViews';
+import { piecesEntity } from '../../../../entities/accounting/pieces.entity';
+import { piecesIndex } from '../../../../entities/accounting/pieces.index';
+import { piecesPreviewAdapter } from '../../adapters/piecesPreviewAdapter';
 
-const PIECES_MEMORY_KEY = 'comptabilite:pieces:index:v1';
+const PIECES_MEMORY_KEY = 'comptabilite:pieces:index:v2';
 const PIECES_DATA_CACHE_PREFIX = 'comptabilite:pieces:data:v2';
 // La première réponse doit rester légère : la page affiche 15 lignes par défaut.
 // Les pages suivantes sont récupérées discrètement après le premier rendu.
 const PIECES_PAGE_SIZE = 25;
 const PIECES_PAGE_CONCURRENCY = 2;
+const PIECES_FILTER_LABEL = Object.fromEntries(
+  piecesIndex.features.filters.items.map(({ key, label }) => [key, label]),
+);
+const PIECES_INDEX_VIEW_ICONS = {
+  calendar: <FiCalendar size={15} aria-hidden="true" />,
+  gantt: <FiClock size={15} aria-hidden="true" />,
+  pivot: <FiGrid size={15} aria-hidden="true" />,
+  graph: <FiBarChart2 size={15} aria-hidden="true" />,
+};
+const PIECES_INDEX_VIEW_FALLBACKS = piecesIndex.features.views.modes.map((type) => ({
+  type,
+  ...(PIECES_INDEX_VIEW_ICONS[type] ? { icon: PIECES_INDEX_VIEW_ICONS[type] } : {}),
+}));
 const piecesDataMemoryCache = new Map();
 const piecesPageRequestCache = new Map();
+const piecePreviewCache = new Map();
+const piecePreviewRequestCache = new Map();
 
 const waitForBrowserIdle = () => new Promise((resolve) => {
   if (typeof window === 'undefined') {
@@ -462,9 +488,76 @@ const PaymentBadge = ({ state }) => {
   );
 };
 
-const PartnerDisplay = ({ partner }) => {
+const PartnerContextualContent = ({ partner, entityId }) => {
+  const [details, setDetails] = useState(partner);
+  const [loading, setLoading] = useState(Boolean(partner?.id));
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let current = true;
+    if (!partner?.id) {
+      setLoading(false);
+      return () => { current = false; };
+    }
+
+    partenairesService.getById(partner.id, entityId)
+      .then((response) => {
+        if (!current) return;
+        setDetails(response?.data?.data || response?.data || partner);
+      })
+      .catch(() => {
+        if (current) setError('Les informations complètes du partenaire ne sont pas disponibles.');
+      })
+      .finally(() => {
+        if (current) setLoading(false);
+      });
+
+    return () => { current = false; };
+  }, [entityId, partner]);
+
+  const name = details?.raison_sociale || details?.nom || details?.name || partner?.displayName || 'Partenaire';
+  const fields = [
+    ['Type', details?.type_partenaire || details?.type || details?.nature],
+    ['Email', details?.email],
+    ['Téléphone', details?.telephone || details?.phone || details?.mobile],
+    ['Identifiant fiscal', details?.numero_ifu || details?.ifu || details?.tax_id],
+    ['Adresse', details?.adresse || details?.address],
+  ].filter(([, value]) => Boolean(value));
+
+  return (
+    <section className="somane-contextual-record">
+      <div className="somane-contextual-record__identity">
+        <span aria-hidden="true">{name.trim().slice(0, 2).toLocaleUpperCase('fr')}</span>
+        <div><h3>{name}</h3><p>Fiche partenaire liée</p></div>
+      </div>
+      {loading && <p className="somane-contextual-record__message" role="status">Chargement des informations…</p>}
+      {error && <p className="somane-contextual-record__message" role="status">{error}</p>}
+      {fields.length > 0 && (
+        <dl className="somane-contextual-record__fields">
+          {fields.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+        </dl>
+      )}
+      {!loading && !fields.length && <p className="somane-contextual-record__message">Aucune coordonnée complémentaire disponible.</p>}
+    </section>
+  );
+};
+
+const PartnerDisplay = ({ partner, onOpen }) => {
   if (!partner) return <span className="text-xs text-gray-400">—</span>;
   const name = partner.displayName || partner.raison_sociale || partner.nom || partner.name || 'Partenaire';
+  if (partner.id && onOpen) {
+    return (
+      <button
+        type="button"
+        className="somane-related-record-link"
+        title={`Consulter la fiche de ${name} sans quitter cette page`}
+        onClick={(event) => { event.stopPropagation(); onOpen(partner); }}
+      >
+        <span className="somane-related-record-link__name">{name}</span>
+        {partner.email && <span className="somane-related-record-link__detail">{partner.email}</span>}
+      </button>
+    );
+  }
   return (
     <div className="min-w-0 leading-tight" title={[name, partner.email].filter(Boolean).join(' - ')}>
       <div className="truncate text-xs font-medium text-gray-800">{name}</div>
@@ -585,8 +678,13 @@ const enrichPieces = (rawPieces, referentials = {}) => rawPieces.map((piece) => 
 
 export default function PiecesComptablesList() {
   const navigate = useNavigate();
+  const { openContextualPanel } = useContextualPanel();
   const { activeEntity } = useEntity();
   const { configuration, loading: uiConfigurationLoading } = useUi();
+  const indexViewConfiguration = useMemo(
+    () => resolveIndexViewConfiguration(configuration, ACCOUNT_MOVE_MODEL, PIECES_INDEX_VIEW_FALLBACKS),
+    [configuration],
+  );
   const configuredList = useMemo(
     () => getConfiguredModelView(configuration, ACCOUNT_MOVE_MODEL, 'list', {
       preferredViewKey: 'somane_ui.accounting_accountmove_tree',
@@ -616,12 +714,53 @@ export default function PiecesComptablesList() {
   const [activeFilters, setActiveFilters] = useState([]);
   const [dateDisplayMode, setDateDisplayMode] = useState('accounting');
   const [currentPage, setCurrentPage] = useState(1);
-  const [itemsPerPage, setItemsPerPage] = useState(15);
+  const [itemsPerPage, setItemsPerPage] = useState(piecesIndex.features.pagination.defaultPageSize);
   const [visibleColumnIds, setVisibleColumnIds] = useState(DEFAULT_VISIBLE_COLUMN_IDS);
   const [partnerOptions, setPartnerOptions] = useState([]);
   const [journalOptions, setJournalOptions] = useState([]);
 
+  const loadPiecePreview = useCallback(async (piece) => {
+    if (Array.isArray(piece.lines) && piece.lines.length) return piece;
+    const cacheKey = `${entityId}:${piece.id}`;
+    if (piecePreviewCache.has(cacheKey)) return piecePreviewCache.get(cacheKey);
+    if (piecePreviewRequestCache.has(cacheKey)) return piecePreviewRequestCache.get(cacheKey);
+
+    const request = piecesService.getById(piece.id, entityId)
+      .then((response) => response?.data?.id ? response.data : (response?.id ? response : response?.data || response))
+      .then((detail) => {
+        piecePreviewCache.set(cacheKey, detail);
+        return detail;
+      })
+      .finally(() => piecePreviewRequestCache.delete(cacheKey));
+    piecePreviewRequestCache.set(cacheKey, request);
+    return request;
+  }, [entityId]);
+
+  const loadPrintRows = useCallback(async (sourceRows) => Promise.all(sourceRows.map(async (row) => ({
+    ...row,
+    ...await loadPiecePreview(row),
+  }))), [loadPiecePreview]);
+
+  const rowPreview = useMemo(() => ({
+    delay: piecesIndex.features.hoverPreview.delay,
+    width: piecesIndex.features.hoverPreview.width,
+    maxHeight: piecesIndex.features.hoverPreview.maxHeight,
+    label: piecesIndex.features.hoverPreview.label,
+    load: (piece, { signal } = {}) => piecesPreviewAdapter.getAccountLines(piece, entityId, { signal }),
+    render: ({ row, data }) => (
+      <EntityCard
+        entity={piecesEntity}
+        record={{ ...row, ...data }}
+        onAction={{ open: (piece) => navigate(`/comptabilite/pieces/${piece.id}`) }}
+      />
+    ),
+  }), [entityId, navigate]);
+
   const loadData = useCallback(async (force = false) => {
+    if (force) {
+      piecePreviewCache.clear();
+      piecesPreviewAdapter.clear(entityId);
+    }
     const requestId = loadRequestRef.current + 1;
     loadRequestRef.current = requestId;
     let firstPageDisplayed = false;
@@ -738,10 +877,16 @@ export default function PiecesComptablesList() {
         if (filter.kind === 'payment') return String(piece.payment_state || 'not_paid') === filter.value;
         if (filter.kind === 'journal') return String(piece.journal_detail?.id || piece.journal?.id || piece.journal) === filter.value;
         if (filter.kind === 'partner') return String(partner?.id || piece.partner?.id || piece.partner) === filter.value;
+        if (filter.kind === 'accounting-date') {
+          const date = dateDisplayMode === 'registration'
+            ? piece.registration_date || piece.create_date || piece.created_at || piece.date_created || piece.write_date
+            : piece.date;
+          return String(date || '').slice(0, 10) === filter.value;
+        }
         return true;
       });
     });
-  }, [activeFilters, deferredSearch, pieces]);
+  }, [activeFilters, dateDisplayMode, deferredSearch, pieces]);
 
   const pageSummary = useMemo(() => {
     const systemCurrency = getEntityCurrencyCode(activeEntity, entityId);
@@ -756,15 +901,11 @@ export default function PiecesComptablesList() {
       });
     });
 
-    return [
-      { id: 'pieces-total-ht', label: 'Total HT', amount: totals.amount_untaxed },
-      { id: 'pieces-total-tax', label: 'Taxes', amount: totals.amount_tax },
-      { id: 'pieces-total-ttc', label: 'Total TTC', amount: totals.amount_total },
-    ].map(({ id, label, amount }) => ({
+    return piecesIndex.features.summary.items.map(({ id, label, field }) => ({
       id,
       label,
-      value: `${formatCompactAmount(amount)} ${systemCurrency}`,
-      title: `${formatAmount(amount)} ${systemCurrency}`,
+      value: `${formatCompactAmount(totals[field])} ${systemCurrency}`,
+      title: `${formatAmount(totals[field])} ${systemCurrency}`,
     }));
   }, [activeEntity, entityId, filteredPieces]);
 
@@ -958,7 +1099,26 @@ export default function PiecesComptablesList() {
       label: 'Partenaire',
       minWidth: 130,
       value: (piece) => getPartnerDisplay(piece)?.displayName || '',
-      render: (_, piece) => <PartnerDisplay partner={getPartnerDisplay(piece)} />,
+      render: (_, piece) => {
+        const partner = getPartnerDisplay(piece);
+        return (
+          <PartnerDisplay
+            partner={partner}
+            onOpen={(selectedPartner) => openContextualPanel({
+              title: 'Partenaire',
+              size: 'sm',
+              content: <PartnerContextualContent partner={selectedPartner} entityId={entityId} />,
+              actions: selectedPartner.email ? [{
+                id: 'copy-partner-email',
+                label: 'Copier l’e-mail',
+                icon: <FiCopy size={14} aria-hidden="true" />,
+                successMessage: 'Adresse e-mail copiée.',
+                onClick: () => copyTextToClipboard(selectedPartner.email),
+              }] : [],
+            })}
+          />
+        );
+      },
     },
     {
       id: 'montant_ht',
@@ -1001,7 +1161,7 @@ export default function PiecesComptablesList() {
       value: (piece) => piece.payment_state || '',
       render: (_, piece) => <PaymentBadge state={piece.payment_state} />,
     },
-  ], [activeEntity, configuredDateField, dateDisplayMode, navigate, recordNavigatorRecords]);
+  ], [activeEntity, configuredDateField, dateDisplayMode, entityId, navigate, openContextualPanel, recordNavigatorRecords]);
 
   const displayColumns = useMemo(() => {
     const definitionsByName = new Map(modelFieldDefinitions.map((field) => [field.name, field]));
@@ -1083,157 +1243,169 @@ export default function PiecesComptablesList() {
     setVisibleColumnIds(ids);
   }, []);
   const renderFilters = useCallback(({ close }) => (
-    <div className="space-y-3 text-xs text-gray-700">
-      <div>
-        <p className="mb-1.5 font-semibold text-gray-800">Ajouter un filtre</p>
-        <div className="somane-search-panel__options">
+    <FilterPanel>
+      <FilterSection title={PIECES_FILTER_LABEL.state} bordered={false}>
+        <FilterOptions>
           {[
             { id: 'state:draft', kind: 'state', value: 'draft', label: 'Brouillon' },
             { id: 'state:posted', kind: 'state', value: 'posted', label: 'Comptabilisé' },
             { id: 'state:cancel', kind: 'state', value: 'cancel', label: 'Annulé' },
             { id: 'state:deleted', kind: 'state', value: 'deleted', label: 'Supprimé' },
+          ].map((filter) => (
+            <FilterOption
+              key={filter.id}
+              active={hasFilter(filter.id)}
+              onClick={() => toggleFilter(filter)}
+            >
+              {filter.label}
+            </FilterOption>
+          ))}
+        </FilterOptions>
+      </FilterSection>
+
+      <FilterSection title={PIECES_FILTER_LABEL.operations}>
+        <FilterOptions>
+          {[
             { id: 'business:duplicated', kind: 'business', value: 'duplicated', label: 'Dupliquée' },
             { id: 'business:reversal', kind: 'business', value: 'reversal', label: 'Extourne' },
             { id: 'business:reversed', kind: 'business', value: 'reversed', label: 'Extournée' },
+          ].map((filter) => (
+            <FilterOption
+              key={filter.id}
+              active={hasFilter(filter.id)}
+              onClick={() => toggleFilter(filter)}
+            >
+              {filter.label}
+            </FilterOption>
+          ))}
+        </FilterOptions>
+      </FilterSection>
+
+      <FilterSection title={PIECES_FILTER_LABEL.payment}>
+        <FilterOptions>
+          {[
             { id: 'payment:not_paid', kind: 'payment', value: 'not_paid', label: 'Non payé' },
             { id: 'payment:partial', kind: 'payment', value: 'partial', label: 'Paiement partiel' },
             { id: 'payment:paid', kind: 'payment', value: 'paid', label: 'Payé' },
           ].map((filter) => (
-            <button
+            <FilterOption
               key={filter.id}
-              type="button"
+              active={hasFilter(filter.id)}
               onClick={() => toggleFilter(filter)}
-              className={`somane-search-panel__option ${hasFilter(filter.id) ? 'is-active' : ''}`}
             >
-              <span className="w-4 font-semibold text-purple-600">{hasFilter(filter.id) ? '✓' : ''}</span>
-              <span>{filter.label}</span>
-            </button>
+              {filter.label}
+            </FilterOption>
           ))}
-        </div>
-      </div>
+        </FilterOptions>
+      </FilterSection>
 
-      <div className="border-t border-gray-200 pt-2">
-        <p className="mb-1.5 font-semibold text-gray-800">Date</p>
-        <div className="somane-search-panel__options">
+      <FilterSection title={PIECES_FILTER_LABEL.date}>
+        <FilterOptions>
           {[
             { value: 'accounting', label: 'Date comptable' },
             { value: 'registration', label: "Date d'enregistrement" },
           ].map((option) => (
-            <button
+            <FilterOption
               key={option.value}
-              type="button"
+              active={dateDisplayMode === option.value}
               onClick={() => setDateDisplayMode(option.value)}
-              className={`somane-search-panel__option ${dateDisplayMode === option.value ? 'is-active' : ''}`}
             >
-              <span className="w-4 font-semibold text-purple-600">{dateDisplayMode === option.value ? '✓' : ''}</span>
-              <span>{option.label}</span>
-            </button>
+              {option.label}
+            </FilterOption>
           ))}
-        </div>
+        </FilterOptions>
 
         {journalOptions.length > 0 && (
-          <div className="mt-2 border-t border-gray-200 pt-2">
-            <p className="mb-1.5 font-semibold text-gray-800">Journal</p>
-            <div className="somane-search-panel__options">
+          <FilterSection title={PIECES_FILTER_LABEL.journal} className="mt-2">
+            <FilterOptions>
               {journalOptions.map((journal) => {
                 const id = `journal:${journal.id}`;
                 return (
-                  <button
+                  <FilterOption
                     key={id}
-                    type="button"
+                    active={hasFilter(id)}
                     onClick={() => toggleFilter({ id, kind: 'journal', value: String(journal.id), label: journal.name || journal.nom || journal.code })}
-                    className={`somane-search-panel__option ${hasFilter(id) ? 'is-active' : ''}`}
                   >
-                    <span className="w-4 shrink-0 font-semibold text-purple-600">{hasFilter(id) ? '✓' : ''}</span>
-                    <span className="truncate">{journal.name || journal.nom || journal.code}</span>
-                  </button>
+                    {journal.name || journal.nom || journal.code}
+                  </FilterOption>
                 );
               })}
-            </div>
-          </div>
+            </FilterOptions>
+          </FilterSection>
         )}
 
         {partnerOptions.length > 0 && (
-          <div className="mt-2 border-t border-gray-200 pt-2">
-            <p className="mb-1.5 font-semibold text-gray-800">Partenaire</p>
-            <div className="somane-search-panel__options">
+          <FilterSection title={PIECES_FILTER_LABEL.partner} className="mt-2">
+            <FilterOptions>
               {partnerOptions.map((partner) => {
                 const id = `partner:${partner.id}`;
                 const label = partner.raison_sociale || partner.nom || partner.name || 'Partenaire';
                 return (
-                  <button
+                  <FilterOption
                     key={id}
-                    type="button"
+                    active={hasFilter(id)}
                     onClick={() => toggleFilter({ id, kind: 'partner', value: String(partner.id), label })}
-                    className={`somane-search-panel__option ${hasFilter(id) ? 'is-active' : ''}`}
                   >
-                    <span className="w-4 shrink-0 font-semibold text-purple-600">{hasFilter(id) ? '✓' : ''}</span>
-                    <span className="truncate">{label}</span>
-                  </button>
+                    {label}
+                  </FilterOption>
                 );
               })}
-            </div>
-          </div>
+            </FilterOptions>
+          </FilterSection>
         )}
-      </div>
+      </FilterSection>
 
       {(activeFilters.length > 0 || search.trim()) && (
-        <div className="border-t border-gray-200 pt-2">
-          <button
-            type="button"
+        <FilterSection>
+          <FilterClear
             onClick={() => {
               setActiveFilters([]);
               setSearch('');
               setCurrentPage(1);
               close();
             }}
-            className="somane-search-panel__clear m-0"
-          >
-            Effacer les filtres
-          </button>
-        </div>
+          />
+        </FilterSection>
       )}
-    </div>
+    </FilterPanel>
   ), [activeFilters.length, dateDisplayMode, hasFilter, journalOptions, partnerOptions, search, toggleFilter]);
 
-  const selectionActions = useMemo(() => [
-    {
-      id: 'validate',
-      label: actionLoading === 'validate' ? 'Validation...' : 'Comptabiliser',
-      variant: 'success',
-      disabled: Boolean(actionLoading),
-      onClick: handleBulkValidate,
-    },
-    {
-      id: 'cancel',
-      label: actionLoading === 'cancel' ? 'Annulation...' : 'Annuler',
-      variant: 'danger',
-      disabled: Boolean(actionLoading),
-      onClick: handleBulkCancel,
-    },
-    {
-      id: 'duplicate',
-      label: actionLoading === 'duplicate' ? 'Duplication...' : 'Dupliquer',
-      icon: <FiCopy size={13} />,
-      disabled: Boolean(actionLoading),
-      onClick: handleDuplicate,
-    },
-    {
-      id: 'reverse',
-      label: actionLoading === 'reverse' ? 'Extourne...' : 'Extourner',
-      icon: <FiRotateCcw size={13} />,
-      disabled: Boolean(actionLoading),
-      onClick: handleReverse,
-    },
-    {
-      id: 'delete',
-      label: actionLoading === 'delete' ? 'Suppression...' : 'Supprimer',
-      icon: <FiTrash2 size={13} />,
-      variant: 'danger',
-      disabled: Boolean(actionLoading),
-      onClick: handleDelete,
-    },
-  ], [actionLoading, handleBulkCancel, handleBulkValidate, handleDelete, handleDuplicate, handleReverse]);
+  const selectionActions = useMemo(() => {
+    const actions = {
+      validate: {
+        label: actionLoading === 'validate' ? 'Validation...' : 'Comptabiliser',
+        variant: 'success',
+        disabled: Boolean(actionLoading),
+        onClick: handleBulkValidate,
+      },
+      cancel: {
+        label: actionLoading === 'cancel' ? 'Annulation...' : 'Annuler',
+        variant: 'danger',
+        disabled: Boolean(actionLoading),
+        onClick: handleBulkCancel,
+      },
+      duplicate: {
+        label: actionLoading === 'duplicate' ? 'Duplication...' : 'Dupliquer',
+        icon: <FiCopy size={13} />,
+        disabled: Boolean(actionLoading),
+        onClick: handleDuplicate,
+      },
+      reverse: {
+        label: actionLoading === 'reverse' ? 'Extourne...' : 'Extourner',
+        icon: <FiRotateCcw size={13} />,
+        disabled: Boolean(actionLoading),
+        onClick: handleReverse,
+      },
+      delete: {
+        label: actionLoading === 'delete' ? 'Suppression...' : 'Supprimer',
+        icon: <FiTrash2 size={13} />,
+        variant: 'danger',
+        disabled: Boolean(actionLoading),
+        onClick: handleDelete,
+      },
+    };
+    return piecesIndex.features.bulkActions.actions.map(({ key }) => ({ id: key, ...actions[key] }));
+  }, [actionLoading, handleBulkCancel, handleBulkValidate, handleDelete, handleDuplicate, handleReverse]);
 
   const memoryState = useMemo(() => ({
     activeFilters,
@@ -1250,6 +1422,12 @@ export default function PiecesComptablesList() {
       ));
       setVisibleColumnIds([...new Set(restoredColumns)]);
     }
+  }, []);
+
+  const applyFavoriteState = useCallback((customState) => {
+    if (Array.isArray(customState?.activeFilters)) setActiveFilters(customState.activeFilters);
+    if (customState?.dateDisplayMode) setDateDisplayMode(customState.dateDisplayMode);
+    setCurrentPage(1);
   }, []);
 
   const handleRowClick = useCallback((piece, context) => {
@@ -1278,7 +1456,72 @@ export default function PiecesComptablesList() {
   return (
     <UnifiedIndexPage
       title="Pièces comptables"
-      pageSummary={pageSummary}
+      modelName={ACCOUNT_MOVE_MODEL}
+      pageHeader={{
+        summary: pageSummary,
+        actions: [
+          {
+            id: 'data-tools',
+            render: () => {
+              const actions = {
+                print: {
+                  label: 'Imprimer',
+                  icon: <FiPrinter size={15} aria-hidden="true" />,
+                  onSelect: () => openContextualPanel({
+                    title: 'Mise en page du document',
+                    description: 'Aperçu et réglages du document imprimable',
+                    size: 'lg',
+                    content: <PiecesDataToolsPanel mode="print" rows={filteredPieces} entity={activeEntity} loadDocumentRows={loadPrintRows} />,
+                  }),
+                },
+                export: {
+                  label: 'Exporter',
+                  icon: <FiDownload size={15} aria-hidden="true" />,
+                  onSelect: () => openContextualPanel({
+                    title: 'Exporter les pièces',
+                    description: 'Créer un fichier à partir des résultats courants',
+                    size: 'md',
+                    content: <PiecesDataToolsPanel mode="export" rows={filteredPieces} entity={activeEntity} />,
+                  }),
+                },
+                import: {
+                  label: 'Importer',
+                  icon: <FiUpload size={15} aria-hidden="true" />,
+                  onSelect: () => openContextualPanel({
+                    title: 'Importer des pièces',
+                    description: 'Vérification du fichier avant création des brouillons',
+                    size: 'lg',
+                    content: <PiecesDataToolsPanel mode="import" entity={activeEntity} onImported={() => loadData(true)} />,
+                  }),
+                },
+              };
+              return <DataToolsDropdown compact items={piecesIndex.features.titleActions.actions.map(({ key }) => ({ id: key, ...actions[key] }))} />;
+            },
+          },
+        ],
+      }}
+      viewModes={indexViewConfiguration.viewModes}
+      defaultViewMode={indexViewConfiguration.defaultViewMode || piecesIndex.features.views.defaultMode}
+      viewModeDefinitions={indexViewConfiguration.resolvedViews}
+      viewModeRenderers={{
+        calendar: (context) => (
+          <PiecesCalendarView
+            {...context}
+            dateDisplayMode={dateDisplayMode}
+            onOpenDay={(day) => {
+              const label = new Date(`${day}T00:00:00`).toLocaleDateString('fr-FR');
+              setActiveFilters((current) => [
+                ...current.filter((filter) => filter.id !== 'calendar-date'),
+                { id: 'calendar-date', kind: 'accounting-date', value: day, label: `Date comptable : ${label}` },
+              ]);
+              setCurrentPage(1);
+            }}
+          />
+        ),
+        gantt: (context) => <PiecesGanttView {...context} dateDisplayMode={dateDisplayMode} />,
+        pivot: (context) => <PiecesPivotView {...context} />,
+        graph: (context) => <PiecesVolumeChartView {...context} dateDisplayMode={dateDisplayMode} />,
+      }}
       rows={filteredPieces}
       columns={displayColumns}
       rowKey="id"
@@ -1287,25 +1530,20 @@ export default function PiecesComptablesList() {
       success={success}
       onDismissError={() => setError('')}
       onDismissSuccess={() => setSuccess('')}
-      emptyText={activeFilters.length || search.trim() ? 'Aucun résultat pour ces filtres' : 'Aucune pièce comptable'}
-      loadingText="Chargement des pièces comptables..."
+      emptyText={activeFilters.length || search.trim() ? 'Aucun résultat pour ces filtres' : piecesIndex.features.states.empty}
+      loadingText={piecesIndex.features.states.loading}
       searchValue={search}
       onSearchChange={(value) => {
         setSearch(value);
         setCurrentPage(1);
       }}
-      searchPlaceholder="Rechercher une pièce..."
+      searchPlaceholder={piecesIndex.features.search.placeholder}
       filterChips={activeFilters.map((filter) => ({ id: filter.id, label: filter.label }))}
       onRemoveFilterChip={(chip) => setActiveFilters((previous) => previous.filter((filter) => filter.id !== chip.id))}
       renderFilters={renderFilters}
-      filterPanelWidth={640}
-      groupByOptions={[
-        { id: 'partenaire', label: 'Partenaire' },
-        { id: 'journal_name', label: 'Journal' },
-        { id: 'etat', label: 'Statut' },
-        { id: 'paiement', label: 'Paiement' },
-        { id: 'date', label: 'Date' },
-      ]}
+      groupByOptions={piecesIndex.features.grouping.fields.map(({ key, label }) => ({ id: key, label }))}
+      favoriteState={memoryState}
+      onApplyFavoriteState={applyFavoriteState}
       primaryAction={{
         label: 'Nouvelle pièce',
         icon: <FiPlus size={14} />,
@@ -1316,16 +1554,17 @@ export default function PiecesComptablesList() {
       selectionActions={selectionActions}
       renderSelectionSummary={() => <span>{selectedPieceIds.length} pièce(s) sélectionnée(s)</span>}
       onRowOpen={handleRowClick}
+      rowPreview={rowPreview}
       page={currentPage}
       onPageChange={setCurrentPage}
       pageSize={itemsPerPage}
       onPageSizeChange={setItemsPerPage}
-      pageSizeOptions={[15, 25, 50, 100, 200]}
+      pageSizeOptions={piecesIndex.features.pagination.pageSizeOptions}
       visibleColumnIds={visibleColumnIds.filter((id) => displayColumns.some((column) => column.id === id))}
       defaultVisibleColumnIds={configuredColumnIds?.length ? configuredColumnIds : DEFAULT_VISIBLE_COLUMN_IDS}
       onVisibleColumnsChange={handleVisibleColumnsChange}
-      defaultSortColumn="date"
-      defaultSortDirection="desc"
+      defaultSortColumn={piecesIndex.features.sorting.defaultField}
+      defaultSortDirection={piecesIndex.features.sorting.defaultDirection}
       memoryKey={PIECES_MEMORY_KEY}
       memoryState={memoryState}
       onRestoreMemoryState={restoreMemoryState}

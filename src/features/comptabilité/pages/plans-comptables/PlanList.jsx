@@ -6,7 +6,10 @@ import UnifiedIndexPage from '../../../../components/UnifiedIndexPage';
 import { ENDPOINTS } from '../../../../config/api';
 import axiosInstance from '../../../../config/axiosInstance';
 import useFrameworkStore from '../../../../stores/comptabilite/frameworkStore';
+import { formatDate } from '../../../../utils/format';
 import SomaneSelect from '../../../../components/SomaneSelect';
+import { chartOfAccountsIndex } from '../../../../entities/accounting/referenceIndexes';
+import { resolveIndexSummary } from '../../../../entities/standardReferenceIndex';
 
 const FRAMEWORK_SESSION_KEY = 'plan_list_selected_framework';
 const MEMORY_KEY = 'comptabilite:plan:index:v3';
@@ -68,12 +71,6 @@ const relationLabel = (value) => {
     return [value.code, value.name || value.nom || value.label].filter(Boolean).join(' - ') || String(value.id || '-');
   }
   return String(value);
-};
-
-const formatDate = (value) => {
-  if (!value) return '-';
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleDateString('fr-FR');
 };
 
 const formatAmount = (value) => Number(value || 0).toLocaleString('fr-FR', { maximumFractionDigits: 2 });
@@ -171,9 +168,9 @@ const valueForColumn = (account, columnId, selectedFramework) => {
     ifrs_id: relationLabel(account.ifrs_id),
     reporting_id: relationLabel(account.reporting_id),
     create_uid_name: relationLabel(account.create_uid_name || account.create_uid),
-    create_date: formatDate(account.create_date),
+    create_date: formatDate(account.create_date, '-'),
     write_uid_name: relationLabel(account.write_uid_name || account.write_uid),
-    write_date: formatDate(account.write_date),
+    write_date: formatDate(account.write_date, '-'),
   };
   return values[columnId] ?? relationLabel(account[columnId]);
 };
@@ -430,6 +427,11 @@ function PlanList() {
   return (
     <UnifiedIndexPage
       title="Plans comptables"
+      indexDefinition={chartOfAccountsIndex}
+      pageHeader={{ summary: resolveIndexSummary(chartOfAccountsIndex, {
+        accounts: filteredRows.filter((row) => row.kind === 'account').length,
+        groups: filteredRows.filter((row) => row.kind === 'group').length,
+      }) }}
       memoryKey={MEMORY_KEY}
       rows={filteredRows}
       rowKey="id"
@@ -442,11 +444,10 @@ function PlanList() {
       onDismissSuccess={() => setSuccess('')}
       searchValue={search}
       onSearchChange={(value) => { setSearch(value); setPage(1); }}
-      searchPlaceholder="Rechercher un numéro ou un libellé..."
+      searchPlaceholder={chartOfAccountsIndex.features.search.placeholder}
       filterChips={filterChips}
       onRemoveFilterChip={removeChip}
       renderFilters={renderFilters}
-      filterPanelWidth={520}
       primaryAction={{ label: 'Nouveau plan', icon: <FiPlus size={14} />, onClick: () => navigate('/comptabilite/plans/new') }}
       onRowOpen={openPlanRow}
       renderSelectionSummary={(selectedRows) => `${selectedRows.length} élément(s) sélectionné(s)`}
@@ -455,7 +456,6 @@ function PlanList() {
       onPageChange={setPage}
       pageSize={pageSize}
       onPageSizeChange={setPageSize}
-      pageSizeOptions={[25, 50, 100, 200]}
       visibleColumnIds={visibleColumns}
       defaultVisibleColumnIds={DEFAULT_COLUMNS}
       onVisibleColumnsChange={setVisibleColumns}

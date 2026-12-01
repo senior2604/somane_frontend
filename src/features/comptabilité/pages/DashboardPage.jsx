@@ -13,7 +13,6 @@ import {
   FiMoreVertical,
   FiPieChart,
   FiPlus,
-  FiRefreshCcw,
   FiStar,
   FiTrendingUp,
   FiUsers,
@@ -22,6 +21,7 @@ import {
 import { useEntity } from '../../../context/EntityContext';
 import UnifiedIndexPage from '../../../components/UnifiedIndexPage';
 import { dashboardService, journauxService } from '../services';
+import { formatDate } from '../../../utils/format';
 import SomaneSelect from '../../../components/SomaneSelect';
 
 const COLORS = ['#7c3aed', '#14b8a6', '#2563eb', '#f59e0b', '#ef4444', '#0f766e', '#334155', '#db2777', '#10b981', '#8b5cf6'];
@@ -52,13 +52,6 @@ const formatAmount = (value) => {
   const number = Number(value || 0);
   if (Number.isNaN(number)) return '0';
   return Math.round(number).toLocaleString('fr-FR');
-};
-
-const formatDate = (value) => {
-  if (!value) return '-';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleDateString('fr-FR');
 };
 
 const compactLabel = (value) => {
@@ -985,7 +978,7 @@ const ActivityPanel = ({ items, onOpen }) => {
             className="group grid w-full grid-cols-[76px_22px_minmax(0,1fr)_auto] items-center gap-2 px-3 py-2.5 text-left transition-colors hover:bg-purple-50"
           >
             <span className="text-[11px] tabular-nums text-gray-500">
-              {formatDate(item.date || item.payment_date)}
+              {formatDate(item.date || item.payment_date, '-')}
             </span>
             <span className="relative flex h-full items-center justify-center">
               <span className={`absolute left-1/2 w-px -translate-x-1/2 bg-gray-200 ${index === 0 ? 'top-1/2' : 'top-[-11px]'} bottom-[-11px]`} />
@@ -1737,7 +1730,7 @@ export default function ComptaDashboard() {
   const dashboardFilterChips = [
     ...((dateFrom !== defaultDateFrom || dateTo !== defaultDateTo) ? [{
       id: 'period',
-      label: `${formatDate(dateFrom)} - ${formatDate(dateTo)}`,
+      label: `${formatDate(dateFrom, '-')} - ${formatDate(dateTo, '-')}`,
       kind: 'period',
     }] : []),
     ...activeFilters.map((filter, index) => ({

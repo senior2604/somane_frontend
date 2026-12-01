@@ -3,8 +3,11 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom';
 import { FiCheck, FiEdit3, FiLoader } from 'react-icons/fi';
 import UnifiedIndexPage from '../../../../components/UnifiedIndexPage';
+import { FilterClear, FilterOption, FilterOptions, FilterPanel, FilterSection } from '../../../../components/shared/FilterPanel';
 import { useEntity } from '../../../../context/EntityContext';
 import { sequencesService } from '../../services';
+import { sequencesIndex } from '../../../../entities/accounting/referenceIndexes';
+import { resolveIndexSummary } from '../../../../entities/standardReferenceIndex';
 
 const DOCUMENT_SEQUENCE_TYPES = [
   {
@@ -217,21 +220,6 @@ const StatusBadge = ({ sequence, loading }) => {
     </span>
   );
 };
-
-const FilterButton = ({ active, children, onClick }) => (
-  <button
-    type="button"
-    onClick={onClick}
-    className={`flex w-full items-center justify-between rounded px-3 py-2 text-left text-sm transition-colors ${
-      active
-        ? 'bg-purple-50 font-medium text-purple-700'
-        : 'text-gray-700 hover:bg-gray-50 hover:text-purple-700'
-    }`}
-  >
-    <span>{children}</span>
-    {active && <FiCheck size={14} />}
-  </button>
-);
 
 export default function SequencesList() {
   const navigate = useNavigate();
@@ -479,31 +467,37 @@ export default function SequencesList() {
 
   const selectedSequence = selectedRows.length === 1 ? selectedRows[0] : null;
 
-  const renderFilters = useCallback(() => (
-    <div className="p-3">
-      <div className="border-b border-gray-200 pb-3">
-        <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">Type de document</div>
-        <FilterButton active={!documentFilter} onClick={() => setDocumentFilter('')}>Tous</FilterButton>
-        {DOCUMENT_SEQUENCE_TYPES.map((type) => (
-          <FilterButton
+  const renderFilters = useCallback(({ close }) => (
+    <FilterPanel>
+      <FilterSection title="Type de document" bordered={false}>
+        <FilterOptions scroll>
+          <FilterOption active={!documentFilter} onClick={() => setDocumentFilter('')}>Tous</FilterOption>
+          {DOCUMENT_SEQUENCE_TYPES.map((type) => (
+            <FilterOption
             key={type.code}
             active={documentFilter === type.code}
             onClick={() => setDocumentFilter((current) => (current === type.code ? '' : type.code))}
           >
             {type.label}
-          </FilterButton>
-        ))}
-      </div>
-
-      <div className="pt-3">
-        <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">Statut</div>
-        <FilterButton active={!statusFilter} onClick={() => setStatusFilter('')}>Tous</FilterButton>
-        <FilterButton active={statusFilter === 'configured'} onClick={() => setStatusFilter('configured')}>Configurées</FilterButton>
-        <FilterButton active={statusFilter === 'missing'} onClick={() => setStatusFilter('missing')}>Non configurées</FilterButton>
-        <FilterButton active={statusFilter === 'active'} onClick={() => setStatusFilter('active')}>Actives</FilterButton>
-        <FilterButton active={statusFilter === 'inactive'} onClick={() => setStatusFilter('inactive')}>Inactives</FilterButton>
-      </div>
-    </div>
+            </FilterOption>
+          ))}
+        </FilterOptions>
+      </FilterSection>
+      <FilterSection title="Statut">
+        <FilterOptions>
+          <FilterOption active={!statusFilter} onClick={() => setStatusFilter('')}>Tous</FilterOption>
+          <FilterOption active={statusFilter === 'configured'} onClick={() => setStatusFilter('configured')}>Configurées</FilterOption>
+          <FilterOption active={statusFilter === 'missing'} onClick={() => setStatusFilter('missing')}>Non configurées</FilterOption>
+          <FilterOption active={statusFilter === 'active'} onClick={() => setStatusFilter('active')}>Actives</FilterOption>
+          <FilterOption active={statusFilter === 'inactive'} onClick={() => setStatusFilter('inactive')}>Inactives</FilterOption>
+        </FilterOptions>
+      </FilterSection>
+      {(documentFilter || statusFilter) && (
+        <FilterSection>
+          <FilterClear onClick={() => { setDocumentFilter(''); setStatusFilter(''); close(); }} />
+        </FilterSection>
+      )}
+    </FilterPanel>
   ), [documentFilter, statusFilter]);
 
   const selectionActions = useMemo(() => [{
@@ -518,6 +512,12 @@ export default function SequencesList() {
   return (
     <UnifiedIndexPage
       title="Séquences"
+      indexDefinition={sequencesIndex}
+      pageHeader={{ summary: resolveIndexSummary(sequencesIndex, {
+        total: sequences.length,
+        configured: sequences.filter((sequence) => !sequence.missing).length,
+        active: sequences.filter((sequence) => sequence.active !== false).length,
+      }) }}
       rows={filteredRows}
       columns={columns}
       rowKey={getSequenceKey}
@@ -537,22 +537,20 @@ export default function SequencesList() {
       }}
       searchValue={searchText}
       onSearchChange={setSearchText}
-      searchPlaceholder="Rechercher une séquence..."
+      searchPlaceholder={sequencesIndex.features.search.placeholder}
       filterChips={filterChips}
       onRemoveFilterChip={(chip) => {
         if (chip.id === 'document') setDocumentFilter('');
         if (chip.id === 'status') setStatusFilter('');
       }}
       renderFilters={renderFilters}
-      filterPanelWidth={330}
       selectable
       selectedRowKeys={selectedRowKeys}
       onSelectionChange={setSelectedRowKeys}
       selectionActions={selectionActions}
       renderSelectionSummary={(rows) => `${rows.length} séquence(s) sélectionnée(s)`}
       onRowOpen={openSequence}
-      defaultPageSize={15}
-      pageSizeOptions={[15, 25, 50]}
+      defaultPageSize={sequencesIndex.features.pagination.defaultPageSize}
       defaultVisibleColumnIds={columns.map((column) => column.id)}
       defaultSortColumn="document"
       defaultSortDirection="asc"

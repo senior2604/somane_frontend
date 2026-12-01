@@ -10,7 +10,9 @@ import {
   FiX,
 } from 'react-icons/fi';
 import UnifiedIndexPage from '../../../../components/UnifiedIndexPage';
+import { taxRatesIndex } from '../../../../entities/accounting/lot2Indexes';
 import { useEntity } from '../../../../context/EntityContext';
+import useRouteBootstrap from '../../../../hooks/useRouteBootstrap';
 import { useUi } from '../../../../context/UiContext';
 import { apiClient } from '../../../../services/apiClient';
 import { applyConfiguredListColumns, getConfiguredModelView } from '../../../../services/metadataViews';
@@ -147,6 +149,7 @@ function TypeBadge({ type }) {
 
 export default function TauxFiscauxIndex() {
   const navigate = useNavigate();
+  const { data: routeData, consume: consumeRouteData } = useRouteBootstrap(['taxes', 'countries']);
   const { activeEntity } = useEntity();
   const { configuration } = useUi();
   const configuredList = useMemo(
@@ -156,12 +159,13 @@ export default function TauxFiscauxIndex() {
     [configuration],
   );
   const companyId = activeEntity?.id;
+  const hasMatchingRouteData = routeData && String(routeData.companyId || '') === String(companyId || '');
   const requestVersionRef = useRef(0);
 
-  const [taxes, setTaxes] = useState(() => readCache(activeEntity?.id));
-  const [countries, setCountries] = useState({});
-  const [loading, setLoading] = useState(() => readCache(activeEntity?.id).length === 0);
-  const [error, setError] = useState('');
+  const [taxes, setTaxes] = useState(() => hasMatchingRouteData ? routeData.taxes : readCache(activeEntity?.id));
+  const [countries, setCountries] = useState(() => Object.fromEntries((hasMatchingRouteData ? routeData.countries : []).map((country) => [String(country.id), country])));
+  const [loading, setLoading] = useState(() => !hasMatchingRouteData && readCache(activeEntity?.id).length === 0);
+  const [error, setError] = useState(() => routeData?.accountingDataError || '');
   const [success, setSuccess] = useState('');
   const [search, setSearch] = useState('');
   const [selectedIds, setSelectedIds] = useState([]);
@@ -223,12 +227,20 @@ export default function TauxFiscauxIndex() {
   useEffect(() => {
     setSelectedIds([]);
     setCurrentPage(1);
+    if (hasMatchingRouteData && consumeRouteData()) {
+      setTaxes(routeData.taxes);
+      setCountries(Object.fromEntries(routeData.countries.map((country) => [String(country.id), country])));
+      setError(routeData.accountingDataError || '');
+      setLoading(false);
+      writeCache(companyId, routeData.taxes);
+      return;
+    }
     const cachedRows = readCache(companyId);
     setTaxes(cachedRows);
     setLoading(Boolean(companyId) && cachedRows.length === 0);
     loadTaxes();
     loadCountries();
-  }, [companyId, loadCountries, loadTaxes]);
+  }, [companyId, loadCountries, loadTaxes, consumeRouteData, routeData, hasMatchingRouteData]);
 
   const getCompanyLabel = useCallback((tax) => {
     if (tax.company && typeof tax.company === 'object') return entityLabel(tax.company);
@@ -607,7 +619,9 @@ export default function TauxFiscauxIndex() {
   if (!activeEntity) {
     return (
       <UnifiedIndexPage
+        indexDefinition={taxRatesIndex}
         title="Taux fiscaux"
+        modelName="comptabilite.AccountTax"
         rows={[]}
         columns={columns}
         selectable={false}
@@ -621,10 +635,19 @@ export default function TauxFiscauxIndex() {
 
   return (
     <UnifiedIndexPage
+      indexDefinition={taxRatesIndex}
       title="Taux fiscaux"
+      modelName="comptabilite.AccountTax"
+      pageHeader={{ summary: [
+        { id: 'total', label: 'Taxes', value: taxes.length },
+        { id: 'active', label: 'Actives', value: taxes.filter((tax) => tax.active !== false).length },
+        { id: 'inactive', label: 'Inactives', value: taxes.filter((tax) => tax.active === false).length },
+      ] }}
       memoryKey={TAXES_MEMORY_KEY}
       memoryState={memoryState}
       onRestoreMemoryState={restoreMemoryState}
+      favoriteState={memoryState}
+      onApplyFavoriteState={(state) => { if (Array.isArray(state?.activeFilters)) setActiveFilters(state.activeFilters); }}
       rows={filteredTaxes}
       rowKey="id"
       columns={columns}
@@ -644,7 +667,6 @@ export default function TauxFiscauxIndex() {
       filterChips={filterChips}
       onRemoveFilterChip={(chip) => removeFilter(chip.source)}
       renderFilters={renderFilters}
-      filterPanelWidth={760}
       primaryAction={{
         label: 'Nouveau taux',
         icon: <FiPlus size={14} />,

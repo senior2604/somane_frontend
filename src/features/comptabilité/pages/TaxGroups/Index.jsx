@@ -4,7 +4,16 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom';
 import { FiCopy, FiPlus, FiTrash2 } from 'react-icons/fi';
 import UnifiedIndexPage from '../../../../components/UnifiedIndexPage';
+import { taxGroupsIndex } from '../../../../entities/accounting/lot2Indexes';
+import {
+  FilterClear,
+  FilterOption,
+  FilterOptions,
+  FilterPanel,
+  FilterSection,
+} from '../../../../components/shared/FilterPanel';
 import { useEntity } from '../../../../context/EntityContext';
+import useRouteBootstrap from '../../../../hooks/useRouteBootstrap';
 import { useUi } from '../../../../context/UiContext';
 import { apiClient } from '../../../../services/apiClient';
 import { applyConfiguredListColumns, getConfiguredModelView } from '../../../../services/metadataViews';
@@ -74,6 +83,7 @@ const writeCache = (key, rows) => {
 
 export default function TaxGroupsIndex() {
   const navigate = useNavigate();
+  const { data: routeData, consume: consumeRouteData } = useRouteBootstrap(['taxGroups', 'countries']);
   const { activeEntity } = useEntity();
   const { configuration } = useUi();
   const configuredList = useMemo(
@@ -84,12 +94,13 @@ export default function TaxGroupsIndex() {
   );
   const companyId = activeEntity?.id;
   const cacheKey = `${CACHE_PREFIX}${companyId || 'global'}`;
+  const hasMatchingRouteData = routeData && String(routeData.companyId || '') === String(companyId || '');
   const requestRef = useRef(0);
 
-  const [groups, setGroups] = useState(() => readCache(cacheKey));
-  const [countries, setCountries] = useState({});
-  const [loading, setLoading] = useState(() => readCache(cacheKey).length === 0);
-  const [error, setError] = useState('');
+  const [groups, setGroups] = useState(() => hasMatchingRouteData ? routeData.taxGroups : readCache(cacheKey));
+  const [countries, setCountries] = useState(() => Object.fromEntries((hasMatchingRouteData ? routeData.countries : []).map((country) => [String(country.id), country])));
+  const [loading, setLoading] = useState(() => !hasMatchingRouteData && readCache(cacheKey).length === 0);
+  const [error, setError] = useState(() => routeData?.accountingDataError || '');
   const [success, setSuccess] = useState('');
   const [search, setSearch] = useState('');
   const [filters, setFilters] = useState([]);
@@ -146,6 +157,16 @@ export default function TaxGroupsIndex() {
   }, [cacheKey, companyId]);
 
   useEffect(() => {
+    if (hasMatchingRouteData && consumeRouteData()) {
+      setGroups(routeData.taxGroups);
+      setCountries(Object.fromEntries(routeData.countries.map((country) => [String(country.id), country])));
+      setSelectedIds([]);
+      setPage(1);
+      setError(routeData.accountingDataError || '');
+      setLoading(false);
+      writeCache(cacheKey, routeData.taxGroups);
+      return;
+    }
     const cached = readCache(cacheKey);
     setGroups(cached);
     setSelectedIds([]);
@@ -153,7 +174,7 @@ export default function TaxGroupsIndex() {
     setLoading(Boolean(companyId) && cached.length === 0);
     loadGroups();
     loadCountries();
-  }, [cacheKey, companyId, loadCountries, loadGroups]);
+  }, [cacheKey, companyId, loadCountries, loadGroups, consumeRouteData, routeData, hasMatchingRouteData]);
 
   const getCountry = useCallback((group) => {
     if (group.country && typeof group.country === 'object') return group.country;
@@ -318,46 +339,39 @@ export default function TaxGroupsIndex() {
     .sort((a, b) => countryName(a).localeCompare(countryName(b), 'fr')), [countries]);
 
   const renderFilters = useCallback(({ close }) => (
-    <div className="text-xs text-gray-700">
-      <div className="p-3">
-        <p className="mb-2 font-semibold text-gray-800">Pays</p>
-        <div className="grid max-h-64 grid-cols-1 gap-1 overflow-y-auto sm:grid-cols-2">
+    <FilterPanel>
+      <FilterSection title="Pays" bordered={false}>
+        <FilterOptions scroll>
           {countryOptions.map((country) => {
             const value = String(country.id);
             const selected = filters.some(
               (filter) => filter.field === 'country' && filter.value === value,
             );
             return (
-              <button
+              <FilterOption
                 key={value}
-                type="button"
+                active={selected}
                 onClick={() => addFilter('country', value, countryName(country))}
-                className="flex items-center gap-2 rounded px-2 py-1.5 text-left hover:bg-gray-100"
               >
-                <span className="w-4 text-purple-600">{selected ? '✓' : ''}</span>
-                <span className="truncate">{countryName(country)}</span>
-              </button>
+                {countryName(country)}
+              </FilterOption>
             );
           })}
-        </div>
-      </div>
+        </FilterOptions>
+      </FilterSection>
       {(filters.length > 0 || search.trim()) && (
-        <div className="border-t border-gray-200 p-3">
-          <button
-            type="button"
+        <FilterSection>
+          <FilterClear
             onClick={() => {
               setFilters([]);
               setSearch('');
               setPage(1);
               close();
             }}
-            className="w-full rounded py-1.5 text-red-600 hover:bg-red-50"
-          >
-            Effacer les filtres
-          </button>
-        </div>
+          />
+        </FilterSection>
       )}
-    </div>
+    </FilterPanel>
   ), [addFilter, countryOptions, filters, search]);
 
   const selectionActions = useMemo(() => [
@@ -374,10 +388,19 @@ export default function TaxGroupsIndex() {
 
   return (
     <UnifiedIndexPage
+      indexDefinition={taxGroupsIndex}
       title="Groupes de taxes"
+      modelName="comptabilite.AccountTaxGroup"
+      pageHeader={{ summary: [
+        { id: 'total', label: 'Groupes', value: groups.length },
+        { id: 'active', label: 'Actifs', value: groups.filter((group) => group.active !== false).length },
+        { id: 'inactive', label: 'Inactifs', value: groups.filter((group) => group.active === false).length },
+      ] }}
       memoryKey={MEMORY_KEY}
       memoryState={{ filters }}
       onRestoreMemoryState={restoreMemory}
+      favoriteState={{ filters }}
+      onApplyFavoriteState={(state) => { if (Array.isArray(state?.filters)) setFilters(state.filters); }}
       rows={activeEntity ? filteredGroups : []}
       columns={columns}
       rowKey="id"
@@ -397,7 +420,6 @@ export default function TaxGroupsIndex() {
         setPage(1);
       }}
       renderFilters={renderFilters}
-      filterPanelWidth={560}
       primaryAction={{
         label: 'Nouveau groupe',
         icon: <FiPlus size={14} />,

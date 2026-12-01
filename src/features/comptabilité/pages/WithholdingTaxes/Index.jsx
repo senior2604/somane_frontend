@@ -4,8 +4,10 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom';
 import { FiCheck, FiCopy, FiPlus, FiTrash2, FiX } from 'react-icons/fi';
 import UnifiedIndexPage from '../../../../components/UnifiedIndexPage';
+import { withholdingTaxesIndex } from '../../../../entities/accounting/lot2Indexes';
 import { useUi } from '../../../../context/UiContext';
 import { useEntity } from '../../../../context/EntityContext';
+import useRouteBootstrap from '../../../../hooks/useRouteBootstrap';
 import { apiClient } from '../../../../services/apiClient';
 import { applyConfiguredListColumns, getConfiguredModelView } from '../../../../services/metadataViews';
 
@@ -110,6 +112,7 @@ function BooleanBadge({ value, yes, no, color = 'purple' }) {
 
 export default function WithholdingTaxesIndex() {
   const navigate = useNavigate();
+  const { data: routeData, consume: consumeRouteData } = useRouteBootstrap(['withholdingTaxes']);
   const { configuration } = useUi();
   const configuredList = useMemo(
     () => getConfiguredModelView(configuration, 'comptabilite.AccountWithholdingTax', 'list', {
@@ -120,11 +123,12 @@ export default function WithholdingTaxesIndex() {
   const { activeEntity } = useEntity();
   const companyId = activeEntity?.id;
   const cacheKey = `${CACHE_PREFIX}${companyId || 'none'}`;
+  const hasMatchingRouteData = routeData && String(routeData.companyId || '') === String(companyId || '');
   const requestRef = useRef(0);
 
-  const [taxes, setTaxes] = useState(() => readCache(cacheKey));
-  const [loading, setLoading] = useState(() => readCache(cacheKey).length === 0);
-  const [error, setError] = useState('');
+  const [taxes, setTaxes] = useState(() => hasMatchingRouteData ? routeData.withholdingTaxes : readCache(cacheKey));
+  const [loading, setLoading] = useState(() => !hasMatchingRouteData && readCache(cacheKey).length === 0);
+  const [error, setError] = useState(() => routeData?.accountingDataError || '');
   const [success, setSuccess] = useState('');
   const [search, setSearch] = useState('');
   const [filters, setFilters] = useState([]);
@@ -170,13 +174,22 @@ export default function WithholdingTaxesIndex() {
   }, [cacheKey, companyId]);
 
   useEffect(() => {
+    if (hasMatchingRouteData && consumeRouteData()) {
+      setTaxes(routeData.withholdingTaxes);
+      setSelectedIds([]);
+      setPage(1);
+      setError(routeData.accountingDataError || '');
+      setLoading(false);
+      writeCache(cacheKey, routeData.withholdingTaxes);
+      return;
+    }
     const cached = readCache(cacheKey);
     setTaxes(cached);
     setSelectedIds([]);
     setPage(1);
     setLoading(Boolean(companyId) && cached.length === 0);
     loadTaxes();
-  }, [cacheKey, companyId, loadTaxes]);
+  }, [cacheKey, companyId, loadTaxes, consumeRouteData, routeData, hasMatchingRouteData]);
 
   const companyName = useCallback((tax) => (
     tax.company_name
@@ -496,10 +509,19 @@ export default function WithholdingTaxesIndex() {
 
   return (
     <UnifiedIndexPage
+      indexDefinition={withholdingTaxesIndex}
       title="Retenues à la source"
+      modelName="comptabilite.AccountWithholdingTax"
+      pageHeader={{ summary: [
+        { id: 'total', label: 'Retenues', value: taxes.length },
+        { id: 'active', label: 'Actives', value: taxes.filter((tax) => tax.active !== false).length },
+        { id: 'inactive', label: 'Inactives', value: taxes.filter((tax) => tax.active === false).length },
+      ] }}
       memoryKey={MEMORY_KEY}
       memoryState={{ filters }}
       onRestoreMemoryState={restoreMemory}
+      favoriteState={{ filters }}
+      onApplyFavoriteState={(state) => { if (Array.isArray(state?.filters)) setFilters(state.filters); }}
       rows={activeEntity ? filteredTaxes : []}
       columns={columns}
       rowKey="id"
@@ -519,7 +541,6 @@ export default function WithholdingTaxesIndex() {
         setPage(1);
       }}
       renderFilters={renderFilters}
-      filterPanelWidth={760}
       primaryAction={{
         label: 'Nouvelle retenue',
         icon: <FiPlus size={14} />,

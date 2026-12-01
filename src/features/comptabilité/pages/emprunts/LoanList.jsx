@@ -4,17 +4,19 @@ import { FiAlertCircle, FiCheck, FiEye, FiPlus, FiRefreshCw, FiTrash2, FiX } fro
 import { useLocation, useNavigate } from 'react-router-dom';
 
 import UnifiedIndexPage from '../../../../components/UnifiedIndexPage';
+import { loansIndex } from '../../../../entities/accounting/lot3Indexes';
+import { FilterField, FilterGrid, FilterPanel, FilterSelect } from '../../../../components/shared/FilterPanel';
 import StatusBadge from '../../../../components/StatusBadge';
 import axiosInstance from '../../../../config/axiosInstance';
 import { useUi } from '../../../../context/UiContext';
 import { applyConfiguredListColumns, getConfiguredModelView } from '../../../../services/metadataViews';
+import { formatDate } from '../../../../utils/format';
 import {
   getActionErrorMessage,
   getActiveEntityId,
   normalizeApiList,
   normalizeText,
 } from '../payement/paymentShared.jsx';
-import SomaneSelect from '../../../../components/SomaneSelect';
 
 const API = { loans: 'compta/loans/' };
 const MEMORY_KEY = 'comptabilite:loans:index:v1';
@@ -64,12 +66,6 @@ const writeCache = (rows) => {
   try {
     sessionStorage.setItem(CACHE_KEY, JSON.stringify({ rows, savedAt: Date.now() }));
   } catch {}
-};
-
-const formatDate = (value) => {
-  if (!value) return '-';
-  const date = new Date(`${String(value).slice(0, 10)}T00:00:00`);
-  return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleDateString('fr-FR');
 };
 
 const formatMoney = (value, currency = 'XOF') => (
@@ -367,22 +363,22 @@ export default function LoanList() {
   }, [partnerFilter, partners, stateFilter]);
 
   const renderFilters = useCallback(() => (
-    <div className="grid grid-cols-1 gap-4 p-4 text-xs sm:grid-cols-2">
-      <div>
-        <label className="mb-1 block font-semibold text-gray-700">État</label>
-        <SomaneSelect value={stateFilter} onChange={(event) => { setStateFilter(event.target.value); setPage(1); }} className="h-9 w-full border border-gray-300 bg-white px-2 outline-none focus:border-purple-500">
+    <FilterPanel>
+      <FilterGrid>
+        <FilterField label="État">
+          <FilterSelect value={stateFilter} onChange={(event) => { setStateFilter(event.target.value); setPage(1); }}>
           <option value="all">Tous les états</option>
           {Object.entries(STATES).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-        </SomaneSelect>
-      </div>
-      <div>
-        <label className="mb-1 block font-semibold text-gray-700">Prêteur</label>
-        <SomaneSelect value={partnerFilter} onChange={(event) => { setPartnerFilter(event.target.value); setPage(1); }} className="h-9 w-full border border-gray-300 bg-white px-2 outline-none focus:border-purple-500">
+          </FilterSelect>
+        </FilterField>
+        <FilterField label="Prêteur">
+          <FilterSelect value={partnerFilter} onChange={(event) => { setPartnerFilter(event.target.value); setPage(1); }}>
           <option value="all">Tous les prêteurs</option>
           {partners.map((partner) => <option key={partner.id} value={partner.id}>{partner.label}</option>)}
-        </SomaneSelect>
-      </div>
-    </div>
+          </FilterSelect>
+        </FilterField>
+      </FilterGrid>
+    </FilterPanel>
   ), [partnerFilter, partners, stateFilter]);
 
   const selectionActions = useMemo(() => [
@@ -397,7 +393,14 @@ export default function LoanList() {
   return (
     <>
       <UnifiedIndexPage
+        indexDefinition={loansIndex}
         title="Emprunts"
+        pageHeader={{ summary: [
+          { id: 'total', label: 'Emprunts', value: loans.length },
+          { id: 'in-progress', label: 'En cours', value: loans.filter((loan) => normalizeLoanState(loan.state) === 'in_progress').length },
+          { id: 'draft', label: 'Brouillons', value: loans.filter((loan) => normalizeLoanState(loan.state) === 'draft').length },
+        ] }}
+        modelName="comptabilite.AccountLoan"
         memoryKey={MEMORY_KEY}
         rows={filteredRows}
         rowKey="id"
@@ -413,13 +416,18 @@ export default function LoanList() {
         onSearchChange={(value) => { setSearch(value); setPage(1); }}
         searchPlaceholder="Rechercher un emprunt..."
         filterChips={filterChips}
+        favoriteState={{ stateFilter, partnerFilter }}
+        onApplyFavoriteState={(favorite) => {
+          setStateFilter(favorite.stateFilter || 'all');
+          setPartnerFilter(favorite.partnerFilter || 'all');
+          setPage(1);
+        }}
         onRemoveFilterChip={(chip) => {
           if (chip.id === 'state') setStateFilter('all');
           if (chip.id === 'partner') setPartnerFilter('all');
           setPage(1);
         }}
         renderFilters={renderFilters}
-        filterPanelWidth={420}
         primaryAction={{ label: 'Nouvel emprunt', icon: <FiPlus size={14} />, onClick: () => navigate('/comptabilite/emprunts/create') }}
         selectedRowKeys={selectedIds}
         onSelectionChange={setSelectedIds}
