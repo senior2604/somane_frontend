@@ -9,7 +9,9 @@ import {
   applyConfiguredListColumns,
   getConfiguredModelView,
 } from '../../services/metadataViews';
+import useRouteBootstrap from '../../hooks/useRouteBootstrap';
 export default function DevisesPage() {
+  const { data: routeData, consume: consumeRouteData } = useRouteBootstrap(['currencies']);
   const { configuration } = useUi();
   const configuredList = useMemo(
     () => getConfiguredModelView(configuration, 'core.Devise', 'list', {
@@ -23,9 +25,9 @@ export default function DevisesPage() {
     }),
     [configuration],
   );
-  const [devises, setDevises] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+  const [devises, setDevises] = useState(() => routeData?.currencies || []);
+  const [loading, setLoading] = useState(() => !routeData);
+  const [error, setError] = useState(() => routeData?.coreDataError || null);
   const [showForm, setShowForm] = useState(false);
   const [editingDevise, setEditingDevise] = useState(null);
   
@@ -89,8 +91,14 @@ export default function DevisesPage() {
   ];
 
   useEffect(() => {
+    if (consumeRouteData()) {
+      setDevises(routeData.currencies);
+      setError(routeData.coreDataError || null);
+      setLoading(false);
+      return;
+    }
     fetchDevises();
-  }, []);
+  }, [consumeRouteData, routeData]);
 
   const fetchDevises = async () => {
     try {

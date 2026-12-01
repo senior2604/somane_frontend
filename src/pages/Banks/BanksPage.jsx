@@ -31,8 +31,10 @@ import {
   FiInfo
 } from "react-icons/fi";
 import SomaneSelect from '../../components/SomaneSelect';
+import useRouteBootstrap from '../../hooks/useRouteBootstrap';
 
 export default function BanksPage() {
+  const { data: routeData, consume: consumeRouteData } = useRouteBootstrap(['banks', 'countries']);
   const { configuration } = useUi();
   const configuredList = useMemo(
     () => getConfiguredModelView(configuration, 'core.Banque', 'list', {
@@ -40,10 +42,10 @@ export default function BanksPage() {
     }),
     [configuration],
   );
-  const [banques, setBanques] = useState([]);
-  const [pays, setPays] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+  const [banques, setBanques] = useState(() => routeData?.banks || []);
+  const [pays, setPays] = useState(() => routeData?.countries || []);
+  const [loading, setLoading] = useState(() => !routeData);
+  const [error, setError] = useState(() => routeData?.coreDataError || null);
   const [showForm, setShowForm] = useState(false);
   const [editingBanque, setEditingBanque] = useState(null);
   const [showDetailModal, setShowDetailModal] = useState(false);
@@ -57,8 +59,15 @@ export default function BanksPage() {
 
   // Chargement initial - COMME DANS ENTITÉS
   useEffect(() => {
+    if (consumeRouteData()) {
+      setBanques(routeData.banks);
+      setPays(routeData.countries);
+      setError(routeData.coreDataError || null);
+      setLoading(false);
+      return;
+    }
     fetchAllData();
-  }, []);
+  }, [consumeRouteData, routeData]);
 
   const fetchAllData = async () => {
     try {

@@ -5,8 +5,10 @@ import RecordTraceabilityPanel from '../../components/RecordTraceabilityPanel';
 import { useUi } from '../../context/UiContext';
 import { applyConfiguredListColumns, getConfiguredModelView } from '../../services/metadataViews';
 import SomaneSelect from '../../components/SomaneSelect';
+import useRouteBootstrap from '../../hooks/useRouteBootstrap';
 
 export default function LanguesPage() {
+  const { data: routeData, consume: consumeRouteData } = useRouteBootstrap(['languages']);
   const { configuration } = useUi();
   const configuredList = useMemo(
     () => getConfiguredModelView(configuration, 'core.Langue', 'list', {
@@ -20,9 +22,9 @@ export default function LanguesPage() {
     }),
     [configuration],
   );
-  const [langues, setLangues] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+  const [langues, setLangues] = useState(() => routeData?.languages || []);
+  const [loading, setLoading] = useState(() => !routeData);
+  const [error, setError] = useState(() => routeData?.coreDataError || null);
   const [showForm, setShowForm] = useState(false);
   const [editingLangue, setEditingLangue] = useState(null);
   
@@ -32,8 +34,14 @@ export default function LanguesPage() {
   const [filterSens, setFilterSens] = useState('');
 
   useEffect(() => {
+    if (consumeRouteData()) {
+      setLangues(routeData.languages);
+      setError(routeData.coreDataError || null);
+      setLoading(false);
+      return;
+    }
     fetchLangues();
-  }, []);
+  }, [consumeRouteData, routeData]);
 
   const fetchLangues = async () => {
     try {

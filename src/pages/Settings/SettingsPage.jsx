@@ -49,16 +49,18 @@ import {
 import { TbSettings, TbBuildingSkyscraper } from "react-icons/tb";
 import CompanyAppearanceDefaults from '../../components/CompanyAppearanceDefaults';
 import SomaneSelect from '../../components/SomaneSelect';
+import useRouteBootstrap from '../../hooks/useRouteBootstrap';
 
 export default function ParametresPage() {
+  const { data: routeData, consume: consumeRouteData } = useRouteBootstrap(['parameters', 'entities']);
   const { security } = useUi();
   const canCreate = can(security, 'core.ParametreGeneral', 'create');
   const canWrite = can(security, 'core.ParametreGeneral', 'write');
   const canDelete = can(security, 'core.ParametreGeneral', 'delete');
-  const [parametres, setParametres] = useState([]);
-  const [entites, setEntites] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+  const [parametres, setParametres] = useState(() => routeData?.parameters || []);
+  const [entites, setEntites] = useState(() => routeData?.entities || []);
+  const [loading, setLoading] = useState(() => !routeData);
+  const [error, setError] = useState(() => routeData?.coreDataError || null);
   const [showForm, setShowForm] = useState(false);
   const [editingParametre, setEditingParametre] = useState(null);
   const [selectedParametre, setSelectedParametre] = useState(null);
@@ -74,9 +76,16 @@ export default function ParametresPage() {
   const [activeSettingsView, setActiveSettingsView] = useState('parameters');
 
   useEffect(() => {
+    if (consumeRouteData()) {
+      setParametres(routeData.parameters);
+      setEntites(routeData.entities);
+      setError(routeData.coreDataError || null);
+      setLoading(false);
+      return;
+    }
     fetchParametres();
     fetchEntites();
-  }, []);
+  }, [consumeRouteData, routeData]);
 
   const fetchParametres = async () => {
     try {

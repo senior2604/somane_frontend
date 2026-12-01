@@ -21,6 +21,7 @@ import {
 } from "react-icons/fi";
 
 import { useUi } from "../../context/UiContext";
+import { NAVIGATION_GROUPS } from "../../config/navigationGroups";
 
 
 const COLOR_SCHEMES = [
@@ -62,6 +63,13 @@ const LEGACY_APPLICATIONS = [
     Icon: FiBarChart2,
     color: "from-emerald-500 to-emerald-600",
   },
+  ...NAVIGATION_GROUPS.map((group) => ({
+    id: `navigation-${group.id}`,
+    name: group.name,
+    path: group.path,
+    Icon: group.Icon,
+    color: group.color,
+  })),
 ];
 
 
@@ -207,7 +215,6 @@ function normalizeName(value) {
     .toLocaleLowerCase("fr");
 }
 
-
 export default function DashboardPage() {
   const navigate = useNavigate();
 
@@ -250,6 +257,7 @@ export default function DashboardPage() {
               COLOR_SCHEMES.length
             ],
         }))
+        .filter((application) => normalizeName(application.name) !== "core")
         .filter((application) => Boolean(application.destination));
 
 
@@ -291,13 +299,16 @@ export default function DashboardPage() {
     search,
   ]);
 
-
   const openApplication = (application) => {
+    const destination = application.destination || {
+      path: application.path,
+    };
+
     /*
      * Application utilisant encore une route React.
      */
-    if (application.destination?.path) {
-      navigate(application.destination.path);
+    if (destination.path) {
+      navigate(destination.path);
       return;
     }
 
@@ -305,9 +316,9 @@ export default function DashboardPage() {
     /*
      * Application utilisant IrUiMenu et IrAction.
      */
-    if (application.destination?.actionId) {
+    if (destination.actionId) {
       navigate(
-        `/ui/action/${application.destination.actionId}`
+        `/ui/action/${destination.actionId}`
       );
     }
   };
@@ -355,7 +366,7 @@ export default function DashboardPage() {
             onChange={(event) =>
               setSearch(event.target.value)
             }
-            placeholder="Rechercher une application…"
+            placeholder="Rechercher une application ou une rubrique…"
             className="w-full bg-transparent px-3 py-2.5 text-sm text-gray-700 outline-none placeholder:text-gray-400"
           />
 

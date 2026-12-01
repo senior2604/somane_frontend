@@ -128,7 +128,7 @@ export const getAIResponse = (message, realData = {}) => {
 
   let response = '';
   
-  if (topic.includes('analysé') || topic.includes('analyser') || topic.includes('rapport')) {
+  if (topic.includes('analys') || topic.includes('rapport')) {
     response = `📊 **Analyse basée sur vos données réelles...**\n\n`;
     
     if (topic.includes('vente') && ventesAnalytics) {

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FiEdit2, FiEye, FiFilter, FiTrash2 } from 'react-icons/fi';
+import { FiEdit2, FiEye, FiTrash2 } from 'react-icons/fi';
 import { TbBuildingSkyscraper } from 'react-icons/tb';
 import { apiClient } from '../../services/apiClient';
 import { useUi } from '../../context/UiContext';
@@ -9,7 +9,14 @@ import { getConfiguredModelView } from '../../services/metadataViews';
 import MetadataFieldDisplay from '../../components/MetadataFieldDisplay';
 import UnifiedIndexPage from '../../components/UnifiedIndexPage';
 import { getEntityName, getVilleName, parseResponse } from './EntityShared';
-import SomaneSelect from '../../components/SomaneSelect';
+import useRouteBootstrap from '../../hooks/useRouteBootstrap';
+import {
+  FilterClear,
+  FilterField,
+  FilterGrid,
+  FilterPanel,
+  FilterSelect,
+} from '../../components/shared/FilterPanel';
 
 const FALLBACK_LIST_FIELDS = [
   { name: 'raison_sociale', label: 'Raison sociale', type: 'char' },
@@ -30,6 +37,7 @@ function getEntityFieldValue(entity, fieldName) {
 
 export default function EntitiesList() {
   const navigate = useNavigate();
+  const { data: routeData, consume: consumeRouteData } = useRouteBootstrap(['entities', 'countries']);
   const { security, configuration } = useUi();
   const configuredList = useMemo(
     () => getConfiguredModelView(configuration, 'core.Entite', 'list'),
@@ -39,10 +47,11 @@ export default function EntitiesList() {
   const canCreate = can(security, 'core.Entite', 'create');
   const canWrite = can(security, 'core.Entite', 'write');
   const canDelete = can(security, 'core.Entite', 'delete');
-  const [entities, setEntities] = useState([]);
-  const [pays, setPays] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+  const hasRouteData = Boolean(routeData);
+  const [entities, setEntities] = useState(() => hasRouteData ? routeData.entities : []);
+  const [pays, setPays] = useState(() => hasRouteData ? routeData.countries || [] : []);
+  const [loading, setLoading] = useState(() => !hasRouteData);
+  const [error, setError] = useState(() => routeData?.entitiesError || null);
   const [search, setSearch] = useState('');
   const [filterCountry, setFilterCountry] = useState('');
   const [filterStatus, setFilterStatus] = useState('');
@@ -67,8 +76,16 @@ export default function EntitiesList() {
   }, []);
 
   useEffect(() => {
+    if (consumeRouteData()) {
+      setEntities(routeData.entities);
+      setPays(routeData.countries || []);
+      setError(routeData.entitiesError || null);
+      setLoading(false);
+      return undefined;
+    }
+
     fetchEntities();
-  }, [fetchEntities]);
+  }, [consumeRouteData, fetchEntities, routeData]);
 
   const filteredEntities = useMemo(() => {
     const needle = search.trim().toLowerCase();
@@ -94,6 +111,31 @@ export default function EntitiesList() {
       return matchSearch && matchCountry && matchStatus;
     });
   }, [entities, search, filterCountry, filterStatus]);
+
+  const pageSummary = useMemo(() => ([
+    { id: 'active-entities', label: 'Entités actives', value: filteredEntities.filter((entity) => Boolean(entity.statut)).length },
+    { id: 'inactive-entities', label: 'Entités inactives', value: filteredEntities.filter((entity) => !entity.statut).length },
+    {
+      id: 'countries',
+      label: 'Pays représentés',
+      value: new Set(filteredEntities.map((entity) => String(entity.pays_id || entity.pays || entity.country_id || '')).filter(Boolean)).size,
+    },
+  ]), [filteredEntities]);
+
+  const filterChips = useMemo(() => {
+    const chips = [];
+    if (filterCountry) {
+      const country = pays.find((item) => String(item.id) === String(filterCountry));
+      chips.push({ id: 'country', label: `Pays : ${country?.nom || country?.name || filterCountry}` });
+    }
+    if (filterStatus) chips.push({ id: 'status', label: `Statut : ${filterStatus === 'true' ? 'Active' : 'Inactive'}` });
+    return chips;
+  }, [filterCountry, filterStatus, pays]);
+
+  const removeFilterChip = useCallback((chip) => {
+    if (chip.id === 'country') setFilterCountry('');
+    if (chip.id === 'status') setFilterStatus('');
+  }, []);
 
   const deleteEntity = useCallback(async (entity) => {
     if (!canDelete || !window.confirm(`Supprimer "${getEntityName(entity)}" ?`)) return;
@@ -131,6 +173,8 @@ export default function EntitiesList() {
   return (
     <UnifiedIndexPage
       title="Entités"
+      modelName="core.Entite"
+      pageHeader={{ summary: pageSummary }}
       rows={filteredEntities}
       columns={columns}
       rowKey="id"
@@ -141,10 +185,26 @@ export default function EntitiesList() {
       searchValue={search}
       onSearchChange={setSearch}
       searchPlaceholder="Rechercher une entité…"
-      renderFilters={() => <div className="grid gap-3 p-4 sm:grid-cols-2">
-        <label className="text-xs font-medium text-gray-700"><span className="mb-1 flex items-center gap-1"><FiFilter /> Pays</span><select value={filterCountry} onChange={(event) => setFilterCountry(event.target.value)} className="h-9 w-full rounded border border-gray-300 bg-white px-2 text-sm"><option value="">Tous les pays</option>{pays.map((country) => <option key={country.id} value={country.id}>{country.emoji ? `${country.emoji} ` : ''}{country.nom || country.name}</option>)}</select></label>
-        <label className="text-xs font-medium text-gray-700">Statut<select value={filterStatus} onChange={(event) => setFilterStatus(event.target.value)} className="mt-1 h-9 w-full rounded border border-gray-300 bg-white px-2 text-sm"><option value="">Tous les statuts</option><option value="true">Actives</option><option value="false">Inactives</option></select></label>
-      </div>}
+      filterChips={filterChips}
+      onRemoveFilterChip={removeFilterChip}
+      renderFilters={({ close }) => <FilterPanel>
+        <FilterGrid>
+          <FilterField label="Pays">
+            <FilterSelect value={filterCountry} onChange={(event) => setFilterCountry(event.target.value)}>
+              <option value="">Tous les pays</option>
+              {pays.map((country) => <option key={country.id} value={country.id}>{country.emoji ? `${country.emoji} ` : ''}{country.nom || country.name}</option>)}
+            </FilterSelect>
+          </FilterField>
+          <FilterField label="Statut">
+            <FilterSelect value={filterStatus} onChange={(event) => setFilterStatus(event.target.value)}>
+              <option value="">Tous les statuts</option>
+              <option value="true">Actives</option>
+              <option value="false">Inactives</option>
+            </FilterSelect>
+          </FilterField>
+        </FilterGrid>
+        {filterChips.length > 0 && <FilterClear onClick={() => { setFilterCountry(''); setFilterStatus(''); close(); }} />}
+      </FilterPanel>}
       primaryAction={canCreate ? { label: 'Nouvelle entité', onClick: () => navigate('/entities/create') } : null}
       trailingActions={[{ id: 'refresh', label: 'Actualiser', variant: 'default', onClick: fetchEntities }]}
       onRowOpen={(entity) => navigate(`/entities/${entity.id}`)}

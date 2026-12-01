@@ -33,17 +33,19 @@ import {
   FiImage
 } from "react-icons/fi";
 import SomaneSelect from '../../components/SomaneSelect';
+import useRouteBootstrap from '../../hooks/useRouteBootstrap';
 
 export default function UtilisateurEntitePage() {
+  const { data: routeData, consume: consumeRouteData } = useRouteBootstrap(['affiliations', 'users', 'entities']);
   const { security } = useUi();
   const canCreate = can(security, 'core.UtilisateurEntite', 'create');
   const canWrite = can(security, 'core.UtilisateurEntite', 'write');
   const canDelete = can(security, 'core.UtilisateurEntite', 'delete');
-  const [affiliations, setAffiliations] = useState([]);
-  const [utilisateurs, setUtilisateurs] = useState([]);
-  const [entites, setEntites] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+  const [affiliations, setAffiliations] = useState(() => routeData?.affiliations || []);
+  const [utilisateurs, setUtilisateurs] = useState(() => routeData?.users || []);
+  const [entites, setEntites] = useState(() => routeData?.entities || []);
+  const [loading, setLoading] = useState(() => !routeData);
+  const [error, setError] = useState(() => routeData?.coreDataError || null);
   const [showForm, setShowForm] = useState(false);
   const [editingAffiliation, setEditingAffiliation] = useState(null);
   const [showDetailModal, setShowDetailModal] = useState(false);
@@ -58,8 +60,16 @@ export default function UtilisateurEntitePage() {
 
   // Chargement initial - COMME DANS ENTITÉS
   useEffect(() => {
+    if (consumeRouteData()) {
+      setAffiliations(routeData.affiliations);
+      setUtilisateurs(routeData.users);
+      setEntites(routeData.entities);
+      setError(routeData.coreDataError || null);
+      setLoading(false);
+      return;
+    }
     fetchAllData();
-  }, []);
+  }, [consumeRouteData, routeData]);
 
   const fetchAllData = async () => {
     try {

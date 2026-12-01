@@ -31,12 +31,14 @@ import {
 } from "react-icons/fi";
 import { TbClock } from "react-icons/tb";
 import SomaneSelect from '../../components/SomaneSelect';
+import useRouteBootstrap from '../../hooks/useRouteBootstrap';
 
 export default function TasksPage() {
-  const [taches, setTaches] = useState([]);
-  const [entites, setEntites] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+  const { data: routeData, consume: consumeRouteData } = useRouteBootstrap(['tasks', 'entities']);
+  const [taches, setTaches] = useState(() => routeData?.tasks || []);
+  const [entites, setEntites] = useState(() => routeData?.entities || []);
+  const [loading, setLoading] = useState(() => !routeData);
+  const [error, setError] = useState(() => routeData?.coreDataError || null);
   const [showForm, setShowForm] = useState(false);
   const [editingTache, setEditingTache] = useState(null);
   const [showLogs, setShowLogs] = useState(false);
@@ -52,9 +54,16 @@ export default function TasksPage() {
   const [showFilterDropdown, setShowFilterDropdown] = useState(false);
 
   useEffect(() => {
+    if (consumeRouteData()) {
+      setTaches(routeData.tasks);
+      setEntites(routeData.entities);
+      setError(routeData.coreDataError || null);
+      setLoading(false);
+      return;
+    }
     fetchTaches();
     fetchEntites();
-  }, []);
+  }, [consumeRouteData, routeData]);
 
   const fetchTaches = async () => {
     try {

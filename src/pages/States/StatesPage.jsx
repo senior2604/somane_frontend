@@ -4,14 +4,16 @@ import MetadataFieldDisplay from '../../components/MetadataFieldDisplay';
 import { useUi } from '../../context/UiContext';
 import { applyConfiguredListColumns, getConfiguredModelView } from '../../services/metadataViews';
 import SomaneSelect from '../../components/SomaneSelect';
+import useRouteBootstrap from '../../hooks/useRouteBootstrap';
 
 export default function SubdivisionsPage() {
+  const { data: routeData, consume: consumeRouteData } = useRouteBootstrap(['subdivisions', 'countries']);
   const { configuration } = useUi();
   const configuredList = useMemo(() => getConfiguredModelView(configuration, 'core.Subdivision', 'list', { preferredViewKey: 'somane_ui.core_subdivision_tree' }), [configuration]);
-  const [subdivisions, setSubdivisions] = useState([]);
-  const [pays, setPays] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+  const [subdivisions, setSubdivisions] = useState(() => routeData?.subdivisions || []);
+  const [pays, setPays] = useState(() => routeData?.countries || []);
+  const [loading, setLoading] = useState(() => !routeData);
+  const [error, setError] = useState(() => routeData?.coreDataError || null);
   const [showForm, setShowForm] = useState(false);
   const [editingSubdivision, setEditingSubdivision] = useState(null);
 
@@ -22,9 +24,16 @@ export default function SubdivisionsPage() {
   const [filterType, setFilterType] = useState('');
 
   useEffect(() => {
+    if (consumeRouteData()) {
+      setSubdivisions(routeData.subdivisions);
+      setPays(routeData.countries);
+      setError(routeData.coreDataError || null);
+      setLoading(false);
+      return;
+    }
     fetchSubdivisions();
     fetchPays();
-  }, []);
+  }, [consumeRouteData, routeData]);
 
   const fetchSubdivisions = async () => {
     try {

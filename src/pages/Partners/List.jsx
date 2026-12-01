@@ -3,32 +3,38 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  FiAlertCircle,
   FiEdit2,
   FiEye,
-  FiFilter,
   FiPlus,
   FiRefreshCw,
   FiTrash2,
 } from 'react-icons/fi';
 
-import { apiClient } from '../../services/apiClient';
 import { useEntity } from '../../context/EntityContext';
 import { useUi } from '../../context/UiContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { can } from '../../services/securityAccess';
 import { getConfiguredModelView } from '../../services/metadataViews';
 import MetadataFieldDisplay from '../../components/MetadataFieldDisplay';
-import UnifiedIndexPage from '../../components/UnifiedIndexPage';
-import SomaneSelect from '../../components/SomaneSelect';
+import EntityListPage from '../../components/entities/EntityListPage';
+import { partnersEntity } from '../../entities/partners/partners.entity';
+import { partnersAdapter } from '../../entities/partners/partners.adapter';
+import {
+  FilterClear,
+  FilterField,
+  FilterGrid,
+  FilterPanel,
+  FilterSelect,
+} from '../../components/shared/FilterPanel';
 import {
   PARTNER_TYPES,
   getPartnerName,
-  parseResponse,
 } from './PartnerShared';
+import useRouteBootstrap from '../../hooks/useRouteBootstrap';
 
 export default function PartnersList() {
   const navigate = useNavigate();
+  const { data: routeData, consume: consumeRouteData } = useRouteBootstrap(['partners']);
   const { activeEntity } = useEntity();
   const { security, configuration } = useUi();
   const { t } = useLanguage();
@@ -87,9 +93,12 @@ export default function PartnersList() {
   const canWrite = can(security, 'core.Partenaire', 'write');
   const canDelete = can(security, 'core.Partenaire', 'delete');
 
-  const [partners, setPartners] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+  const hasRouteData = Boolean(
+    routeData && String(routeData.companyId || '') === String(activeEntity?.id || ''),
+  );
+  const [partners, setPartners] = useState(() => hasRouteData ? routeData.partners : []);
+  const [loading, setLoading] = useState(() => !hasRouteData);
+  const [error, setError] = useState(() => routeData?.partnersError || null);
   const [search, setSearch] = useState('');
   const [filterType, setFilterType] = useState('');
   const [filterStatus, setFilterStatus] = useState('');
@@ -105,17 +114,7 @@ export default function PartnersList() {
     setError(null);
 
     try {
-      const response = await apiClient.get('/partenaires/');
-      const data = parseResponse(response);
-
-      setPartners(
-        data.filter(
-          (partner) =>
-            !partner.company ||
-            partner.company === activeEntity.id ||
-            partner.company?.id === activeEntity.id,
-        ),
-      );
+      setPartners(await partnersAdapter.list({ entityId: activeEntity.id }));
     } catch (err) {
       setError(
         err?.response?.data?.detail ||
@@ -128,8 +127,15 @@ export default function PartnersList() {
   }, [activeEntity, t]);
 
   useEffect(() => {
+    if (hasRouteData && consumeRouteData()) {
+      setPartners(routeData.partners);
+      setError(routeData.partnersError || null);
+      setLoading(false);
+      return undefined;
+    }
+
     fetchPartners();
-  }, [fetchPartners]);
+  }, [consumeRouteData, fetchPartners, hasRouteData, routeData]);
 
   const filteredPartners = useMemo(() => {
     const needle = search.trim().toLowerCase();
@@ -159,16 +165,30 @@ export default function PartnersList() {
     });
   }, [partners, search, filterType, filterStatus]);
 
-  const stats = useMemo(
-    () => ({
-      total: partners.length,
-      actifs: partners.filter((partner) => Boolean(partner.statut)).length,
-      avecCompte: partners.filter(
-        (partner) => Boolean(partner.utilisateur_details),
-      ).length,
-    }),
-    [partners],
-  );
+  const pageSummary = useMemo(() => ([
+    { id: 'active-partners', label: t('Partenaires actifs'), value: filteredPartners.filter((partner) => Boolean(partner.statut)).length },
+    { id: 'inactive-partners', label: t('Partenaires inactifs'), value: filteredPartners.filter((partner) => !partner.statut).length },
+    {
+      id: 'partner-types',
+      label: t('Types représentés'),
+      value: new Set(filteredPartners.map((partner) => String(partner.type_partenaire || '')).filter(Boolean)).size,
+    },
+  ]), [filteredPartners, t]);
+
+  const filterChips = useMemo(() => {
+    const chips = [];
+    if (filterType) {
+      const type = PARTNER_TYPES.find((item) => item.value === filterType);
+      chips.push({ id: 'type', label: `${t('Type')} : ${t(type?.label || filterType)}` });
+    }
+    if (filterStatus) chips.push({ id: 'status', label: `${t('Statut')} : ${filterStatus === 'true' ? t('Actif') : t('Inactif')}` });
+    return chips;
+  }, [filterStatus, filterType, t]);
+
+  const removeFilterChip = useCallback((chip) => {
+    if (chip.id === 'type') setFilterType('');
+    if (chip.id === 'status') setFilterStatus('');
+  }, []);
 
   const deletePartner = useCallback(
     async (partner) => {
@@ -177,7 +197,7 @@ export default function PartnersList() {
       }
 
       try {
-        await apiClient.delete(`/partenaires/${partner.id}/`);
+        await partnersAdapter.remove(partner.id);
         await fetchPartners();
       } catch (err) {
         setError(
@@ -334,8 +354,12 @@ export default function PartnersList() {
   ]);
 
   return (
-    <UnifiedIndexPage
+    <EntityListPage
+      entity={partnersEntity}
+      t={t}
+      onOpen={(partner) => navigate(`/partners/${partner.id}`)}
       title={t('Partenaires')}
+      pageHeader={{ summary: pageSummary }}
       rows={filteredPartners}
       columns={columns}
       rowKey="id"
@@ -346,75 +370,27 @@ export default function PartnersList() {
       searchValue={search}
       onSearchChange={setSearch}
       searchPlaceholder={t('Rechercher un partenaire…')}
-      renderFilters={() => (
-        <div className="space-y-3 p-4">
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-500">
-            <span>
-              {stats.total} {t('partenaire(s)')}
-            </span>
-            <span>
-              {stats.actifs} {t('actif(s)')}
-            </span>
-            <span>
-              {stats.avecCompte} {t('compte(s) utilisateur')}
-            </span>
-          </div>
-
-          {error && (
-            <div className="flex items-center gap-2 rounded border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
-              <FiAlertCircle size={14} />
-              <span>{error}</span>
-            </div>
-          )}
-
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label className="text-xs font-medium text-gray-700">
-              <span className="mb-1 flex items-center gap-1">
-                <FiFilter />
-                {t('Type')}
-              </span>
-
-              <SomaneSelect
-                value={filterType}
-                onChange={(event) => setFilterType(event.target.value)}
-                className="h-9 w-full rounded border border-gray-300 bg-white px-2 text-sm"
-              >
+      filterChips={filterChips}
+      onRemoveFilterChip={removeFilterChip}
+      renderFilters={({ close }) => (
+        <FilterPanel>
+          <FilterGrid>
+            <FilterField label={t('Type')}>
+              <FilterSelect value={filterType} onChange={(event) => setFilterType(event.target.value)}>
                 <option value="">{t('Tous les types')}</option>
-                {PARTNER_TYPES.map((type) => (
-                  <option key={type.value} value={type.value}>
-                    {t(type.label)}
-                  </option>
-                ))}
-              </SomaneSelect>
-            </label>
-
-            <label className="text-xs font-medium text-gray-700">
-              <span className="mb-1 block">{t('Statut')}</span>
-
-              <SomaneSelect
-                value={filterStatus}
-                onChange={(event) => setFilterStatus(event.target.value)}
-                className="h-9 w-full rounded border border-gray-300 bg-white px-2 text-sm"
-              >
+                {PARTNER_TYPES.map((type) => <option key={type.value} value={type.value}>{t(type.label)}</option>)}
+              </FilterSelect>
+            </FilterField>
+            <FilterField label={t('Statut')}>
+              <FilterSelect value={filterStatus} onChange={(event) => setFilterStatus(event.target.value)}>
                 <option value="">{t('Tous les statuts')}</option>
                 <option value="true">{t('Actifs')}</option>
                 <option value="false">{t('Inactifs')}</option>
-              </SomaneSelect>
-            </label>
-          </div>
-
-          <div className="flex justify-end">
-            <button
-              type="button"
-              onClick={() => void fetchPartners()}
-              disabled={loading}
-              className="inline-flex h-8 items-center gap-2 rounded border border-gray-300 px-3 text-xs hover:bg-gray-50 disabled:opacity-50"
-            >
-              <FiRefreshCw size={13} />
-              {t('Actualiser')}
-            </button>
-          </div>
-        </div>
+              </FilterSelect>
+            </FilterField>
+          </FilterGrid>
+          {filterChips.length > 0 && <FilterClear onClick={() => { setFilterType(''); setFilterStatus(''); close(); }}>{t('Effacer les filtres')}</FilterClear>}
+        </FilterPanel>
       )}
       primaryAction={
         canCreate
@@ -425,12 +401,11 @@ export default function PartnersList() {
             }
           : null
       }
-      trailingActions={[]}
+      trailingActions={[{ id: 'refresh', label: t('Actualiser'), icon: <FiRefreshCw size={14} />, onClick: fetchPartners }]}
       onRowOpen={(partner) => navigate(`/partners/${partner.id}`)}
       pageSizeOptions={[15, 25, 50, 100]}
       defaultVisibleColumnIds={columns.map((column) => column.id)}
       showHistoryNavigation={false}
-      pullToHeader={0}
     />
   );
 }

@@ -31,16 +31,18 @@ import {
   FiActivity
 } from "react-icons/fi";
 import SomaneSelect from '../../components/SomaneSelect';
+import useRouteBootstrap from '../../hooks/useRouteBootstrap';
 
 export default function TauxChangePage() {
+  const { data: routeData, consume: consumeRouteData } = useRouteBootstrap(['exchangeRates', 'currencies', 'entities']);
   const { configuration } = useUi();
   const configuredList = getConfiguredModelView(configuration, 'core.HistoriqueTauxChange', 'list', { preferredViewKey: 'somane_ui.core_historiquetauxchange_tree' });
   const configuredForm = getConfiguredModelView(configuration, 'core.HistoriqueTauxChange', 'form', { preferredViewKey: 'somane_ui.core_historiquetauxchange_form' });
-  const [tauxChange, setTauxChange] = useState([]);
-  const [devises, setDevises] = useState([]);
-  const [entites, setEntites] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+  const [tauxChange, setTauxChange] = useState(() => routeData?.exchangeRates || []);
+  const [devises, setDevises] = useState(() => routeData?.currencies || []);
+  const [entites, setEntites] = useState(() => routeData?.entities || []);
+  const [loading, setLoading] = useState(() => !routeData);
+  const [error, setError] = useState(() => routeData?.coreDataError || null);
   const [showForm, setShowForm] = useState(false);
   const [editingTaux, setEditingTaux] = useState(null);
   const [showDetailModal, setShowDetailModal] = useState(false);
@@ -55,8 +57,16 @@ export default function TauxChangePage() {
 
   // Chargement initial - COMME DANS BANQUES
   useEffect(() => {
+    if (consumeRouteData()) {
+      setTauxChange(routeData.exchangeRates);
+      setDevises(routeData.currencies);
+      setEntites(routeData.entities);
+      setError(routeData.coreDataError || null);
+      setLoading(false);
+      return;
+    }
     fetchAllData();
-  }, []);
+  }, [consumeRouteData, routeData]);
 
   const fetchAllData = async () => {
     try {

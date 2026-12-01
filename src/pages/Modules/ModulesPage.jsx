@@ -50,11 +50,13 @@ import {
 } from "react-icons/fi";
 import { TbSettings, TbBuildingSkyscraper } from "react-icons/tb";
 import SomaneSelect from '../../components/SomaneSelect';
+import useRouteBootstrap from '../../hooks/useRouteBootstrap';
 
 export default function ModulesPage() {
-  const [modules, setModules] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+  const { data: routeData, consume: consumeRouteData } = useRouteBootstrap(['modules']);
+  const [modules, setModules] = useState(() => routeData?.modules || []);
+  const [loading, setLoading] = useState(() => !routeData);
+  const [error, setError] = useState(() => routeData?.coreDataError || null);
   const [showForm, setShowForm] = useState(false);
   const [editingModule, setEditingModule] = useState(null);
   const [showDetailModal, setShowDetailModal] = useState(false);
@@ -69,8 +71,14 @@ export default function ModulesPage() {
   const [showFilterDropdown, setShowFilterDropdown] = useState(false);
 
   useEffect(() => {
+    if (consumeRouteData()) {
+      setModules(routeData.modules);
+      setError(routeData.coreDataError || null);
+      setLoading(false);
+      return;
+    }
     fetchModules();
-  }, []);
+  }, [consumeRouteData, routeData]);
 
   const fetchModules = async () => {
     try {
