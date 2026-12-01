@@ -1,7 +1,13 @@
-// src/config/api.js  → Version Production Pure
+// src/config/api.js
+
+// L'URL de l'API vient de l'environnement. Le fallback localhost ne sert
+// qu'au développement : un build de production sans REACT_APP_API_URL ne
+// doit plus pointer silencieusement vers la machine du développeur.
+const DEFAULT_BASE_URL = 'http://localhost:8000/api';
+const configuredBaseUrl = (process.env.REACT_APP_API_URL || '').trim();
 
 export const API_CONFIG = {
-  BASE_URL: 'http://localhost:8000/api',           // ← Important : chemin relatif via Nginx
+  BASE_URL: (configuredBaseUrl || DEFAULT_BASE_URL).replace(/\/+$/, ''),
   TIMEOUT: 10000,
 };
 

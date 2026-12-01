@@ -1,7 +1,9 @@
 // src/services/apiClient.js
 import { API_CONFIG } from '../config/api';
 import { authService } from './authService';
+import { ApiError } from './ApiError';
 import { getActiveEntity } from './entityUtils';
+import { beginGlobalLoading } from './globalLoadingService';
 
 class ApiClient {
   constructor() {
@@ -127,6 +129,15 @@ class ApiClient {
    * ✅ CORRIGÉ : Gestion correcte de FormData (ne pas définir Content-Type)
    */
   async request(endpoint, options = {}) {
+    const finishLoading = beginGlobalLoading({ silent: options.silent });
+    try {
+      return await this.performRequest(endpoint, options);
+    } finally {
+      finishLoading();
+    }
+  }
+
+  async performRequest(endpoint, options = {}) {
     // Sauvegarder l'original pour les logs
     const originalEndpoint = endpoint;
     
@@ -142,7 +153,10 @@ class ApiClient {
     // `fetch` ne traite pas l'option `params` comme Axios. Les pages de liste
     // utilisent pourtant toutes `apiClient.get(endpoint, { params })` : il faut
     // donc construire explicitement la query string avant l'appel réseau.
-    const { params, ...fetchOptions } = options;
+    const params = options.params;
+    const fetchOptions = { ...options };
+    delete fetchOptions.params;
+    delete fetchOptions.silent;
     const queryParams = new URLSearchParams();
 
     const appendQueryParam = (key, value) => {
@@ -248,13 +262,10 @@ class ApiClient {
             console.error(`❌ 400 Bad Request sur ${endpoint}`);
             console.error('📄 Détails:', errorData || errorText || 'Aucun détail');
             console.error('📄 Détails COMPLETS:', JSON.stringify(errorData, null, 2)); 
-            throw {
-              status: 400,
-              message: errorData?.detail || errorData?.message || errorText || 'Bad Request',
-              data: errorData,
-              endpoint: endpoint,
-              url: url
-            };
+            throw new ApiError(
+              errorData?.detail || errorData?.message || errorText || 'Bad Request',
+              { status: 400, data: errorData, endpoint, url }
+            );
             
           case 401:
             console.warn(`🔐 401 Unauthorized sur ${endpoint}`);
@@ -268,21 +279,11 @@ class ApiClient {
                 window.location.href = '/login?redirect=' + encodeURIComponent(window.location.pathname);
               }, 1000);
             }
-            throw {
-              status: 401,
-              message: 'Session expirée',
-              endpoint: endpoint,
-              url: url
-            };
+            throw new ApiError('Session expirée', { status: 401, endpoint, url });
             
           case 403:
             console.warn(`🚫 403 Forbidden sur ${endpoint}`);
-            throw {
-              status: 403,
-              message: 'Accès refusé',
-              endpoint: endpoint,
-              url: url
-            };
+            throw new ApiError('Accès refusé', { status: 403, endpoint, url });
             
           case 404:
             console.warn(`🔍 404 Not Found sur ${endpoint}`);
@@ -298,12 +299,11 @@ class ApiClient {
               return [];
             }
             
-            throw {
+            throw new ApiError(`Ressource non trouvée: ${endpoint}`, {
               status: 404,
-              message: `Ressource non trouvée: ${endpoint}`,
-              endpoint: endpoint,
-              url: url
-            };
+              endpoint,
+              url,
+            });
             
           case 405:
             console.error(`⚠️ 405 Method Not Allowed sur ${endpoint}`);
@@ -313,24 +313,20 @@ class ApiClient {
             if (isFormData) {
               console.error('📄 FormData détecté - Vérifiez que le backend accepte POST sur cette route');
             }
-            throw {
+            throw new ApiError(`Méthode ${config.method} non autorisée pour ${endpoint}`, {
               status: 405,
-              message: `Méthode ${config.method} non autorisée pour ${endpoint}`,
-              endpoint: endpoint,
-              url: url,
-              method: config.method
-            };
+              endpoint,
+              url,
+              method: config.method,
+            });
             
           case 500:
             console.error(`🔥 500 Server Error sur ${endpoint}`);
             console.error('📄 Détails:', errorData || errorText || 'Aucun détail');
-            throw {
-              status: 500,
-              message: errorData?.detail || errorData?.message || errorText || 'Erreur serveur interne',
-              data: errorData,
-              endpoint: endpoint,
-              url: url
-            };
+            throw new ApiError(
+              errorData?.detail || errorData?.message || errorText || 'Erreur serveur interne',
+              { status: 500, data: errorData, endpoint, url }
+            );
             
           default:
             let errorMessage = `HTTP error! status: ${response.status}`;
@@ -340,13 +336,12 @@ class ApiClient {
               errorMessage = errorText;
             }
             
-            throw {
+            throw new ApiError(errorMessage, {
               status: response.status,
-              message: errorMessage,
               data: errorData,
-              endpoint: endpoint,
-              url: url
-            };
+              endpoint,
+              url,
+            });
         }
       }
 
@@ -362,12 +357,7 @@ class ApiClient {
         return data;
       } catch (e) {
         console.error(`❌ Erreur parsing JSON sur ${endpoint}:`, e);
-        throw {
-          status: response.status,
-          message: 'JSON invalide',
-          endpoint: endpoint,
-          url: url
-        };
+        throw new ApiError('JSON invalide', { status: response.status, endpoint, url });
       }
       
     } catch (error) {
@@ -386,13 +376,12 @@ class ApiClient {
         throw error;
       }
       
-      throw {
+      throw new ApiError(error.message || 'Erreur réseau', {
         status: 0,
-        message: error.message || 'Erreur réseau',
-        endpoint: endpoint,
-        url: url,
-        originalError: error
-      };
+        endpoint,
+        url,
+        originalError: error,
+      });
     }
   }
 

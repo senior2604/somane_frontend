@@ -11,6 +11,13 @@ export const useEntity = () => {
   return context;
 };
 
+/**
+ * Variante tolérante pour les composants partagés (conteneurs de liste, de
+ * formulaire...) qui peuvent être rendus hors EntityProvider : tests,
+ * prévisualisation, pages publiques. Renvoie null au lieu de lever.
+ */
+export const useOptionalEntity = () => useContext(EntityContext) || null;
+
 export const EntityProvider = ({ children }) => {
   const [activeEntity, setActiveEntity] = useState(null);
 

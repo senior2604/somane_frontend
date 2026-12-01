@@ -2,6 +2,12 @@
 
 import axios from 'axios';
 import { API_CONFIG } from './api';
+import {
+  clearSession,
+  getAccessToken,
+  getRefreshToken,
+  setSession,
+} from '../services/session';
 
 const buildApiUrl = (endpoint) => {
   const baseUrl = String(API_CONFIG.BASE_URL || '').replace(/\/+$/, '');
@@ -21,7 +27,7 @@ const axiosInstance = axios.create({
 // Intercepteur pour ajouter automatiquement le token JWT
 axiosInstance.interceptors.request.use(
   (config) => {
-    const token = localStorage.getItem('accessToken');
+    const token = getAccessToken();
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
     }
@@ -65,22 +71,23 @@ axiosInstance.interceptors.response.use(
       originalRequest._retry = true;
 
       try {
-        const refreshToken = localStorage.getItem('refreshToken') || localStorage.getItem('refresh_token');
+        const refreshToken = getRefreshToken();
         if (refreshToken) {
           const response = await axios.post(
             buildApiUrl('auth/jwt/refresh/'),
             { refresh: refreshToken }
           );
 
-          localStorage.setItem('accessToken', response.data.access);
+          setSession({ access: response.data.access, refresh: response.data.refresh });
           axiosInstance.defaults.headers.Authorization = `Bearer ${response.data.access}`;
           originalRequest.headers.Authorization = `Bearer ${response.data.access}`;
 
           return axiosInstance(originalRequest);
         }
       } catch (refreshError) {
-        // Refresh token invalide ou expire : deconnexion
-        localStorage.clear();
+        // Refresh token invalide ou expiré : on efface uniquement la session
+        // (pas localStorage.clear(), qui détruirait les préférences UI).
+        clearSession();
         window.location.href = '/login';
         return Promise.reject(refreshError);
       }
