@@ -1,4 +1,7 @@
 const { defineConfig, devices } = require('@playwright/test');
+const path = require('path');
+require('dotenv').config({ path: path.resolve(__dirname, '.env.e2e') });
+
 const baseURL = process.env.PLAYWRIGHT_BASE_URL || 'http://127.0.0.1:3000';
 const port = new URL(baseURL).port || '3000';
 
