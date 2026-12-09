@@ -754,7 +754,7 @@ export default function ModulesPage() {
                               ? 'bg-gradient-to-r from-orange-50 to-amber-100 text-orange-700 hover:from-orange-100 hover:to-amber-200'
                               : 'bg-gradient-to-r from-green-50 to-emerald-100 text-green-700 hover:from-green-100 hover:to-emerald-200'
                           }`}
-                          title={module.statut === 'actif' ? 'Désactiver' : 'Activer'}
+                          title={module.statut === 'actif' ? 'Marquer inactif dans le registre' : 'Marquer actif dans le registre'}
                         >
                           <FiPower size={12} />
                         </button>
@@ -888,6 +888,14 @@ export default function ModulesPage() {
 
 // MODAL DE DÉTAILS DU MODULE - DESIGN MIS À JOUR
 function ModuleDetailModal({ module, onClose }) {
+  const dependencyRows = module.dependency_details?.length
+    ? module.dependency_details
+    : (module.dependances || []).map((dependance) => ({
+        ...dependance,
+        criticality: 'unknown',
+        is_verified: false,
+      }));
+
   return (
     <div className="fixed inset-0 bg-black/60 flex items-center justify-center p-3 z-50 backdrop-blur-sm somane-overlay-backdrop">
       <div className="bg-white rounded-lg w-full max-w-4xl max-h-[90vh] overflow-y-auto shadow-xl somane-modal-surface">
@@ -998,6 +1006,82 @@ function ModuleDetailModal({ module, onClose }) {
             </div>
           </div>
 
+          {/* Registre et gouvernance — architecture 00 */}
+          <div className="bg-gradient-to-br from-sky-50 to-white rounded-lg p-4 border border-sky-200">
+            <h3 className="text-sm font-semibold text-gray-900 mb-4 flex items-center gap-1.5">
+              <div className="w-1 h-4 bg-gradient-to-b from-sky-600 to-sky-400 rounded"></div>
+              Registre et gouvernance
+            </h3>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <RegistryValue label="Origine / source" value={module.origin} />
+              <RegistryValue label="Responsable métier" value={module.business_owner} />
+              <RegistryValue label="Responsable technique" value={module.maintainer} />
+              <RegistryValue label="Licence" value={module.license} />
+              <RegistryValue label="Auteur / éditeur" value={module.author} />
+              <RegistryValue label="Version publiée" value={module.published_version} />
+              <RegistryValue label="Dernière version disponible" value={module.latest_version} />
+              <RegistryValue label="Statut de support" value={module.support_status} labels={SUPPORT_STATUS_LABELS} />
+              <RegistryValue label="Cycle de vie" value={module.lifecycle_status} labels={LIFECYCLE_STATUS_LABELS} />
+              <RegistryValue label="Compatibilité" value={module.compatibility_status} labels={COMPATIBILITY_STATUS_LABELS} />
+              <RegistryValue label="État des tests" value={module.test_status} labels={TEST_STATUS_LABELS} />
+              <RegistryValue label="Type de contribution" value={module.customization_kind} labels={CUSTOMIZATION_KIND_LABELS} />
+              <RegistryValue label="Couche architecturale" value={module.architecture_layer} labels={ARCHITECTURE_LAYER_LABELS} />
+              <RegistryValue label="Date des tests" value={module.test_date} />
+              <RegistryValue label="Date de revue" value={module.review_date} />
+              <div>
+                <p className="text-xs font-medium text-gray-500 mb-1">Revue préalable</p>
+                <p className={`text-sm font-medium ${module.governance_review_ready ? 'text-green-700' : 'text-amber-700'}`}>
+                  {module.customization_kind === 'none'
+                    ? 'Non requise pour un module standard'
+                    : (module.governance_review_ready ? 'Complète' : 'À compléter')}
+                </p>
+                {module.customization_kind !== 'none' && module.governance_review_missing?.length > 0 && (
+                  <ul className="mt-1 list-disc pl-4 text-xs text-amber-700">
+                    {module.governance_review_missing.map((item) => <li key={item}>{item}</li>)}
+                  </ul>
+                )}
+              </div>
+              <RegistryValue label="Site web" value={module.website} />
+              <RegistryValue label="URL du module" value={module.url} />
+              {module.compatibility_notes && (
+                <div className="md:col-span-2">
+                  <p className="text-xs font-medium text-gray-500 mb-1">Détails de compatibilité</p>
+                  <p className="text-sm text-gray-900 whitespace-pre-wrap">{module.compatibility_notes}</p>
+                </div>
+              )}
+              {module.justification && (
+                <div className="md:col-span-2">
+                  <p className="text-xs font-medium text-gray-500 mb-1">Justification</p>
+                  <p className="text-sm text-gray-900 whitespace-pre-wrap">{module.justification}</p>
+                </div>
+              )}
+              {module.withdrawal_criteria && (
+                <div className="md:col-span-2">
+                  <p className="text-xs font-medium text-gray-500 mb-1">Critères de retrait</p>
+                  <p className="text-sm text-gray-900 whitespace-pre-wrap">{module.withdrawal_criteria}</p>
+                </div>
+              )}
+              <RegistryValue label="Revue de code" value={module.code_review_status} labels={GOVERNANCE_REVIEW_LABELS} />
+              <RegistryValue label="Revue de sécurité" value={module.security_review_status} labels={GOVERNANCE_REVIEW_LABELS} />
+              <RegistryValue label="Revue de licence" value={module.license_review_status} labels={GOVERNANCE_REVIEW_LABELS} />
+              <RegistryValue label="Statut de l'exception" value={module.exception_status} labels={EXCEPTION_STATUS_LABELS} />
+              {module.exception_status !== 'none' && (
+                <>
+                  <RegistryValue label="Exception approuvée par" value={module.exception_approved_by} />
+                  <RegistryValue label="Date d'approbation" value={module.exception_approved_at} />
+                  <div className="md:col-span-2">
+                    <p className="text-xs font-medium text-gray-500 mb-1">Justification de l'exception</p>
+                    <p className="text-sm text-gray-900 whitespace-pre-wrap">{module.exception_justification || 'Non renseignée'}</p>
+                  </div>
+                  <div className="md:col-span-2">
+                    <p className="text-xs font-medium text-gray-500 mb-1">Plan de retrait de l'exception</p>
+                    <p className="text-sm text-gray-900 whitespace-pre-wrap">{module.exception_retirement_plan || 'Non renseigné'}</p>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+
           {/* Statut et Configuration */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="bg-gradient-to-br from-green-50 to-white rounded-lg p-4 border border-green-200">
@@ -1087,9 +1171,9 @@ function ModuleDetailModal({ module, onClose }) {
               Dépendances
             </h3>
             <div>
-              {module.dependances && module.dependances.length > 0 ? (
+              {dependencyRows.length > 0 ? (
                 <div className="space-y-2">
-                  {module.dependances.map((dependance, index) => (
+                  {dependencyRows.map((dependance, index) => (
                     <div key={index} className="flex items-center justify-between p-3 bg-gradient-to-r from-gray-50 to-white rounded-lg border border-gray-200">
                       <div className="flex items-center gap-3">
                         <div className="w-8 h-8 bg-gradient-to-br from-blue-100 to-blue-200 rounded flex items-center justify-center">
@@ -1098,6 +1182,11 @@ function ModuleDetailModal({ module, onClose }) {
                         <div>
                           <div className="text-sm font-medium text-gray-900">{dependance.nom_affiche}</div>
                           <div className="text-xs text-gray-500 font-mono">{dependance.nom} • v{dependance.version}</div>
+                          <div className="text-xs text-gray-500 mt-1">
+                            Criticité : {getRegistryLabel(dependance.criticality, CRITICALITY_LABELS)}
+                            {' · '}{dependance.is_verified ? 'Vérifiée' : 'À vérifier'}
+                            {dependance.verified_at ? ` le ${dependance.verified_at}` : ''}
+                          </div>
                         </div>
                       </div>
                       <div className={`px-2 py-0.5 rounded text-xs ${
@@ -1139,22 +1228,168 @@ function ModuleDetailModal({ module, onClose }) {
   );
 }
 
+const SUPPORT_STATUS_LABELS = {
+  supported: 'Pris en charge',
+  limited: 'Support limité',
+  unsupported: 'Non pris en charge',
+};
+const LIFECYCLE_STATUS_LABELS = {
+  active: 'Actif',
+  to_replace: 'À remplacer',
+  retired: 'Retiré',
+};
+const COMPATIBILITY_STATUS_LABELS = {
+  compatible: 'Compatible',
+  partial: 'Partiellement compatible',
+  incompatible: 'Incompatible',
+};
+const TEST_STATUS_LABELS = {
+  not_run: 'Non exécutés',
+  passed: 'Réussis',
+  failed: 'Échoués',
+  partial: 'Partiels',
+};
+const CRITICALITY_LABELS = {
+  unknown: 'Non évaluée',
+  low: 'Faible',
+  medium: 'Moyenne',
+  high: 'Élevée',
+};
+const CUSTOMIZATION_KIND_LABELS = {
+  none: 'Module standard',
+  internal: 'Personnalisation interne',
+  third_party: 'Extension tierce',
+};
+const GOVERNANCE_REVIEW_LABELS = {
+  not_reviewed: 'À examiner',
+  approved: 'Validé',
+  rejected: 'Refusé',
+  not_applicable: 'Non applicable',
+};
+const EXCEPTION_STATUS_LABELS = {
+  none: 'Aucune exception',
+  pending: 'En attente',
+  approved: 'Approuvée',
+  rejected: 'Refusée',
+};
+const ARCHITECTURE_LAYER_LABELS = {
+  unknown: 'À classer',
+  infrastructure: 'Infrastructure',
+  core: 'Core',
+  business: 'Métier',
+  extension: 'Extension',
+};
+
+function getRegistryLabel(value, labels) {
+  return value ? labels[value] || value : 'Non renseigné';
+}
+
+function getGovernanceReviewMissing(data = {}) {
+  if (!data.customization_kind || data.customization_kind === 'none') return [];
+
+  const missing = [];
+  const requiredFields = [
+    ['justification', 'Justification'],
+    ['business_owner', 'Responsable métier'],
+    ['maintainer', 'Responsable technique / mainteneur'],
+    ['review_date', 'Date de revue'],
+    ['withdrawal_criteria', 'Critères de retrait'],
+  ];
+
+  if (data.customization_kind === 'third_party') {
+    requiredFields.push(['origin', 'Origine / source'], ['license', 'Licence']);
+  }
+
+  requiredFields.forEach(([field, label]) => {
+    if (!String(data[field] || '').trim()) missing.push(label);
+  });
+
+  [
+    ['code_review_status', 'Revue de code'],
+    ['security_review_status', 'Revue de sécurité'],
+    ['license_review_status', 'Revue de licence'],
+  ].forEach(([field, label]) => {
+    if (!['approved', 'not_applicable'].includes(data[field])) {
+      missing.push(`${label} (${data[field] === 'rejected' ? 'refusée' : 'à examiner'})`);
+    }
+  });
+
+  return missing;
+}
+
+function RegistryValue({ label, value, labels }) {
+  return (
+    <div>
+      <p className="text-xs font-medium text-gray-500 mb-1">{label}</p>
+      <p className="text-sm text-gray-900 break-words">{getRegistryLabel(value, labels || {})}</p>
+    </div>
+  );
+}
+
 // COMPOSANT MODAL DU FORMULAIRE - DESIGN MIS À JOUR
 function ModuleFormModal({ module, modules, onClose, onSuccess }) {
+  const [activeTab, setActiveTab] = useState('general');
   const [formData, setFormData] = useState({
     nom: module?.nom || '',
     nom_affiche: module?.nom_affiche || '',
     description: module?.description || '',
     version: module?.version || '1.0.0',
+    latest_version: module?.latest_version || '',
+    published_version: module?.published_version || '',
     icone: module?.icone || '📦',
     application: module?.application ?? true,
     visible: module?.visible ?? true,
     statut: module?.statut || 'installe',
-    dependances: module?.dependances?.map(d => d.id) || []
+    author: module?.author || '',
+    maintainer: module?.maintainer || '',
+    business_owner: module?.business_owner || '',
+    origin: module?.origin || '',
+    license: module?.license || '',
+    website: module?.website || '',
+    url: module?.url || '',
+    support_status: module?.support_status || '',
+    lifecycle_status: module?.lifecycle_status || '',
+    compatibility_status: module?.compatibility_status || '',
+    compatibility_notes: module?.compatibility_notes || '',
+    test_status: module?.test_status || '',
+    test_date: module?.test_date || '',
+    review_date: module?.review_date || '',
+    customization_kind: module?.customization_kind || 'none',
+    justification: module?.justification || '',
+    code_review_status: module?.code_review_status || 'not_reviewed',
+    security_review_status: module?.security_review_status || 'not_reviewed',
+    license_review_status: module?.license_review_status || 'not_reviewed',
+    withdrawal_criteria: module?.withdrawal_criteria || '',
+    exception_status: module?.exception_status || 'none',
+    exception_justification: module?.exception_justification || '',
+    exception_approved_by: module?.exception_approved_by || '',
+    exception_approved_at: module?.exception_approved_at || '',
+    exception_retirement_plan: module?.exception_retirement_plan || '',
+    architecture_layer: module?.architecture_layer || 'unknown',
+    dependances: [...new Set([
+      ...(module?.dependances || []).map(d => typeof d === 'object' ? d.id : d),
+      ...(module?.dependency_details || []).map(row => row.depend_id),
+    ].map(String))],
+    dependencySettings: Object.fromEntries((module?.dependency_details || []).map((row) => [
+      String(row.depend_id),
+      {
+        criticality: row.criticality || 'unknown',
+        is_verified: Boolean(row.is_verified),
+        verified_at: row.verified_at || '',
+        auto_install_required: Boolean(row.auto_install_required),
+      },
+    ])),
   });
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  const formTabs = [
+    { id: 'general', label: 'Informations' },
+    { id: 'governance', label: 'Gouvernance' },
+    { id: 'dependencies', label: 'Dépendances' },
+    { id: 'preview', label: 'Aperçu' },
+  ];
+  const governanceReviewIssues = getGovernanceReviewMissing(formData);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -1168,15 +1403,66 @@ function ModuleFormModal({ module, modules, onClose, onSuccess }) {
     }
 
     try {
-      const payload = { ...formData };
+      const { dependencySettings, ...payload } = formData;
+      payload.test_date = payload.test_date || null;
+      payload.review_date = payload.review_date || null;
+      payload.exception_approved_at = payload.exception_approved_at || null;
       const url = module ? `/modules/${module.id}/` : `/modules/`;
       const method = module ? 'PUT' : 'POST';
 
-      await apiClient.request(url, {
+      const savedModule = await apiClient.request(url, {
         method: method,
         body: JSON.stringify(payload),
         headers: { 'Content-Type': 'application/json' }
       });
+
+      const moduleId = module?.id || savedModule?.id;
+      if (!moduleId) {
+        throw new Error('Le module a été enregistré, mais son identifiant est introuvable pour enregistrer ses dépendances.');
+      }
+
+      const existingResponse = await apiClient.get(`/module-dependencies/?module_id=${moduleId}`);
+      const existingRows = Array.isArray(existingResponse)
+        ? existingResponse
+        : (existingResponse?.results || []);
+      const desiredIds = new Set(formData.dependances.map((id) => String(id)));
+      const existingByDependency = new Map(existingRows.map((row) => [String(row.depend_id), row]));
+
+      for (const row of existingRows) {
+        if (!desiredIds.has(String(row.depend_id))) {
+          await apiClient.delete(`/module-dependencies/${row.id}/`);
+        }
+      }
+
+      for (const dependencyId of formData.dependances) {
+        const key = String(dependencyId);
+        const settings = dependencySettings[key] || {
+          criticality: 'unknown',
+          is_verified: false,
+          verified_at: '',
+          auto_install_required: false,
+        };
+        const verifiedAt = settings.is_verified
+          ? (settings.verified_at || new Date().toISOString().slice(0, 10))
+          : '';
+        const dependencyPayload = {
+          criticality: settings.criticality || 'unknown',
+          is_verified: Boolean(settings.is_verified),
+          verified_at: verifiedAt || null,
+          auto_install_required: Boolean(settings.auto_install_required),
+        };
+        const existingRow = existingByDependency.get(key);
+
+        if (existingRow) {
+          await apiClient.patch(`/module-dependencies/${existingRow.id}/`, dependencyPayload);
+        } else {
+          await apiClient.post('/module-dependencies/', {
+            module_id: moduleId,
+            depend_id: dependencyId,
+            ...dependencyPayload,
+          });
+        }
+      }
       
       onSuccess();
     } catch (err) {
@@ -1195,14 +1481,40 @@ function ModuleFormModal({ module, modules, onClose, onSuccess }) {
     setFormData(prev => ({
       ...prev,
       dependances: checked
-        ? [...prev.dependances, dependanceId]
-        : prev.dependances.filter(id => id !== dependanceId)
+        ? (prev.dependances.some(id => String(id) === String(dependanceId))
+            ? prev.dependances
+            : [...prev.dependances, dependanceId])
+        : prev.dependances.filter(id => String(id) !== String(dependanceId)),
+      dependencySettings: checked
+        ? {
+            ...prev.dependencySettings,
+            [String(dependanceId)]: prev.dependencySettings[String(dependanceId)] || {
+              criticality: 'unknown',
+              is_verified: false,
+              verified_at: '',
+              auto_install_required: false,
+            },
+          }
+        : Object.fromEntries(Object.entries(prev.dependencySettings).filter(([id]) => id !== String(dependanceId))),
+    }));
+  };
+
+  const handleDependencySettingChange = (dependanceId, key, value) => {
+    setFormData(prev => ({
+      ...prev,
+      dependencySettings: {
+        ...prev.dependencySettings,
+        [String(dependanceId)]: {
+          ...(prev.dependencySettings[String(dependanceId)] || {}),
+          [key]: value,
+        },
+      },
     }));
   };
 
   return (
     <div className="fixed inset-0 bg-black/60 flex items-center justify-center p-3 z-50 backdrop-blur-sm somane-overlay-backdrop">
-      <div className="bg-white rounded-lg w-full max-w-4xl max-h-[90vh] overflow-y-auto shadow-xl somane-modal-surface">
+      <div className="bg-white rounded-lg w-full max-w-6xl max-h-[92vh] overflow-y-auto shadow-xl somane-modal-surface">
         {/* Header du modal avec gradient - COMPACT */}
         <div className="sticky top-0 bg-gradient-to-r from-violet-600 to-violet-500 text-white rounded-t-lg p-3">
           <div className="flex items-center justify-between">
@@ -1242,8 +1554,22 @@ function ModuleFormModal({ module, modules, onClose, onSuccess }) {
         )}
         
         <form onSubmit={handleSubmit} className="p-4 space-y-4">
+          <nav className="sticky top-[58px] z-10 -mx-4 -mt-4 flex gap-1 overflow-x-auto border-b border-gray-200 bg-white px-4 pt-3" aria-label="Sections du formulaire module">
+            {formTabs.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={`whitespace-nowrap border-b-2 px-4 py-2 text-sm font-medium transition-colors ${activeTab === tab.id ? 'border-violet-600 text-violet-700' : 'border-transparent text-gray-500 hover:text-gray-800'}`}
+                aria-current={activeTab === tab.id ? 'page' : undefined}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </nav>
+
           {/* Section 1: Informations du Module */}
-          <div className="bg-gradient-to-br from-gray-50 to-white rounded-lg p-3 border border-gray-200">
+          <div className={`${activeTab === 'general' ? 'block' : 'hidden'} bg-gradient-to-br from-gray-50 to-white rounded-lg p-3 border border-gray-200`}>
             <div className="flex items-center gap-2 mb-3">
               <div className="w-1 h-4 bg-gradient-to-b from-violet-600 to-violet-400 rounded"></div>
               <h3 className="text-sm font-semibold text-gray-900">Informations du Module</h3>
@@ -1313,7 +1639,7 @@ function ModuleFormModal({ module, modules, onClose, onSuccess }) {
               {/* Statut */}
               <div>
                 <label className="block text-xs font-medium text-gray-700 mb-1">
-                  Statut <span className="text-red-500">*</span>
+                  État du registre <span className="text-red-500">*</span>
                 </label>
                 <SomaneSelect
                   required
@@ -1325,6 +1651,7 @@ function ModuleFormModal({ module, modules, onClose, onSuccess }) {
                   <option value="actif">Actif</option>
                   <option value="inactif">Inactif</option>
                 </SomaneSelect>
+                <p className="mt-1 text-xs text-gray-500">Cette valeur ne désactive pas les menus, les routes ni les API du module.</p>
               </div>
               
               {/* Application */}
@@ -1350,7 +1677,7 @@ function ModuleFormModal({ module, modules, onClose, onSuccess }) {
                       Module application
                     </span>
                     <p className="text-xs text-gray-500">
-                      {formData.application ? 'Visible dans le menu' : 'Module système'}
+                      {formData.application ? 'Type : application' : 'Type : composant système'}
                     </p>
                   </div>
                 </label>
@@ -1379,7 +1706,7 @@ function ModuleFormModal({ module, modules, onClose, onSuccess }) {
                       Module visible
                     </span>
                     <p className="text-xs text-gray-500">
-                      {formData.visible ? 'Visible pour les utilisateurs' : 'Caché'}
+                      {formData.visible ? 'Indicateur de visibilité du registre' : 'Indicateur masqué du registre'}
                     </p>
                   </div>
                 </label>
@@ -1399,8 +1726,192 @@ function ModuleFormModal({ module, modules, onClose, onSuccess }) {
             </div>
           </div>
 
+          {/* Registre des modules — architecture 00 */}
+          <div className={`${activeTab === 'governance' ? 'block' : 'hidden'} bg-gradient-to-br from-sky-50 to-white rounded-lg p-3 border border-sky-200`}>
+            <div className="flex items-center gap-2 mb-1">
+              <div className="w-1 h-4 bg-gradient-to-b from-sky-600 to-sky-400 rounded"></div>
+              <h3 className="text-sm font-semibold text-gray-900">Registre et gouvernance</h3>
+            </div>
+            <p className="text-xs text-gray-500 mb-3">Responsabilités, provenance, revues et couche utilisée par l’audit des dépendances.</p>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-gray-700 mb-1">Couche architecturale</label>
+                <SomaneSelect value={formData.architecture_layer} onChange={(e) => handleChange('architecture_layer', e.target.value)} className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
+                  <option value="unknown">À classer</option>
+                  <option value="infrastructure">Infrastructure</option>
+                  <option value="core">Core</option>
+                  <option value="business">Métier</option>
+                  <option value="extension">Extension</option>
+                </SomaneSelect>
+                <p className="mt-1 text-xs text-gray-500">Une dépendance vers une couche supérieure sera signalée par l’audit.</p>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-gray-700 mb-1">Type de contribution</label>
+                <SomaneSelect value={formData.customization_kind} onChange={(e) => handleChange('customization_kind', e.target.value)} className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
+                  <option value="none">Module standard</option>
+                  <option value="internal">Personnalisation interne</option>
+                  <option value="third_party">Extension tierce</option>
+                </SomaneSelect>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-gray-700 mb-1">Origine / source</label>
+                <input type="text" value={formData.origin} onChange={(e) => handleChange('origin', e.target.value)} className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" placeholder="Interne, éditeur, dépôt ou distribution" />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-gray-700 mb-1">Responsable métier</label>
+                <input type="text" value={formData.business_owner} onChange={(e) => handleChange('business_owner', e.target.value)} className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" placeholder="Équipe ou responsable" />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-gray-700 mb-1">Responsable technique / mainteneur</label>
+                <input type="text" value={formData.maintainer} onChange={(e) => handleChange('maintainer', e.target.value)} className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" placeholder="Équipe ou responsable technique" />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-gray-700 mb-1">Auteur / éditeur</label>
+                <input type="text" value={formData.author} onChange={(e) => handleChange('author', e.target.value)} className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-gray-700 mb-1">Licence</label>
+                <input type="text" value={formData.license} onChange={(e) => handleChange('license', e.target.value)} className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" placeholder="Proprietary, MIT…" />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-gray-700 mb-1">Statut de support</label>
+                <SomaneSelect value={formData.support_status} onChange={(e) => handleChange('support_status', e.target.value)} className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
+                  <option value="">Non renseigné</option>
+                  <option value="supported">Pris en charge</option>
+                  <option value="limited">Support limité</option>
+                  <option value="unsupported">Non pris en charge</option>
+                </SomaneSelect>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-gray-700 mb-1">Cycle de vie</label>
+                <SomaneSelect value={formData.lifecycle_status} onChange={(e) => handleChange('lifecycle_status', e.target.value)} className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
+                  <option value="">Non renseigné</option>
+                  <option value="active">Actif</option>
+                  <option value="to_replace">À remplacer</option>
+                  <option value="retired">Retiré</option>
+                </SomaneSelect>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-gray-700 mb-1">Compatibilité</label>
+                <SomaneSelect value={formData.compatibility_status} onChange={(e) => handleChange('compatibility_status', e.target.value)} className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
+                  <option value="">Non évaluée</option>
+                  <option value="compatible">Compatible</option>
+                  <option value="partial">Partiellement compatible</option>
+                  <option value="incompatible">Incompatible</option>
+                </SomaneSelect>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-gray-700 mb-1">État des tests</label>
+                <SomaneSelect value={formData.test_status} onChange={(e) => handleChange('test_status', e.target.value)} className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
+                  <option value="">Non renseigné</option>
+                  <option value="not_run">Non exécutés</option>
+                  <option value="passed">Réussis</option>
+                  <option value="failed">Échoués</option>
+                  <option value="partial">Partiels</option>
+                </SomaneSelect>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-gray-700 mb-1">Version publiée</label>
+                <input type="text" value={formData.published_version} onChange={(e) => handleChange('published_version', e.target.value)} className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-gray-700 mb-1">Dernière version disponible</label>
+                <input type="text" value={formData.latest_version} onChange={(e) => handleChange('latest_version', e.target.value)} className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-gray-700 mb-1">Date des tests</label>
+                <input type="date" value={formData.test_date} onChange={(e) => handleChange('test_date', e.target.value)} className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-gray-700 mb-1">Date de revue</label>
+                <input type="date" value={formData.review_date} onChange={(e) => handleChange('review_date', e.target.value)} className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-gray-700 mb-1">Revue de code</label>
+                <SomaneSelect value={formData.code_review_status} onChange={(e) => handleChange('code_review_status', e.target.value)} className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
+                  <option value="not_reviewed">À examiner</option><option value="approved">Validé</option><option value="rejected">Refusé</option><option value="not_applicable">Non applicable</option>
+                </SomaneSelect>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-gray-700 mb-1">Revue de sécurité</label>
+                <SomaneSelect value={formData.security_review_status} onChange={(e) => handleChange('security_review_status', e.target.value)} className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
+                  <option value="not_reviewed">À examiner</option><option value="approved">Validé</option><option value="rejected">Refusé</option><option value="not_applicable">Non applicable</option>
+                </SomaneSelect>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-gray-700 mb-1">Revue de licence</label>
+                <SomaneSelect value={formData.license_review_status} onChange={(e) => handleChange('license_review_status', e.target.value)} className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
+                  <option value="not_reviewed">À examiner</option><option value="approved">Validé</option><option value="rejected">Refusé</option><option value="not_applicable">Non applicable</option>
+                </SomaneSelect>
+              </div>
+              {formData.customization_kind !== 'none' && (
+                <div className="md:col-span-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                  <p>
+                    État de préparation : {governanceReviewIssues.length === 0 ? 'complet' : 'incomplet'}.
+                    Ce suivi informe l’équipe, mais ne bloque pas l’installation technique d’un module.
+                  </p>
+                  {governanceReviewIssues.length > 0 && (
+                    <ul className="mt-1 list-disc pl-4">
+                      {governanceReviewIssues.map((item) => <li key={item}>{item}</li>)}
+                    </ul>
+                  )}
+                </div>
+              )}
+              <div className="md:col-span-2">
+                <label className="block text-xs font-medium text-gray-700 mb-1">Justification de la personnalisation ou de l’extension</label>
+                <textarea value={formData.justification} onChange={(e) => handleChange('justification', e.target.value)} rows={2} className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" placeholder="Besoin métier auquel répond ce composant" />
+              </div>
+              <div className="md:col-span-2">
+                <label className="block text-xs font-medium text-gray-700 mb-1">Critères de retrait</label>
+                <textarea value={formData.withdrawal_criteria} onChange={(e) => handleChange('withdrawal_criteria', e.target.value)} rows={2} className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" placeholder="Conditions qui déclenchent le retrait ou le remplacement" />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-gray-700 mb-1">Site web</label>
+                <input type="url" value={formData.website} onChange={(e) => handleChange('website', e.target.value)} className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-gray-700 mb-1">URL du module</label>
+                <input type="url" value={formData.url} onChange={(e) => handleChange('url', e.target.value)} className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" />
+              </div>
+              <div className="md:col-span-2">
+                <label className="block text-xs font-medium text-gray-700 mb-1">Détails de compatibilité</label>
+                <textarea value={formData.compatibility_notes} onChange={(e) => handleChange('compatibility_notes', e.target.value)} rows={2} className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" placeholder="Versions ou environnements concernés" />
+              </div>
+              <div className="md:col-span-2 mt-2 border-t border-sky-200 pt-3">
+                <h4 className="text-sm font-semibold text-gray-800">Gestion des exceptions</h4>
+                <p className="mt-1 text-xs text-gray-500">Une exception approuvée doit être justifiée, attribuée à un approbateur et accompagnée d’un plan de retrait.</p>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-gray-700 mb-1">Statut de l’exception</label>
+                <SomaneSelect value={formData.exception_status} onChange={(e) => handleChange('exception_status', e.target.value)} className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
+                  <option value="none">Aucune exception</option><option value="pending">En attente</option><option value="approved">Approuvée</option><option value="rejected">Refusée</option>
+                </SomaneSelect>
+              </div>
+              {formData.exception_status !== 'none' && (
+                <>
+                  <div className="md:col-span-2">
+                    <label className="block text-xs font-medium text-gray-700 mb-1">Justification de l’exception {formData.exception_status === 'approved' && <span className="text-red-500">*</span>}</label>
+                    <textarea required={formData.exception_status === 'approved'} value={formData.exception_justification} onChange={(e) => handleChange('exception_justification', e.target.value)} rows={2} className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-gray-700 mb-1">Approuvée par {formData.exception_status === 'approved' && <span className="text-red-500">*</span>}</label>
+                    <input required={formData.exception_status === 'approved'} type="text" value={formData.exception_approved_by} onChange={(e) => handleChange('exception_approved_by', e.target.value)} className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-gray-700 mb-1">Date d’approbation {formData.exception_status === 'approved' && <span className="text-red-500">*</span>}</label>
+                    <input required={formData.exception_status === 'approved'} type="date" value={formData.exception_approved_at} onChange={(e) => handleChange('exception_approved_at', e.target.value)} className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" />
+                  </div>
+                  <div className="md:col-span-2">
+                    <label className="block text-xs font-medium text-gray-700 mb-1">Plan de retrait de l’exception {formData.exception_status === 'approved' && <span className="text-red-500">*</span>}</label>
+                    <textarea required={formData.exception_status === 'approved'} value={formData.exception_retirement_plan} onChange={(e) => handleChange('exception_retirement_plan', e.target.value)} rows={2} className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" placeholder="Étapes et cible de retrait" />
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+
           {/* Section 2: Dépendances */}
-          <div className="bg-gradient-to-br from-orange-50 to-white rounded-lg p-3 border border-orange-100">
+          <div className={`${activeTab === 'dependencies' ? 'block' : 'hidden'} bg-gradient-to-br from-orange-50 to-white rounded-lg p-3 border border-orange-100`}>
             <div className="flex items-center gap-2 mb-3">
               <div className="w-1 h-4 bg-gradient-to-b from-orange-600 to-orange-400 rounded"></div>
               <h3 className="text-sm font-semibold text-gray-900">Dépendances</h3>
@@ -1415,12 +1926,16 @@ function ModuleFormModal({ module, modules, onClose, onSuccess }) {
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
                   {modules
                     .filter(m => m.id !== module?.id)
-                    .map(dependance => (
-                      <label key={dependance.id} className="flex items-center justify-between p-2 hover:bg-gray-50 rounded">
+                    .map(dependance => {
+                      const isSelected = formData.dependances.some((id) => String(id) === String(dependance.id));
+                      const dependencySettings = formData.dependencySettings[String(dependance.id)] || {};
+                      return (
+                      <div key={dependance.id} className="p-2 hover:bg-gray-50 rounded border border-transparent hover:border-gray-200">
+                        <label className="flex items-center justify-between cursor-pointer">
                         <div className="flex items-center space-x-2">
                           <input
                             type="checkbox"
-                            checked={formData.dependances.includes(dependance.id)}
+                            checked={isSelected}
                             onChange={(e) => handleDependanceChange(dependance.id, e.target.checked)}
                             className="w-3.5 h-3.5 text-violet-600 border-gray-300 rounded focus:ring-violet-500"
                           />
@@ -1442,8 +1957,41 @@ function ModuleFormModal({ module, modules, onClose, onSuccess }) {
                           {dependance.statut === 'actif' ? 'Actif' :
                            dependance.statut === 'inactif' ? 'Inactif' : 'Installé'}
                         </div>
-                      </label>
-                    ))
+                        </label>
+                        {isSelected && (
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-2 ml-6">
+                            <div>
+                              <label className="block text-xs text-gray-600 mb-1">Criticité</label>
+                              <SomaneSelect value={dependencySettings.criticality || 'unknown'} onChange={(e) => handleDependencySettingChange(dependance.id, 'criticality', e.target.value)} className="w-full border border-gray-300 rounded px-2 py-1 text-xs">
+                                <option value="unknown">Non évaluée</option>
+                                <option value="low">Faible</option>
+                                <option value="medium">Moyenne</option>
+                                <option value="high">Élevée</option>
+                              </SomaneSelect>
+                            </div>
+                            <div>
+                              <label className="block text-xs text-gray-600 mb-1">Vérification</label>
+                              <label className="inline-flex items-center gap-2 text-xs text-gray-700 mt-1">
+                                <input type="checkbox" checked={Boolean(dependencySettings.is_verified)} onChange={(e) => handleDependencySettingChange(dependance.id, 'is_verified', e.target.checked)} />
+                                Dépendance vérifiée
+                              </label>
+                            </div>
+                            {dependencySettings.is_verified && (
+                              <div>
+                                <label className="block text-xs text-gray-600 mb-1">Date de vérification</label>
+                                <input type="date" value={dependencySettings.verified_at || ''} onChange={(e) => handleDependencySettingChange(dependance.id, 'verified_at', e.target.value)} className="w-full border border-gray-300 rounded px-2 py-1 text-xs" />
+                              </div>
+                            )}
+                            <div>
+                              <label className="inline-flex items-center gap-2 text-xs text-gray-700 mt-5">
+                                <input type="checkbox" checked={Boolean(dependencySettings.auto_install_required)} onChange={(e) => handleDependencySettingChange(dependance.id, 'auto_install_required', e.target.checked)} />
+                                Requise pour l'installation automatique
+                              </label>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )})
                   }
                 </div>
               )}
@@ -1451,7 +1999,7 @@ function ModuleFormModal({ module, modules, onClose, onSuccess }) {
           </div>
           
           {/* Aperçu */}
-          <div className="bg-gradient-to-br from-gray-50 to-white rounded-lg p-3 border border-gray-200">
+          <div className={`${activeTab === 'preview' ? 'block' : 'hidden'} bg-gradient-to-br from-gray-50 to-white rounded-lg p-3 border border-gray-200`}>
             <div className="flex items-center gap-2 mb-3">
               <div className="w-1 h-4 bg-gradient-to-b from-gray-600 to-gray-400 rounded"></div>
               <h3 className="text-sm font-semibold text-gray-900">Aperçu du module</h3>

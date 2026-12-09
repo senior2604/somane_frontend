@@ -293,7 +293,19 @@ export default function Sidebar() {
     })
     .filter((category) => !category.items || category.items.length > 0);
 
-  const menuCategories = configuration ? dynamicMenuCategories : visibleStaticMenuCategories;
+  const baseMenuCategories = configuration ? dynamicMenuCategories : visibleStaticMenuCategories;
+  const menuCategories = security?.user?.is_superuser
+    ? [...baseMenuCategories, {
+      id: 'module-subscriptions-admin',
+      name: 'Abonnements',
+      icon: <FiCreditCard />,
+      items: [{
+        name: 'Abonnements par entité',
+        path: '/module-subscriptions',
+        icon: <FiCreditCard />,
+      }],
+    }]
+    : baseMenuCategories;
 
   useEffect(() => {
     if (!configuration?.menus) return;

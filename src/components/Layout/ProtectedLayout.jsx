@@ -2,13 +2,9 @@ import React from 'react';
 import { Navigate, Outlet } from 'react-router-dom';
 import MainLayout from '../../layouts/MainLayout';
 import { UiProvider } from '../../context/UiContext';
+import { authService } from '../../services/authService';
 
 const ProtectedLayout = () => {
-  const isAuthenticated = () => {
-    const token = localStorage.getItem('accessToken');
-    return Boolean(token);
-  };
-
   const checkEntiteSelection = () => {
     const currentEntite = localStorage.getItem('currentEntite');
     const userEntites = localStorage.getItem('userEntites');
@@ -46,7 +42,7 @@ const ProtectedLayout = () => {
     return { redirect: null };
   };
 
-  if (!isAuthenticated()) {
+  if (!authService.isAuthenticated()) {
     return <Navigate to="/login" replace />;
   }
 
