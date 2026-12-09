@@ -13,7 +13,7 @@ import {
   FiBriefcase,
   FiInfo,
 } from 'react-icons/fi';
-import { apiClient } from '../../services/apiClient';
+import { partnersAdapter } from '../../entities/partners/partners.adapter';
 import { useEntity } from '../../context/EntityContext';
 import { useUi } from '../../context/UiContext';
 import { useLanguage } from '../../context/LanguageContext';
@@ -23,11 +23,11 @@ import {
   INITIAL_FORM,
   PARTNER_TYPES,
   PartnerForm,
+  createPartnerRecord,
   Tooltip,
   buildPartnerPayload,
   getPartnerFieldDefaults,
   getRequiredPartnerCustomFields,
-  parseResponse,
   validatePartnerForm,
   validateRequiredPartnerCustomFields,
 } from './PartnerShared';
@@ -131,9 +131,8 @@ export default function PartnerCreate() {
 
   useEffect(() => {
     let mounted = true;
-    apiClient.get('/users/').then((response) => {
+    partnersAdapter.listUnlinkedUsers().then((eligibleUsers) => {
       if (!mounted) return;
-      const eligibleUsers = parseResponse(response).filter((user) => !user.partner_id && !user.partner_details);
       setUsers(eligibleUsers);
     }).catch((err) => {
       if (mounted) setError(err?.data?.detail || err?.message || 'Impossible de charger les utilisateurs.');
@@ -201,15 +200,16 @@ export default function PartnerCreate() {
     setSuccess(null);
 
     try {
-      const response = selectedUser
-        ? await apiClient.post(`/users/${selectedUser.id}/create-partenaire/`, {
+      let savedPartner;
+      if (selectedUser) {
+        const response = await partnersAdapter.createFromUser(selectedUser.id, {
             type_partenaire: formData.type_partenaire,
             custom_fields: buildPartnerPayload(formData).custom_fields,
-          })
-        : await apiClient.post('/partenaires/', buildPartnerPayload(formData));
-      const savedPartner = selectedUser
-        ? normalizeSavedPartner(response?.partenaire || response, formData)
-        : normalizeSavedPartner(response, formData);
+        });
+        savedPartner = normalizeSavedPartner(response?.partenaire || response, formData);
+      } else {
+        savedPartner = await createPartnerRecord(formData);
+      }
       setHasUnsavedChanges(false);
       if (!silent) {
         setSuccess('Partenaire créé avec succès !');

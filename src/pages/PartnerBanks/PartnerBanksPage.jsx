@@ -39,17 +39,19 @@ import {
 } from "react-icons/fi";
 import { TbBuildingBank } from "react-icons/tb";
 import SomaneSelect from '../../components/SomaneSelect';
+import useRouteBootstrap from '../../hooks/useRouteBootstrap';
 
 export default function PartnerBanksPage() {
+  const { data: routeData, consume: consumeRouteData } = useRouteBootstrap(['partnerBanks', 'partners', 'banks', 'entities']);
   const { configuration } = useUi();
   const configuredList = getConfiguredModelView(configuration, 'core.BanquePartenaire', 'list', { preferredViewKey: 'somane_ui.core_banquepartenaire_tree' });
   const configuredForm = getConfiguredModelView(configuration, 'core.BanquePartenaire', 'form', { preferredViewKey: 'somane_ui.core_banquepartenaire_form' });
-  const [partnerBanks, setPartnerBanks] = useState([]);
-  const [partenaires, setPartenaires] = useState([]);
-  const [banques, setBanques] = useState([]);
-  const [entites, setEntites] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+  const [partnerBanks, setPartnerBanks] = useState(() => routeData?.partnerBanks || []);
+  const [partenaires, setPartenaires] = useState(() => routeData?.partners || []);
+  const [banques, setBanques] = useState(() => routeData?.banks || []);
+  const [entites, setEntites] = useState(() => routeData?.entities || []);
+  const [loading, setLoading] = useState(() => !routeData);
+  const [error, setError] = useState(() => routeData?.coreDataError || null);
   const [showForm, setShowForm] = useState(false);
   const [editingPartnerBank, setEditingPartnerBank] = useState(null);
   const [showDetailModal, setShowDetailModal] = useState(false);
@@ -64,8 +66,17 @@ export default function PartnerBanksPage() {
 
   // Chargement initial
   useEffect(() => {
+    if (consumeRouteData()) {
+      setPartnerBanks(routeData.partnerBanks);
+      setPartenaires(routeData.partners);
+      setBanques(routeData.banks);
+      setEntites(routeData.entities);
+      setError(routeData.coreDataError || null);
+      setLoading(false);
+      return;
+    }
     fetchAllData();
-  }, []);
+  }, [consumeRouteData, routeData]);
 
   const fetchAllData = async () => {
     try {

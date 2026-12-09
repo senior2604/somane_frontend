@@ -12,8 +12,10 @@ import {
   FiImage, FiPercent, FiHash, FiUsers, FiShield, FiNavigation
 } from "react-icons/fi";
 import SomaneSelect from '../../components/SomaneSelect';
+import useRouteBootstrap from '../../hooks/useRouteBootstrap';
 
 export default function PaysSubdivisionAssociationPage() {
+  const { data: routeData, consume: consumeRouteData } = useRouteBootstrap(['countries', 'subdivisions', 'currencies']);
   const { configuration } = useUi();
   const configuredCountries = useMemo(
     () => getConfiguredModelView(configuration, 'core.Pays', 'list', {
@@ -28,14 +30,14 @@ export default function PaysSubdivisionAssociationPage() {
     [configuration],
   );
   // États pour les données
-  const [pays, setPays] = useState([]);
-  const [subdivisions, setSubdivisions] = useState([]);
-  const [devises, setDevises] = useState([]);
+  const [pays, setPays] = useState(() => routeData?.countries || []);
+  const [subdivisions, setSubdivisions] = useState(() => routeData?.subdivisions || []);
+  const [devises, setDevises] = useState(() => routeData?.currencies || []);
   const [paysSubdivisions, setPaysSubdivisions] = useState({});
   
   // États pour l'UI
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+  const [loading, setLoading] = useState(() => !routeData);
+  const [error, setError] = useState(() => routeData?.coreDataError || null);
   const [showPaysForm, setShowPaysForm] = useState(false);
   const [showSubdivisionForm, setShowSubdivisionForm] = useState(false);
   const [editingPays, setEditingPays] = useState(null);
@@ -55,8 +57,17 @@ export default function PaysSubdivisionAssociationPage() {
 
   // Chargement initial des données
   useEffect(() => {
+    if (consumeRouteData()) {
+      setPays(routeData.countries);
+      setSubdivisions(routeData.subdivisions);
+      setDevises(routeData.currencies);
+      setError(routeData.coreDataError || null);
+      fetchPaysSubdivisions(routeData.countries, routeData.subdivisions);
+      setLoading(false);
+      return;
+    }
     fetchAllData();
-  }, []);
+  }, [consumeRouteData, routeData]);
 
   const fetchAllData = async () => {
     try {

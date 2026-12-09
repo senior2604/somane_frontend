@@ -7,6 +7,7 @@
     "@emotion/styled": "^11.14.1",
     "@mui/icons-material": "^7.3.5",
     "@mui/material": "^7.3.5",
+    "@tanstack/react-query": "^5.108.4",
     "@testing-library/dom": "^10.4.1",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.0",
@@ -25,12 +26,17 @@
     "web-vitals": "^2.1.4",
     "xlsx": "^0.18.5",
     "xlsx-js-style": "^1.2.0",
+    "zod": "^4.6.7",
     "zustand": "^5.0.11"
   },
   "scripts": {
     "start": "react-scripts start",
     "build": "react-scripts build",
     "test": "react-scripts test",
+    "test:e2e": "playwright test",
+    "lint:data-boundary": "node scripts/check-business-data-boundary.cjs",
+    "test:data-boundary": "node scripts/check-business-data-boundary.test.cjs",
+    "report:indexes": "node scripts/report-accounting-indexes.cjs",
     "eject": "react-scripts eject"
   },
   "eslintConfig": {
@@ -38,6 +44,13 @@
       "react-app",
       "react-app/jest"
     ]
+  },
+  "jest": {
+    "moduleNameMapper": {
+      "^react-router-dom$": "<rootDir>/node_modules/react-router-dom/dist/index.js",
+      "^react-router/dom$": "<rootDir>/node_modules/react-router/dist/development/dom-export.js",
+      "^axios$": "<rootDir>/node_modules/axios/dist/browser/axios.cjs"
+    }
   },
   "browserslist": {
     "production": [
@@ -53,7 +66,9 @@
   },
   "devDependencies": {
     "@craco/craco": "^7.1.0",
+    "@playwright/test": "^1.65.1",
     "autoprefixer": "^10.4.22",
+    "dotenv": "^18.0.10",
     "postcss": "^8.5.6",
     "tailwindcss": "^3.4.18"
   }

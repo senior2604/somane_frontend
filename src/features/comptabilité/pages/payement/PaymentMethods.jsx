@@ -1,21 +1,22 @@
 // src/features/comptabilite/pages/payement/PaymentMethods.jsx
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { FiEye, FiPlus, FiPower, FiTrash2 } from 'react-icons/fi';
 import { useLocation, useNavigate } from 'react-router-dom';
 
 import UnifiedIndexPage from '../../../../components/UnifiedIndexPage';
+import { paymentMethodsIndex } from '../../../../entities/accounting/lot2Indexes';
+import { FilterField, FilterGrid, FilterPanel, FilterSelect } from '../../../../components/shared/FilterPanel';
 import axiosInstance from '../../../../config/axiosInstance';
+import { resolveResourceDataPlan, setResourceRows } from '../../../../services/resolveDataPlan';
 import {
   getActionErrorMessage,
   getActiveEntityId,
-  normalizeApiList,
   normalizeText,
 } from './paymentShared.jsx';
-import SomaneSelect from '../../../../components/SomaneSelect';
 
 const API = { methods: 'compta/payment-methods/' };
 const MEMORY_KEY = 'comptabilite:payment-methods:index:v3';
-const CACHE_KEY = 'somane:payment-methods:list-cache:v3';
 const DEFAULT_COLUMNS = [
   'name', 'code', 'payment_type', 'receipts_account', 'payments_account', 'active',
 ];
@@ -24,22 +25,6 @@ const PAYMENT_TYPES = {
   outbound: 'Décaissement',
   both: 'Encaissement et décaissement',
 };
-
-const readCache = () => {
-  try {
-    const parsed = JSON.parse(sessionStorage.getItem(CACHE_KEY) || 'null');
-    return Array.isArray(parsed?.rows) ? parsed.rows : [];
-  } catch {
-    return [];
-  }
-};
-
-const writeCache = (rows) => {
-  try {
-    sessionStorage.setItem(CACHE_KEY, JSON.stringify({ rows, savedAt: Date.now() }));
-  } catch {}
-};
-
 const relationCode = (method, type) => {
   const prefix = type === 'receipts' ? 'outstanding_receipts' : 'outstanding_payments';
   const account = method[`${prefix}_account`];
@@ -63,7 +48,15 @@ export default function PaymentMethods() {
   const navigate = useNavigate();
   const location = useLocation();
   const entityId = getActiveEntityId();
-  const [methods, setMethods] = useState(readCache);
+  const dataParams = useMemo(() => ({
+    company: entityId || undefined,
+    company_id: entityId || undefined,
+    page_size: 1000,
+    ordering: 'name,code',
+  }), [entityId]);
+  const methodsQuery = useQuery(resolveResourceDataPlan('accounting.payment-methods', { entityId, params: dataParams }));
+  const methods = methodsQuery.data?.rows || [];
+  const setMethods = useCallback((updater) => setResourceRows('accounting.payment-methods', updater, { entityId, params: dataParams }), [dataParams, entityId]);
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -71,35 +64,10 @@ export default function PaymentMethods() {
   const [visibleColumns, setVisibleColumns] = useState(DEFAULT_COLUMNS);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
-  const [loading, setLoading] = useState(false);
+  const loading = methodsQuery.isLoading || (methodsQuery.isFetching && !methods.length);
   const [actionLoading, setActionLoading] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
-
-  const loadMethods = useCallback(async ({ silent = false } = {}) => {
-    if (!silent && !methods.length) setLoading(true);
-    setError('');
-    try {
-      const response = await axiosInstance.get(API.methods, {
-        params: {
-          company: entityId || undefined,
-          company_id: entityId || undefined,
-          page_size: 1000,
-          ordering: 'name,code',
-        },
-      });
-      const rows = normalizeApiList(response.data);
-      setMethods(rows);
-      writeCache(rows);
-    } catch (requestError) {
-      setError(getActionErrorMessage(
-        requestError,
-        'Impossible de charger les méthodes de paiement.',
-      ));
-    } finally {
-      setLoading(false);
-    }
-  }, [entityId, methods.length]);
 
   useEffect(() => {
     const returned = location.state?.createdRecord || location.state?.updatedRecord;
@@ -109,12 +77,10 @@ export default function PaymentMethods() {
         const rows = exists
           ? current.map((row) => (String(row.id) === String(returned.id) ? returned : row))
           : [returned, ...current];
-        writeCache(rows);
         return rows;
       });
     }
-    loadMethods({ silent: methods.length > 0 });
-  }, [loadMethods, location.state, methods.length]);
+  }, [location.state, setMethods]);
 
   const filteredRows = useMemo(() => {
     const query = normalizeText(search);
@@ -158,7 +124,6 @@ export default function PaymentMethods() {
       );
       setMethods((current) => {
         const rows = current.map((method) => updated.get(String(method.id)) || method);
-        writeCache(rows);
         return rows;
       });
       setSelectedIds([]);
@@ -187,7 +152,6 @@ export default function PaymentMethods() {
       const removed = new Set(selectedRows.map((method) => String(method.id)));
       setMethods((current) => {
         const rows = current.filter((method) => !removed.has(String(method.id)));
-        writeCache(rows);
         return rows;
       });
       setSelectedIds([]);
@@ -240,33 +204,31 @@ export default function PaymentMethods() {
   }, [statusFilter, typeFilter]);
 
   const renderFilters = useCallback(() => (
-    <div className="grid grid-cols-2 gap-4 p-4 text-xs">
-      <div>
-        <label className="mb-1 block font-semibold text-gray-700">Type de paiement</label>
-        <SomaneSelect
+    <FilterPanel>
+      <FilterGrid>
+        <FilterField label="Type de paiement">
+          <FilterSelect
           value={typeFilter}
           onChange={(event) => { setTypeFilter(event.target.value); setPage(1); }}
-          className="h-9 w-full border border-gray-300 bg-white px-2 outline-none focus:border-purple-500"
         >
           <option value="all">Tous</option>
           <option value="inbound">Encaissement</option>
           <option value="outbound">Décaissement</option>
           <option value="both">Encaissement et décaissement</option>
-        </SomaneSelect>
-      </div>
-      <div>
-        <label className="mb-1 block font-semibold text-gray-700">Statut</label>
-        <SomaneSelect
+          </FilterSelect>
+        </FilterField>
+        <FilterField label="Statut">
+          <FilterSelect
           value={statusFilter}
           onChange={(event) => { setStatusFilter(event.target.value); setPage(1); }}
-          className="h-9 w-full border border-gray-300 bg-white px-2 outline-none focus:border-purple-500"
         >
           <option value="all">Tous</option>
           <option value="active">Actives</option>
           <option value="inactive">Inactives</option>
-        </SomaneSelect>
-      </div>
-    </div>
+          </FilterSelect>
+        </FilterField>
+      </FilterGrid>
+    </FilterPanel>
   ), [statusFilter, typeFilter]);
 
   const selectionActions = useMemo(() => [
@@ -294,13 +256,25 @@ export default function PaymentMethods() {
 
   return (
     <UnifiedIndexPage
+      indexDefinition={paymentMethodsIndex}
       title="Méthodes de paiement"
+      pageHeader={{ summary: [
+        { id: 'total', label: 'Méthodes', value: methods.length },
+        { id: 'active', label: 'Actives', value: methods.filter((method) => method.active !== false).length },
+        { id: 'inactive', label: 'Inactives', value: methods.filter((method) => method.active === false).length },
+      ] }}
       memoryKey={MEMORY_KEY}
+      favoriteState={{ typeFilter, statusFilter }}
+      onApplyFavoriteState={(state) => {
+        if (state?.typeFilter) setTypeFilter(state.typeFilter);
+        if (state?.statusFilter) setStatusFilter(state.statusFilter);
+        setPage(1);
+      }}
       rows={filteredRows}
       rowKey="id"
       columns={columns}
       loading={loading && !methods.length}
-      error={error}
+      error={error || (methodsQuery.error ? getActionErrorMessage(methodsQuery.error, 'Impossible de charger les méthodes de paiement.') : '')}
       success={success}
       messageDuration={15000}
       onDismissError={() => setError('')}
@@ -316,7 +290,6 @@ export default function PaymentMethods() {
         setPage(1);
       }}
       renderFilters={renderFilters}
-      filterPanelWidth={440}
       primaryAction={{
         label: 'Nouvelle méthode',
         icon: <FiPlus size={14} />,

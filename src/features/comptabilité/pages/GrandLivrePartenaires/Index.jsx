@@ -15,6 +15,7 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { apiClient } from '../../../../services/apiClient';
 import { useEntity } from '../../../../context/EntityContext';
+import { formatDate } from '../../../../utils/format';
 import SomaneSelect from '../../../../components/SomaneSelect';
 
 const getYearStart = () => `${new Date().getFullYear()}-01-01`;
@@ -41,17 +42,6 @@ const toNumber = (value) => {
 const formatAmount = (value) => {
   const rounded = Math.round(toNumber(value));
   return `${rounded.toLocaleString('fr-FR')} CFA`;
-};
-
-const formatDate = (value) => {
-  if (!value) return '';
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return value;
-  return parsed.toLocaleDateString('fr-FR', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-  });
 };
 
 const getPartnerDebit = (partner) => (
@@ -226,12 +216,12 @@ const getPeriodRange = (mode, anchorValue) => {
       date_from: toISODate(start),
       date_to: toISODate(end),
       anchor: toISODate(start),
-      label: `${formatDate(toISODate(start))} - ${formatDate(toISODate(end))}`,
+      label: `${formatDate(toISODate(start), '')} - ${formatDate(toISODate(end), '')}`,
     };
   }
 
   const dayValue = toISODate(anchor);
-  return { date_from: dayValue, date_to: dayValue, anchor: dayValue, label: formatDate(dayValue) };
+  return { date_from: dayValue, date_to: dayValue, anchor: dayValue, label: formatDate(dayValue, '') };
 };
 
 const shiftPeriodAnchor = (mode, anchorValue, direction) => {
@@ -532,7 +522,7 @@ export default function GrandLivrePartenaires() {
   };
 
   const currentPeriodLabel = filters.period_mode === 'custom'
-    ? `${formatDate(filters.date_from)} - ${formatDate(filters.date_to)}`
+    ? `${formatDate(filters.date_from, '')} - ${formatDate(filters.date_to, '')}`
     : getPeriodRange(filters.period_mode, filters.period_anchor).label;
 
   const resetFilters = () => {
@@ -1057,11 +1047,11 @@ export default function GrandLivrePartenaires() {
                               {line.account_nature_label ? <div className="truncate text-[10px] text-gray-400" title={line.account_nature_label}>{line.account_nature_label}</div> : null}
                             </td>
                           )}
-                          {visibleColumns.accounting_date && <td className="px-2 py-2 text-xs text-gray-700 truncate">{formatDate(getLineAccountingDate(line))}</td>}
+                          {visibleColumns.accounting_date && <td className="px-2 py-2 text-xs text-gray-700 truncate">{formatDate(getLineAccountingDate(line), '')}</td>}
                           {visibleColumns.invoice_date && (
                             <td className="px-2 py-2 text-xs text-gray-700">
-                              <div className="truncate">{formatDate(getLineInvoiceDate(line))}</div>
-                              {line.date_maturity ? <div className="truncate text-[10px] text-red-500">{formatDate(line.date_maturity)}</div> : null}
+                              <div className="truncate">{formatDate(getLineInvoiceDate(line), '')}</div>
+                              {line.date_maturity ? <div className="truncate text-[10px] text-red-500">{formatDate(line.date_maturity, '')}</div> : null}
                             </td>
                           )}
                           {visibleColumns.matching && <td className="px-2 py-2 text-xs text-gray-700 truncate" title={line.matching_number || ''}>{line.matching_number || ''}</td>}

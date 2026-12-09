@@ -1,7 +1,9 @@
 // src/routes/AppRouter.jsx
 import React, { Suspense } from 'react';
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { createBrowserRouter, Navigate, Route, RouterProvider, Routes, useNavigation, useRevalidator, useRouteLoaderData } from "react-router-dom";
 import ProtectedLayout from "../components/Layout/ProtectedLayout";
+import RequireAuth from "../components/RequireAuth";
+import ModuleSubscriptionGate from "../components/ModuleSubscriptionGate";
 import PermissionGate from "../components/PermissionGate";
 import ActivationPage from "../pages/Auth/ActivationPage";
 import ConfirmResetPage from "../pages/Auth/ConfirmResetPage";
@@ -84,6 +86,8 @@ import AccountCreate from "../features/comptabilité/pages/accounts/AccountCreat
 import AccountEdit from "../features/comptabilité/pages/accounts/AccountForm.jsx";
 import AccountDetail from "../features/comptabilité/pages/accounts/AccountDetail.jsx";
 import AccountImport from "../features/comptabilité/pages/accounts/AccountImport.jsx";
+import OverlayDemoPage from '../dev/OverlayDemoPage';
+import EntityCardDemoPage from '../dev/EntityCardDemoPage';
 
 // Journaux / Pieces / Taux / Sequences / Lettrage
 import JournauxCreate from "../features/comptabilité/pages/Journaux/Create.jsx";
@@ -209,6 +213,10 @@ import EtatsFinanciersComptabilite from "../features/comptabilité/pages/EtatsFi
 import ProfilePage from '../pages/Profile/ProfilePage';
 import AppearancePreferencesPage from '../pages/Profile/AppearancePreferencesPage';
 import HelpPage from '../pages/Help/HelpPage';
+import { loadAccountingNavigation } from '../features/comptabilité/pages/PiecesComptables/routeLoader';
+import GlobalLoadingIndicator from '../components/GlobalLoadingIndicator';
+import GlobalBlocker from '../components/GlobalBlocker';
+import NavigationLoadError from '../components/NavigationLoadError';
 // ========== COMPOSANTS UTILITAIRES ==========
 const LoadingFallback = () => (
   <div className="min-h-screen flex items-center justify-center bg-gray-50">
@@ -279,11 +287,29 @@ const RoutePage = ({ component, name }) => {
 
 
 // ========== ROUTER PRINCIPAL ==========
-export default function AppRouter() {
+function AppRoutes() {
+  const navigation = useNavigation();
+  const revalidator = useRevalidator();
+  const rootLoaderData = useRouteLoaderData('app-root');
   return (
-    <BrowserRouter>
+    <>
+      <GlobalLoadingIndicator navigationPending={navigation.state !== 'idle' || revalidator.state !== 'idle'} />
+      <GlobalBlocker />
+      {rootLoaderData?.navigationError && (
+        <NavigationLoadError
+          error={rootLoaderData.navigationError}
+          onRetry={() => revalidator.revalidate()}
+          retrying={revalidator.state !== 'idle'}
+        />
+      )}
       <Routes>
         {/* ROUTES PUBLIQUES */}
+        {process.env.NODE_ENV === 'development' && (
+          <>
+            <Route path="/__overlay-demo" element={<OverlayDemoPage />} />
+            <Route path="/__entity-card-demo" element={<EntityCardDemoPage />} />
+          </>
+        )}
         <Route path="/login" element={<LoginPage />} />
         <Route path="/auth/activate/:uid/:token" element={<ActivationPage />} />
         <Route path="/auth/password/reset/:uid/:token" element={<ResetPasswordPage />} />
@@ -351,9 +377,13 @@ export default function AppRouter() {
 
         {/* COMPTABILITE */}
         <Route path="/comptabilite" element={
-          <Suspense fallback={<LoadingFallback />}>
-            <ComptabiliteLayout />
-          </Suspense>
+          <RequireAuth>
+            <ModuleSubscriptionGate module="comptabilite">
+              <Suspense fallback={<LoadingFallback />}>
+                <ComptabiliteLayout />
+              </Suspense>
+            </ModuleSubscriptionGate>
+          </RequireAuth>
         }>
           <Route index element={<Navigate to="dashboard" replace />} />
           <Route path="dashboard" element={<DashboardComptabilitePage />} />
@@ -526,9 +556,13 @@ export default function AppRouter() {
 
         {/* VENTES */}
         <Route path="/vente" element={
-          <Suspense fallback={<LoadingFallback />}>
-            <VenteLayout />
-          </Suspense>
+          <RequireAuth>
+            <ModuleSubscriptionGate module="ventes">
+              <Suspense fallback={<LoadingFallback />}>
+                <VenteLayout />
+              </Suspense>
+            </ModuleSubscriptionGate>
+          </RequireAuth>
         }>
           <Route index element={<Navigate to="dashboard" replace />} />
           <Route path="dashboard" element={<RoutePage component={VenteDashboard} name="VenteDashboard" />} />
@@ -570,7 +604,13 @@ export default function AppRouter() {
         </Route>
 
         {/* ACHATS */}
-        <Route path="/achats" element={<AchatLayout />}>
+        <Route path="/achats" element={
+          <RequireAuth>
+            <ModuleSubscriptionGate module="achats">
+              <AchatLayout />
+            </ModuleSubscriptionGate>
+          </RequireAuth>
+      }>
           <Route index element={<Navigate to="dashboard" replace />} />
           <Route path="dashboard" element={<AchatDashboard />} />
           <Route path="bons-commande" element={<BonsCommandePage />} />
@@ -581,7 +621,13 @@ export default function AppRouter() {
         </Route>
 
         {/* ETATS FINANCIERS */}
-        <Route element={<FinancialReportsLayout />}>
+          <Route element={
+            <RequireAuth>
+              <ModuleSubscriptionGate module="financial_reports">
+                <FinancialReportsLayout />
+              </ModuleSubscriptionGate>
+            </RequireAuth>
+          }>
           <Route path="/financial-reports" element={<FinancialReportsList />} />
           <Route path="/financial-reports/:id" element={<ReportDetail />} />
           <Route path="/financial-reports/dashboard" element={<FinancialReportsDashboard />} />
@@ -611,7 +657,18 @@ export default function AppRouter() {
           </div>
         } />
       </Routes>
-    </BrowserRouter>
+    </>
   );
+}
+
+const router = createBrowserRouter([{
+  id: 'app-root',
+  path: '*',
+  loader: loadAccountingNavigation,
+  element: <AppRoutes />,
+}]);
+
+export default function AppRouter() {
+  return <RouterProvider router={router} fallbackElement={<LoadingFallback />} />;
 }
 

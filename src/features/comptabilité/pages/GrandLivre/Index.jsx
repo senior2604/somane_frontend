@@ -14,11 +14,11 @@ import {
   FiMoreHorizontal,
   FiMoreVertical,
   FiPrinter,
-  FiRefreshCw,
   FiSettings,
   FiX,
 } from 'react-icons/fi';
 import { useEntity } from '../../../../context/EntityContext';
+import { formatDate } from '../../../../utils/format';
 import { piecesService } from '../../services';
 import SomaneSelect from '../../../../components/SomaneSelect';
 
@@ -49,13 +49,6 @@ const toNumber = (value) => {
 const formatAmount = (value, currency = 'CFA') => {
   const number = Math.round(toNumber(value));
   return `${number.toLocaleString('fr-FR')} ${currency}`;
-};
-
-const formatDate = (value) => {
-  if (!value) return '-';
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return value;
-  return parsed.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' });
 };
 
 const getAccountDebit = (account) => account.total_debit ?? account.movement_debit ?? account.debit ?? 0;
@@ -909,7 +902,7 @@ export default function GrandLivre() {
                               </td>
                             )}
                             {visibleColumns.date && (
-                              <td className="border border-gray-300 px-2 py-1.5 text-xs text-gray-700 truncate" title={formatDate(line.date)}>{formatDate(line.date)}</td>
+                              <td className="border border-gray-300 px-2 py-1.5 text-xs text-gray-700 truncate" title={formatDate(line.date, '-')}>{formatDate(line.date, '-')}</td>
                             )}
                             {visibleColumns.journal && (
                               <td className="border border-gray-300 px-2 py-1.5 text-xs text-gray-700 truncate" title={line.journal_code || ''}>{line.journal_code || '-'}</td>

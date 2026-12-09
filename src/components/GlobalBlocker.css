@@ -1,0 +1,7 @@
+.somane-global-blocker {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  background: transparent;
+  pointer-events: auto;
+}

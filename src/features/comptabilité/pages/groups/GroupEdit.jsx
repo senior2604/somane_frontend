@@ -8,6 +8,7 @@ import UnifiedFormPage from '../../../../components/UnifiedFormPage';
 import useFrameworkStore from '../../../../stores/comptabilite/frameworkStore';
 import useGroupStore from '../../../../stores/comptabilite/groupStore';
 import GroupFormFields from './components/GroupFormFields';
+import { writeFrameworkSelection } from '../../../../services/businessCacheScope';
 
 const FRAMEWORK_SESSION_KEY = 'group_list_selected_framework';
 
@@ -70,10 +71,14 @@ export default function GroupEdit() {
 
   const hydrateForm = useCallback((group) => {
     if (!group) return null;
-    const frameworkId = relationId(group.framework) ?? group.framework_id;
+    const requestedFrameworkId = relationId(group.framework) ?? group.framework_id;
+    const availableFrameworks = useFrameworkStore.getState().frameworks || [];
+    const frameworkId = availableFrameworks.some((item) => String(item.id) === String(requestedFrameworkId))
+      ? requestedFrameworkId
+      : null;
     setGroupData(group);
     setSelectedFramework(frameworkId);
-    if (frameworkId) sessionStorage.setItem(FRAMEWORK_SESSION_KEY, String(frameworkId));
+    if (frameworkId) writeFrameworkSelection(FRAMEWORK_SESSION_KEY, frameworkId, availableFrameworks);
 
     form.setFieldsValue({
       framework: frameworkId,
@@ -93,7 +98,7 @@ export default function GroupEdit() {
     });
     setHasChanges(false);
     return frameworkId;
-  }, [form]);
+  }, [form, frameworks]);
 
   useEffect(() => {
     let active = true;
@@ -136,13 +141,13 @@ export default function GroupEdit() {
     setFeedback(null);
     if (!normalizedId) return;
 
-    sessionStorage.setItem(FRAMEWORK_SESSION_KEY, String(normalizedId));
+    writeFrameworkSelection(FRAMEWORK_SESSION_KEY, normalizedId, frameworks);
     try {
       await fetchGroups({ framework: normalizedId });
     } catch (error) {
       setFeedback({ type: 'error', message: getErrorMessage(error, 'Impossible de charger les classes parentes.') });
     }
-  }, [fetchGroups, form]);
+  }, [fetchGroups, form, frameworks]);
 
   const save = useCallback(async () => {
     setSaving(true);

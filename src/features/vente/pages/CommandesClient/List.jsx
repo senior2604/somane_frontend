@@ -1,786 +1,366 @@
-// src/features/vente/pages/CommandesClient/List.jsx
-import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { FiPlus, FiRefreshCw } from 'react-icons/fi';
+import UnifiedIndexPage from '../../../../components/UnifiedIndexPage';
+import StatusBadge from '../../../../components/StatusBadge';
 import {
-  FiPlus, FiFilter, FiX, FiChevronLeft, FiChevronRight,
-  FiChevronsLeft, FiChevronsRight, FiArrowUp, FiArrowDown,
-  FiAlertCircle, FiSettings, FiCopy, FiTrash2, FiMoreHorizontal
-} from 'react-icons/fi';
+  FilterClear,
+  FilterOption,
+  FilterOptions,
+  FilterPanel,
+  FilterSection,
+} from '../../../../components/shared/FilterPanel';
 import { useEntity } from '../../../../context/EntityContext';
 import { useUi } from '../../../../context/UiContext';
-import MetadataFieldDisplay from '../../../../components/MetadataFieldDisplay';
 import { applyConfiguredListColumns, getConfiguredModelView } from '../../../../services/metadataViews';
-import { commandesService, referentielsService, formatAmount } from '../../services';
-import SomaneSelect from '../../../../components/SomaneSelect';
+import { formatDate } from '../../../../utils/format';
+import { commandesService, equipesService, referentielsService, formatAmount } from '../../services';
 
-// ==========================================
-// COMPOSANT TOOLTIP (identique à Comptabilité)
-// ==========================================
-const Tooltip = ({ children, text }) => (
-  <span className="somane-tooltip" data-tooltip={text}>{children}</span>
-);
+const MODEL_NAME = 'ventes.SalesOrder';
+const MEMORY_KEY = 'ventes:commandes-client:index:v2';
 
-// ==========================================
-// COMPOSANT POUR LE TRI
-// ==========================================
-const SortIcon = ({ column, sortColumn, sortDirection }) => {
-  if (sortColumn !== column) return null;
-  return sortDirection === 'asc' ? 
-    <FiArrowUp size={12} className="ml-1 inline" /> : 
-    <FiArrowDown size={12} className="ml-1 inline" />;
+const STATE_LABELS = {
+  draft: 'Devis',
+  sent: 'Envoyé',
+  sale: 'Confirmé',
+  done: 'Terminé',
+  cancel: 'Annulé',
+};
+const INVOICE_LABELS = {
+  no: 'Non facturé',
+  to_invoice: 'À facturer',
+  invoiced: 'Facturé',
+};
+const DELIVERY_LABELS = {
+  no: 'Non livré',
+  partial: 'Partiel',
+  full: 'Livré',
+};
+const DEFAULT_COLUMNS = [
+  'date_order', 'name', 'client', 'client_order_ref', 'team',
+  'amount_untaxed', 'amount_total', 'state', 'invoice_status', 'delivery_status',
+];
+
+const filterValue = (order, field) => {
+  switch (field) {
+    case 'date_order': return order.date_order || '';
+    case 'name': return order.name || '';
+    case 'client': return order.partner_detail?.displayName || '';
+    case 'client_order_ref': return order.client_order_ref || '';
+    case 'team': return order.team_detail?.name || order.team_name || '';
+    case 'state': return order.state || '';
+    case 'invoice_status': return order.invoice_status || '';
+    case 'delivery_status': return order.delivery_status || '';
+    default: return '';
+  }
 };
 
-// ==========================================
-// COMPOSANT PRINCIPAL
-// ==========================================
+const formatFilterLabel = ({ field, value }) => {
+  const labels = {
+    state: STATE_LABELS,
+    invoice_status: INVOICE_LABELS,
+    delivery_status: DELIVERY_LABELS,
+  }[field];
+  const fieldLabels = {
+    state: 'État',
+    invoice_status: 'Facturation',
+    delivery_status: 'Livraison',
+    client: 'Client',
+  };
+  return `${fieldLabels[field] || field} : ${labels?.[value] || value}`;
+};
+
+function ClientCell({ partner }) {
+  if (!partner) return '—';
+  return (
+    <div className="min-w-0 leading-tight">
+      <div className="truncate font-medium">{partner.displayName || partner.name || 'Client'}</div>
+      {partner.email && <div className="truncate text-xs text-[var(--somane-text-muted)]">{partner.email}</div>}
+    </div>
+  );
+}
+
 export default function CommandesClientList() {
   const navigate = useNavigate();
   const { activeEntity } = useEntity();
   const { configuration } = useUi();
   const configuredList = useMemo(
-    () => getConfiguredModelView(configuration, 'ventes.SalesOrder', 'list', {
+    () => getConfiguredModelView(configuration, MODEL_NAME, 'list', {
       preferredViewKey: 'somane_ui.sales_order_tree',
     }),
     [configuration],
   );
-  
+
   const [orders, setOrders] = useState([]);
-  const [filteredOrders, setFilteredOrders] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+  const [error, setError] = useState('');
   const [selectedOrderIds, setSelectedOrderIds] = useState([]);
   const [activeRowId, setActiveRowId] = useState(null);
-  const [currentPage, setCurrentPage] = useState(1);
-  const [itemsPerPage, setItemsPerPage] = useState(15);
-  
-  // Recherche & filtres
-  const [searchText, setSearchText] = useState('');
+  const [search, setSearch] = useState('');
   const [activeFilters, setActiveFilters] = useState([]);
-  const [showFilterMenu, setShowFilterMenu] = useState(false);
-  const [showColumnsMenu, setShowColumnsMenu] = useState(false);
-  const [showActionsMenu, setShowActionsMenu] = useState(false);
-  const [columnsMenuPosition, setColumnsMenuPosition] = useState({ top: 0, left: 0 });
-  const filterMenuRef = useRef(null);
-  const actionsMenuRef = useRef(null);
-  
-  // Colonnes visibles (alignées sur Excel)
-  const [visibleColumns, setVisibleColumns] = useState({
-    date_order: true,
-    name: true,
-    client: true,
-    client_order_ref: true,
-    team: true,
-    amount_untaxed: true,
-    amount_total: true,
-    state: true,
-    invoice_status: true,
-    delivery_status: true
-  });
-  
-  // Tri
-  const [sortColumn, setSortColumn] = useState('date_order');
-  const [sortDirection, setSortDirection] = useState('desc');
-  
-  // Référentiels
   const [partnersMap, setPartnersMap] = useState({});
   const [teamsMap, setTeamsMap] = useState({});
   const [currenciesMap, setCurrenciesMap] = useState({});
   const [referentialsLoaded, setReferentialsLoaded] = useState(false);
   const [partnerList, setPartnerList] = useState([]);
 
-  // Fermer les menus au clic extérieur
-  useEffect(() => {
-    const handleClickOutside = (event) => {
-      if (filterMenuRef.current && !filterMenuRef.current.contains(event.target)) {
-        setShowFilterMenu(false);
-      }
-      if (actionsMenuRef.current && !actionsMenuRef.current.contains(event.target)) {
-        setShowActionsMenu(false);
-      }
-      const columnsMenuElement = document.getElementById('columns-menu');
-      if (columnsMenuElement && !columnsMenuElement.contains(event.target)) {
-        const buttonElement = document.querySelector('.columns-menu-button');
-        if (buttonElement && !buttonElement.contains(event.target)) {
-          setShowColumnsMenu(false);
-        }
-      }
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
-
-  // Charger les référentiels (sans bloquer l'UI)
   useEffect(() => {
     if (!activeEntity) {
-      setError('Veuillez sélectionner une entité pour voir les commandes');
-      // Ne pas bloquer : setLoading(false) sera appelé après loadData
-      return;
+      setError('Veuillez sélectionner une entité pour voir les commandes.');
+      setLoading(false);
+      return undefined;
     }
-    
+
+    let cancelled = false;
     const loadReferentials = async () => {
       try {
-        // Partenaires
-        const partners = await referentielsService.getPartners(activeEntity.id);
-        const partnersObj = {};
+        const [partners, teams, currencies] = await Promise.all([
+          referentielsService.getPartners(activeEntity.id),
+          equipesService.getAll(activeEntity.id),
+          referentielsService.getCurrencies?.() || [],
+        ]);
+        if (cancelled) return;
+        const nextPartners = {};
         const partnerNames = [];
-        partners.forEach(p => { 
-          const name = p.raison_sociale || p.nom || p.name || 'Client';
-          partnersObj[p.id] = { ...p, displayName: name };
+        (Array.isArray(partners) ? partners : []).forEach((partner) => {
+          const name = partner.raison_sociale || partner.nom || partner.name || 'Client';
+          nextPartners[partner.id] = { ...partner, displayName: name };
           partnerNames.push(name);
         });
-        setPartnersMap(partnersObj);
-        setPartnerList(partnerNames);
-        
-        // Équipes
-        const teams = await referentielsService.getTeams?.() || [];
-        const teamsObj = {};
-        teams.forEach(t => { teamsObj[t.id] = t; });
-        setTeamsMap(teamsObj);
-        
-        // Devises
-        const currencies = await referentielsService.getCurrencies?.() || [];
-        const currenciesObj = {};
-        currencies.forEach(c => { currenciesObj[c.id] = c; });
-        setCurrenciesMap(currenciesObj);
-        
-        setReferentialsLoaded(true);
-        
-      } catch (err) {
-        console.error('❌ Erreur chargement référentiels ventes:', err);
+        setPartnersMap(nextPartners);
+        setPartnerList([...new Set(partnerNames)].sort((a, b) => a.localeCompare(b, 'fr')));
+        setTeamsMap(Object.fromEntries((Array.isArray(teams) ? teams : []).map((team) => [team.id, team])));
+        setCurrenciesMap(Object.fromEntries((Array.isArray(currencies) ? currencies : []).map((currency) => [currency.id, currency])));
+      } catch (loadError) {
+        console.error('Erreur de chargement des référentiels de vente :', loadError);
+      } finally {
+        if (!cancelled) setReferentialsLoaded(true);
       }
     };
-    
+
+    setReferentialsLoaded(false);
     loadReferentials();
+    return () => { cancelled = true; };
   }, [activeEntity]);
 
-  // Charger les commandes
   const loadData = useCallback(async () => {
-    // Guard conditionnel (ne bloque pas l'UI)
-    if (!activeEntity) {
-      if (!referentialsLoaded) setLoading(false);
-      return;
-    }
-    
+    if (!activeEntity || !referentialsLoaded) return;
+    setLoading(true);
+    setError('');
     try {
-      setLoading(true);
-      setError(null);
-      
-      const ordersData = await commandesService.getAll(activeEntity.id);
-      const ordersList = Array.isArray(ordersData) ? ordersData : ordersData.results || [];
-      
-      const enrichedOrders = ordersList.map(order => ({
+      const response = await commandesService.getAll(activeEntity.id);
+      const records = Array.isArray(response) ? response : response?.results || [];
+      setOrders(records.map((order) => ({
         ...order,
         partner_detail: order.partner_id ? partnersMap[order.partner_id] : null,
         team_detail: order.team_id ? teamsMap[order.team_id] : null,
         currency_detail: order.currency_id ? currenciesMap[order.currency_id] : null,
-      }));
-
-      setOrders(enrichedOrders);
-      setFilteredOrders(enrichedOrders);
+      })));
+      setSelectedOrderIds([]);
       setActiveRowId(null);
-      setCurrentPage(1);
-      
-    } catch (err) {
-      console.error('❌ Erreur chargement commandes:', err);
-      setError('Impossible de charger les commandes client.');
+    } catch (loadError) {
+      console.error('Erreur de chargement des commandes :', loadError);
+      setError('Impossible de charger les commandes clients.');
     } finally {
       setLoading(false);
     }
-  }, [activeEntity, referentialsLoaded, partnersMap, teamsMap, currenciesMap]);
+  }, [activeEntity, currenciesMap, partnersMap, referentialsLoaded, teamsMap]);
 
-  // Recharger quand les référentiels sont prêts
   useEffect(() => {
-    if (referentialsLoaded && activeEntity) {
-      loadData();
-    }
-  }, [referentialsLoaded, activeEntity, loadData]);
+    if (referentialsLoaded && activeEntity) loadData();
+  }, [activeEntity, loadData, referentialsLoaded]);
 
-  // ==========================================
-  // FILTRAGE & TRI
-  // ==========================================
-  const applyFilters = (list, filters) => {
-    let filtered = [...list];
-    filters.forEach(filter => {
-      filtered = filtered.filter(item => {
-        let fieldValue = '';
-        switch (filter.field) {
-          case 'date_order': fieldValue = item.date_order || ''; break;
-          case 'name': fieldValue = item.name || ''; break;
-          case 'client': fieldValue = item.partner_detail?.displayName || ''; break;
-          case 'client_order_ref': fieldValue = item.client_order_ref || ''; break;
-          case 'team': fieldValue = item.team_detail?.name || ''; break;
-          case 'amount_untaxed': fieldValue = (item.amount_untaxed || 0).toString(); break;
-          case 'amount_total': fieldValue = (item.amount_total || 0).toString(); break;
-          case 'state': fieldValue = item.state || ''; break;
-          case 'invoice_status': fieldValue = item.invoice_status || ''; break;
-          case 'delivery_status': fieldValue = item.delivery_status || ''; break;
-          case 'recherche':
-            fieldValue = `${item.name} ${item.client_order_ref} ${item.partner_detail?.displayName || ''}`;
-            break;
-          default: fieldValue = '';
-        }
-        return fieldValue.toLowerCase().includes(filter.value.toLowerCase());
-      });
+  const filteredOrders = useMemo(() => {
+    const filtersByField = new Map();
+    activeFilters.forEach((filter) => {
+      const values = filtersByField.get(filter.field) || [];
+      values.push(filter.value);
+      filtersByField.set(filter.field, values);
     });
-    return filtered;
-  };
+    const query = search.trim().toLocaleLowerCase('fr');
 
-  const getSortedOrders = (list, column, direction) => {
-    return [...list].sort((a, b) => {
-      let aVal, bVal;
-      switch (column) {
-        case 'date_order': aVal = a.date_order || ''; bVal = b.date_order || ''; break;
-        case 'name': aVal = a.name || ''; bVal = b.name || ''; break;
-        case 'client': aVal = a.partner_detail?.displayName || ''; bVal = b.partner_detail?.displayName || ''; break;
-        case 'client_order_ref': aVal = a.client_order_ref || ''; bVal = b.client_order_ref || ''; break;
-        case 'team': aVal = a.team_detail?.name || ''; bVal = b.team_detail?.name || ''; break;
-        case 'amount_untaxed': aVal = a.amount_untaxed || 0; bVal = b.amount_untaxed || 0; break;
-        case 'amount_total': aVal = a.amount_total || 0; bVal = b.amount_total || 0; break;
-        case 'state': aVal = a.state || ''; bVal = b.state || ''; break;
-        case 'invoice_status': aVal = a.invoice_status || ''; bVal = b.invoice_status || ''; break;
-        case 'delivery_status': aVal = a.delivery_status || ''; bVal = b.delivery_status || ''; break;
-        default: return 0;
-      }
-      if (aVal < bVal) return direction === 'asc' ? -1 : 1;
-      if (aVal > bVal) return direction === 'asc' ? 1 : -1;
-      return 0;
+    return orders.filter((order) => {
+      const matchesFilters = [...filtersByField.entries()].every(([field, values]) => (
+        values.some((value) => String(filterValue(order, field)).toLocaleLowerCase('fr').includes(String(value).toLocaleLowerCase('fr')))
+      ));
+      if (!matchesFilters) return false;
+      if (!query) return true;
+      const searchable = [
+        order.name,
+        order.client_order_ref,
+        order.partner_detail?.displayName,
+        order.team_detail?.name,
+        order.state,
+        order.invoice_status,
+        order.delivery_status,
+      ].filter(Boolean).join(' ').toLocaleLowerCase('fr');
+      return searchable.includes(query);
     });
-  };
+  }, [activeFilters, orders, search]);
 
-  const handleSort = (column) => {
-    let newDirection = sortDirection;
-    let newColumn = column;
-    if (sortColumn === column) {
-      newDirection = sortDirection === 'asc' ? 'desc' : 'asc';
-    } else {
-      newColumn = column;
-      newDirection = 'asc';
-    }
-    setSortColumn(newColumn);
-    setSortDirection(newDirection);
-    const sorted = getSortedOrders(filteredOrders, newColumn, newDirection);
-    setFilteredOrders(sorted);
-  };
+  const getCurrencyCode = useCallback((order) => (
+    order.currency_detail?.code
+    || currenciesMap[order.currency_id]?.code
+    || 'XOF'
+  ), [currenciesMap]);
 
-  // Appliquer les filtres
-  useEffect(() => {
-    if (orders.length > 0) {
-      const filtered = applyFilters(orders, activeFilters);
-      const sorted = getSortedOrders(filtered, sortColumn, sortDirection);
-      setFilteredOrders(sorted);
-      setCurrentPage(1);
-    }
-  }, [orders, activeFilters]);
+  const columns = useMemo(() => {
+    const baseColumns = [
+      { id: 'date_order', fieldName: 'date_order', label: 'Date', width: 115, minWidth: 100, sortType: 'date', value: (order) => order.date_order || '', render: (value) => formatDate(value) },
+      { id: 'name', fieldName: 'name', label: 'N° Commande', width: 145, minWidth: 120, value: (order) => order.name || '—' },
+      { id: 'client', fieldName: 'partner_id', label: 'Client', width: 190, minWidth: 140, value: (order) => order.partner_detail, render: (partner) => <ClientCell partner={partner} /> },
+      { id: 'client_order_ref', fieldName: 'client_order_ref', label: 'Réf. client', width: 125, minWidth: 100, value: (order) => order.client_order_ref || '—' },
+      { id: 'team', fieldName: 'team_id', label: 'Équipe', width: 130, minWidth: 100, value: (order) => order.team_detail?.name || order.team_name || '—' },
+      { id: 'amount_untaxed', fieldName: 'amount_untaxed', label: 'HT', width: 130, minWidth: 110, numeric: true, value: (order) => Number(order.amount_untaxed) || 0, render: (amount, order) => <>{formatAmount(amount)} <span className="text-[var(--somane-text-muted)]">{getCurrencyCode(order)}</span></> },
+      { id: 'amount_total', fieldName: 'amount_total', label: 'TTC', width: 140, minWidth: 115, numeric: true, value: (order) => Number(order.amount_total) || 0, render: (amount, order) => <><strong>{formatAmount(amount)}</strong> <span className="text-[var(--somane-text-muted)]">{getCurrencyCode(order)}</span></> },
+      { id: 'state', fieldName: 'state', label: 'État', width: 120, minWidth: 105, value: (order) => order.state || '', render: (state) => <StatusBadge status={state} label={STATE_LABELS[state] || state || 'Inconnu'} /> },
+      { id: 'invoice_status', fieldName: 'invoice_status', label: 'Facturation', width: 130, minWidth: 110, value: (order) => order.invoice_status || '', render: (status) => <StatusBadge status={status} label={INVOICE_LABELS[status] || status || '—'} /> },
+      { id: 'delivery_status', fieldName: 'delivery_status', label: 'Livraison', width: 120, minWidth: 100, value: (order) => order.delivery_status || '', render: (status) => <StatusBadge status={status} label={DELIVERY_LABELS[status] || status || '—'} /> },
+    ];
+    return applyConfiguredListColumns(baseColumns, configuredList?.fields, {
+      partner_id: 'client',
+      team_id: 'team',
+    });
+  }, [configuredList?.fields, getCurrencyCode]);
 
-  useEffect(() => {
-    if (filteredOrders.length > 0) {
-      const sorted = getSortedOrders(filteredOrders, sortColumn, sortDirection);
-      setFilteredOrders(sorted);
-    }
-  }, [sortColumn, sortDirection]);
+  const toggleFilter = useCallback((field, value) => {
+    setActiveFilters((current) => {
+      const existing = current.find((filter) => filter.field === field && filter.value === value);
+      if (existing) return current.filter((filter) => filter !== existing);
+      return [...current, { id: `${field}-${value}-${Date.now()}`, field, value }];
+    });
+  }, []);
 
-  const addSearchAsFilter = () => {
-    if (searchText.trim()) {
-      setActiveFilters([...activeFilters, { field: 'recherche', value: searchText }]);
-      setSearchText('');
-    }
-  };
+  const filterChips = useMemo(() => activeFilters.map((filter) => ({
+    id: filter.id,
+    label: formatFilterLabel(filter),
+  })), [activeFilters]);
 
-  const addFilter = (field, value) => {
-    setActiveFilters([...activeFilters, { field, value }]);
-    setShowFilterMenu(false);
-  };
+  const removeFilterChip = useCallback((chip) => {
+    setActiveFilters((current) => current.filter((filter) => filter.id !== chip.id));
+  }, []);
 
-  const removeFilter = (index) => {
-    setActiveFilters(activeFilters.filter((_, i) => i !== index));
-  };
+  const renderFilters = useCallback(({ close }) => {
+    const stateOptions = Object.entries(STATE_LABELS);
+    const invoiceOptions = Object.entries(INVOICE_LABELS);
+    const deliveryOptions = Object.entries(DELIVERY_LABELS);
+    return (
+      <FilterPanel>
+        <FilterSection title="État" bordered={false}>
+          <FilterOptions>
+            {stateOptions.map(([value, label]) => (
+              <FilterOption key={value} active={activeFilters.some((filter) => filter.field === 'state' && filter.value === value)} onClick={() => toggleFilter('state', value)}>{label}</FilterOption>
+            ))}
+          </FilterOptions>
+        </FilterSection>
+        <FilterSection title="Facturation">
+          <FilterOptions>
+            {invoiceOptions.map(([value, label]) => (
+              <FilterOption key={value} active={activeFilters.some((filter) => filter.field === 'invoice_status' && filter.value === value)} onClick={() => toggleFilter('invoice_status', value)}>{label}</FilterOption>
+            ))}
+          </FilterOptions>
+        </FilterSection>
+        <FilterSection title="Livraison">
+          <FilterOptions>
+            {deliveryOptions.map(([value, label]) => (
+              <FilterOption key={value} active={activeFilters.some((filter) => filter.field === 'delivery_status' && filter.value === value)} onClick={() => toggleFilter('delivery_status', value)}>{label}</FilterOption>
+            ))}
+          </FilterOptions>
+        </FilterSection>
+        {partnerList.length > 0 && (
+          <FilterSection title="Client">
+            <FilterOptions scroll>
+              {partnerList.map((partner) => (
+                <FilterOption key={partner} active={activeFilters.some((filter) => filter.field === 'client' && filter.value === partner)} onClick={() => toggleFilter('client', partner)}>{partner}</FilterOption>
+              ))}
+            </FilterOptions>
+          </FilterSection>
+        )}
+        {activeFilters.length > 0 && (
+          <FilterSection>
+            <FilterClear onClick={() => { setActiveFilters([]); setSearch(''); close(); }} />
+          </FilterSection>
+        )}
+      </FilterPanel>
+    );
+  }, [activeFilters, partnerList, toggleFilter]);
 
-  const clearAllFilters = () => {
-    setActiveFilters([]);
-    setSearchText('');
-  };
-
-  // Pagination
-  const totalPages = Math.ceil(filteredOrders.length / itemsPerPage);
-  const startIndex = (currentPage - 1) * itemsPerPage;
-  const paginatedOrders = filteredOrders.slice(startIndex, startIndex + itemsPerPage);
-
-  // Actions groupées
-  const handleBulkConfirm = async () => {
-    if (selectedOrderIds.length === 0) return;
+  const handleBulkConfirm = useCallback(async () => {
+    if (!selectedOrderIds.length) return;
     if (!window.confirm(`Confirmer ${selectedOrderIds.length} commande(s) ?`)) return;
     try {
-      for (const id of selectedOrderIds) {
-        await commandesService.confirm(id, activeEntity?.id);
-      }
-      setSelectedOrderIds([]);
-      loadData();
-    } catch (err) {
-      alert('Erreur: ' + (err.response?.data?.error || err.message));
+      await Promise.all(selectedOrderIds.map((id) => commandesService.confirm(id, activeEntity?.id)));
+      await loadData();
+    } catch (actionError) {
+      window.alert(`Erreur : ${actionError.response?.data?.error || actionError.message}`);
     }
-  };
+  }, [activeEntity, loadData, selectedOrderIds]);
 
-  const handleBulkCancel = async () => {
-    if (selectedOrderIds.length === 0) return;
+  const handleBulkCancel = useCallback(async () => {
+    if (!selectedOrderIds.length) return;
     if (!window.confirm(`Annuler ${selectedOrderIds.length} commande(s) ?`)) return;
     try {
-      for (const id of selectedOrderIds) {
-        await commandesService.cancel(id, activeEntity?.id);
-      }
-      setSelectedOrderIds([]);
-      loadData();
-    } catch (err) {
-      alert('Erreur: ' + (err.response?.data?.error || err.message));
+      await Promise.all(selectedOrderIds.map((id) => commandesService.cancel(id, activeEntity?.id)));
+      await loadData();
+    } catch (actionError) {
+      window.alert(`Erreur : ${actionError.response?.data?.error || actionError.message}`);
     }
-  };
+  }, [activeEntity, loadData, selectedOrderIds]);
 
-  const handleDuplicate = () => {
-    if (selectedOrderIds.length === 0) { alert('Aucune commande sélectionnée'); return; }
-    setShowActionsMenu(false);
-    alert('Duplication à implémenter');
-  };
-
-  const handleDelete = async () => {
-    if (selectedOrderIds.length === 0) { alert('Aucune commande sélectionnée'); return; }
+  const handleDelete = useCallback(async () => {
+    if (!selectedOrderIds.length) return;
     if (!window.confirm(`Supprimer ${selectedOrderIds.length} commande(s) ?`)) return;
-    setShowActionsMenu(false);
     try {
-      for (const id of selectedOrderIds) {
-        await commandesService.delete(id, activeEntity?.id);
-      }
-      setSelectedOrderIds([]);
-      loadData();
-    } catch (err) {
-      alert('Erreur: ' + (err.response?.data?.error || err.message));
+      await Promise.all(selectedOrderIds.map((id) => commandesService.delete(id, activeEntity?.id)));
+      await loadData();
+    } catch (actionError) {
+      window.alert(`Erreur : ${actionError.response?.data?.error || actionError.message}`);
     }
-  };
-
-  // Composants d'affichage (badges)
-  const ClientDisplay = ({ partner }) => {
-    if (!partner) return <span className="text-gray-400 text-xs">—</span>;
-    return (
-      <div className="text-xs leading-tight">
-        <div className="font-medium truncate max-w-[130px]">{partner.displayName || partner.name || 'Client'}</div>
-        {partner.email && <div className="text-gray-400 text-[10px] truncate max-w-[130px]">{partner.email}</div>}
-      </div>
-    );
-  };
-
-  const StateBadge = ({ state }) => {
-    const config = {
-      draft: { text: 'Devis', cls: 'bg-amber-100 text-amber-700' },
-      sent: { text: 'Envoyé', cls: 'bg-blue-100 text-blue-700' },
-      sale: { text: 'Confirmé', cls: 'bg-emerald-100 text-emerald-700' },
-      done: { text: 'Terminé', cls: 'bg-gray-100 text-gray-700' },
-      cancel: { text: 'Annulé', cls: 'bg-red-100 text-red-700' }
-    }[state] || { text: state || 'Inconnu', cls: 'bg-gray-100 text-gray-700' };
-    return (
-      <span className={`inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-medium ${config.cls}`}>
-        {config.text}
-      </span>
-    );
-  };
-
-  const InvoiceStatusBadge = ({ status }) => {
-    const config = {
-      no: { text: 'Non facturé', cls: 'bg-gray-100 text-gray-700' },
-      to_invoice: { text: 'À facturer', cls: 'bg-yellow-100 text-yellow-700' },
-      invoiced: { text: 'Facturé', cls: 'bg-green-100 text-green-700' }
-    }[status] || { text: status || '—', cls: 'bg-gray-100 text-gray-700' };
-    return (
-      <span className={`inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-medium ${config.cls}`}>
-        {config.text}
-      </span>
-    );
-  };
-
-  const DeliveryStatusBadge = ({ status }) => {
-    const config = {
-      no: { text: 'Non livré', cls: 'bg-gray-100 text-gray-700' },
-      partial: { text: 'Partiel', cls: 'bg-yellow-100 text-yellow-700' },
-      full: { text: 'Livré', cls: 'bg-green-100 text-green-700' }
-    }[status] || { text: status || '—', cls: 'bg-gray-100 text-gray-700' };
-    return (
-      <span className={`inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-medium ${config.cls}`}>
-        {config.text}
-      </span>
-    );
-  };
-
-  // La vue IrUiView contrôle l’ordre, les libellés et les widgets de la liste.
-  const baseColumns = [
-    { id: 'date_order', fieldName: 'date_order', label: 'Date', width: '85px', value: (order) => order.date_order, render: (order) => formatDate(order.date_order) },
-    { id: 'name', fieldName: 'name', label: 'N° Commande', width: '130px', value: (order) => order.name, render: (order) => order.name || '—' },
-    { id: 'client', fieldName: 'partner_id', label: 'Client', width: '140px', value: (order) => order.partner_detail || order.partner_id, render: (order) => <ClientDisplay partner={order.partner_detail} /> },
-    { id: 'client_order_ref', fieldName: 'client_order_ref', label: 'Réf. Client', width: '90px', value: (order) => order.client_order_ref, render: (order) => order.client_order_ref || '—' },
-    { id: 'team', fieldName: 'team_id', label: 'Équipe', width: '100px', value: (order) => order.team_detail || order.team_id, render: (order) => order.team_detail?.name || order.team_name || '—' },
-    { id: 'amount_untaxed', fieldName: 'amount_untaxed', label: 'HT', width: '90px', align: 'right', value: (order) => order.amount_untaxed, render: (order) => <>{formatAmount(order.amount_untaxed)} <span className="ml-1 text-[10px] text-gray-400">{getCurrencyCode(order)}</span></> },
-    { id: 'amount_total', fieldName: 'amount_total', label: 'TTC', width: '90px', align: 'right', value: (order) => order.amount_total, render: (order) => <>{formatAmount(order.amount_total)} <span className="ml-1 text-[10px] text-gray-400">{getCurrencyCode(order)}</span></> },
-    { id: 'state', fieldName: 'state', label: 'État', width: '85px', value: (order) => order.state, render: (order) => <StateBadge state={order.state} /> },
-    { id: 'invoice_status', fieldName: 'invoice_status', label: 'Facturation', width: '90px', value: (order) => order.invoice_status, render: (order) => <InvoiceStatusBadge status={order.invoice_status} /> },
-    { id: 'delivery_status', fieldName: 'delivery_status', label: 'Livraison', width: '80px', value: (order) => order.delivery_status, render: (order) => <DeliveryStatusBadge status={order.delivery_status} /> },
-  ];
-  const columns = applyConfiguredListColumns(baseColumns, configuredList?.fields, {
-    partner_id: 'client',
-    team_id: 'team',
-  });
-  const displayedColumns = columns.filter((column) => visibleColumns[column.id] !== false);
-
-  const getCurrencyCode = (order) => {
-    if (order.currency_detail?.code) return order.currency_detail.code;
-    if (order.currency_id && currenciesMap[order.currency_id]) return currenciesMap[order.currency_id].code;
-    return 'XOF';
-  };
-
-  const formatDate = (dateString) => {
-    if (!dateString) return '—';
-    return new Date(dateString).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' });
-  };
-
-  const renderOrderCell = (column, order) => {
-    const value = column.value ? column.value(order) : order[column.fieldName || column.id];
-    return column.metadataField?.widget
-      ? <MetadataFieldDisplay value={value} field={column.metadataField} entity={activeEntity} record={order} />
-      : column.render ? column.render(order) : (value ?? '—');
-  };
-
-  // Rendu : Message si pas d'entité (mais sans bloquer)
-  if (!activeEntity && !loading) {
-    return (
-      <div className="min-h-screen bg-gray-50 p-4">
-        <div className="max-w-7xl mx-auto bg-white border border-gray-300">
-          <div className="border-b border-gray-300 px-4 py-3">
-            <div className="text-lg font-bold text-gray-900">Commandes Client</div>
-          </div>
-          <div className="p-8">
-            <div className="bg-yellow-50 border border-yellow-200 rounded p-6 text-center">
-              <FiAlertCircle className="text-yellow-600 mx-auto mb-3" size={32} />
-              <p className="text-yellow-800 font-medium text-lg mb-3">Aucune entité sélectionnée</p>
-              <p className="text-sm text-gray-600 mb-4">Veuillez sélectionner une entité pour voir les commandes.</p>
-              <button
-                onClick={() => navigate('/select-entite')}
-                className="px-4 py-2 bg-violet-600 text-white text-sm rounded hover:bg-violet-700"
-              >
-                Sélectionner une entité
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  if (loading && orders.length === 0) {
-    return (
-      <div className="min-h-screen bg-gray-50 p-4">
-        <div className="max-w-7xl mx-auto bg-white border border-gray-300">
-          <div className="border-b border-gray-300 px-4 py-3">
-            <div className="text-lg font-bold text-gray-900">Commandes Client</div>
-          </div>
-          <div className="p-8 flex items-center justify-center">
-            <div className="text-center">
-              <div className="w-8 h-8 border-2 border-violet-600 border-t-transparent rounded-full animate-spin mx-auto"></div>
-              <p className="mt-4 text-gray-600 text-sm">Chargement...</p>
-            </div>
-          </div>
-        </div>
-      </div>
-    );
-  }
+  }, [activeEntity, loadData, selectedOrderIds]);
 
   return (
-    <div className="min-h-screen bg-gray-50 p-4">
-      <div className="max-w-full mx-auto bg-white border border-gray-300">
-        
-        {/* En-tête */}
-        <div className="border-b border-gray-300 px-4 py-2">
-          <div className="flex items-center justify-between gap-4">
-            <div className="flex items-center gap-3 flex-shrink-0">
-              <Tooltip text="Créer une nouvelle commande">
-                <button
-                  onClick={() => navigate('/vente/commandes/create')}
-                  className="h-8 px-3 bg-violet-600 text-white text-xs font-medium hover:bg-violet-700 hover:scale-105 transition-all duration-200 rounded flex items-center gap-1"
-                >
-                  <FiPlus size={12} /> Nouvelle commande
-                </button>
-              </Tooltip>
-              <Tooltip text="Actualiser la liste">
-                <h1 
-                  className="text-lg font-bold text-gray-900 cursor-pointer hover:text-violet-600 hover:scale-105 transition-all duration-200"
-                  onClick={loadData}
-                >
-                  Commandes Client
-                </h1>
-              </Tooltip>
-              
-              {/* Menu Actions */}
-              <div className="relative" ref={actionsMenuRef}>
-                <Tooltip text="Menu des actions">
-                  <button
-                    onClick={() => setShowActionsMenu(!showActionsMenu)}
-                    className="w-8 h-8 rounded-full border border-gray-300 text-gray-700 hover:bg-gray-50 hover:scale-110 hover:shadow-md active:scale-90 transition-all duration-200 flex items-center justify-center"
-                  >
-                    <FiSettings size={14} />
-                  </button>
-                </Tooltip>
-                {showActionsMenu && (
-                  <div className="absolute left-0 mt-1 w-48 bg-white border border-gray-300 shadow-lg rounded z-50">
-                    <Tooltip text="Dupliquer les commandes sélectionnées" position="right">
-                      <button onClick={handleDuplicate} className="w-full px-3 py-2 text-xs text-left hover:bg-gray-50 flex items-center gap-2">
-                        <FiCopy size={12} /> Dupliquer
-                      </button>
-                    </Tooltip>
-                    <Tooltip text="Supprimer les commandes sélectionnées" position="right">
-                      <button onClick={handleDelete} className="w-full px-3 py-2 text-xs text-left hover:bg-red-50 hover:text-red-600 flex items-center gap-2">
-                        <FiTrash2 size={12} /> Supprimer
-                      </button>
-                    </Tooltip>
-                  </div>
-                )}
-              </div>
-            </div>
-            
-            {/* Barre de recherche */}
-            <div className="flex-1 flex justify-center">
-              <div className="relative w-full max-w-2xl">
-                <div className="flex items-center flex-wrap border border-gray-300 rounded bg-white min-h-[38px] p-1">
-                  {activeFilters.map((filter, index) => {
-                    let displayText = '';
-                    let displayColor = '';
-                    switch (filter.field) {
-                      case 'recherche': displayText = filter.value; displayColor = 'bg-blue-100 text-blue-700'; break;
-                      case 'state':
-                        const stateLabels = { draft: 'Devis', sent: 'Envoyé', sale: 'Confirmé', done: 'Terminé', cancel: 'Annulé' };
-                        displayText = `État: ${stateLabels[filter.value] || filter.value}`;
-                        displayColor = filter.value === 'sale' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700';
-                        break;
-                      case 'invoice_status':
-                        const invLabels = { no: 'Non facturé', to_invoice: 'À facturer', invoiced: 'Facturé' };
-                        displayText = `Facturation: ${invLabels[filter.value] || filter.value}`;
-                        displayColor = filter.value === 'invoiced' ? 'bg-green-100 text-green-700' : 'bg-yellow-100 text-yellow-700';
-                        break;
-                      case 'delivery_status':
-                        const delLabels = { no: 'Non livré', partial: 'Partiel', full: 'Livré' };
-                        displayText = `Livraison: ${delLabels[filter.value] || filter.value}`;
-                        displayColor = filter.value === 'full' ? 'bg-green-100 text-green-700' : 'bg-yellow-100 text-yellow-700';
-                        break;
-                      case 'client': displayText = `Client: ${filter.value}`; displayColor = 'bg-gray-100 text-gray-700'; break;
-                      default: displayText = `${filter.field}: ${filter.value}`; displayColor = 'bg-gray-100 text-gray-700';
-                    }
-                    return (
-                      <span key={index} className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs ${displayColor} m-0.5`}>
-                        {displayText}
-                        <button onClick={() => removeFilter(index)} className="hover:text-red-600"><FiX size={10} /></button>
-                      </span>
-                    );
-                  })}
-                  <input
-                    type="text"
-                    value={searchText}
-                    onChange={(e) => setSearchText(e.target.value)}
-                    onKeyDown={(e) => { if (e.key === 'Enter') addSearchAsFilter(); }}
-                    placeholder="Rechercher..."
-                    className="flex-1 px-2 py-1 text-sm focus:outline-none min-w-[120px]"
-                  />
-                  <div className="relative" ref={filterMenuRef}>
-                    <Tooltip text="Ajouter un filtre">
-                      <button
-                        onClick={() => setShowFilterMenu(!showFilterMenu)}
-                        className={`p-1.5 rounded hover:bg-gray-100 ${showFilterMenu ? 'bg-gray-100' : ''}`}
-                      >
-                        <FiFilter size={14} className={activeFilters.length > 0 ? 'text-violet-600' : 'text-gray-400'} />
-                      </button>
-                    </Tooltip>
-                    {showFilterMenu && (
-                      <div className="absolute right-0 mt-1 w-64 bg-white border border-gray-300 shadow-lg rounded z-50">
-                        <div className="p-2 border-b border-gray-200">
-                          <p className="text-xs font-medium text-gray-700 mb-2">Ajouter un filtre</p>
-                          <div className="space-y-2">
-                            <button onClick={() => addFilter('state', 'draft')} className="w-full text-left text-xs px-2 py-1 hover:bg-gray-100 rounded flex items-center gap-2">
-                              <span className="w-20">État</span><span className="text-amber-600">= Devis</span>
-                            </button>
-                            <button onClick={() => addFilter('state', 'sale')} className="w-full text-left text-xs px-2 py-1 hover:bg-gray-100 rounded flex items-center gap-2">
-                              <span className="w-20">État</span><span className="text-emerald-600">= Confirmé</span>
-                            </button>
-                            <button onClick={() => addFilter('invoice_status', 'to_invoice')} className="w-full text-left text-xs px-2 py-1 hover:bg-gray-100 rounded flex items-center gap-2">
-                              <span className="w-20">Facturation</span><span className="text-yellow-600">= À facturer</span>
-                            </button>
-                            <button onClick={() => addFilter('invoice_status', 'invoiced')} className="w-full text-left text-xs px-2 py-1 hover:bg-gray-100 rounded flex items-center gap-2">
-                              <span className="w-20">Facturation</span><span className="text-green-600">= Facturé</span>
-                            </button>
-                            <button onClick={() => addFilter('delivery_status', 'full')} className="w-full text-left text-xs px-2 py-1 hover:bg-gray-100 rounded flex items-center gap-2">
-                              <span className="w-20">Livraison</span><span className="text-green-600">= Livré</span>
-                            </button>
-                          </div>
-                        </div>
-                        <div className="p-2">
-                          <p className="text-xs font-medium text-gray-700 mb-2">Client</p>
-                          <div className="max-h-40 overflow-y-auto">
-                            {partnerList.slice(0, 10).map((partner, idx) => (
-                              <button key={idx} onClick={() => addFilter('client', partner)} className="w-full text-left text-xs px-2 py-1 hover:bg-gray-100 rounded truncate">
-                                {partner}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                        {activeFilters.length > 0 && (
-                          <div className="p-2 border-t border-gray-200">
-                            <button onClick={clearAllFilters} className="w-full text-xs text-red-600 hover:text-red-700 text-center py-1">
-                              Effacer tous les filtres
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-            </div>
-            
-            <div className="flex items-center gap-2 flex-shrink-0">
-              <span className="text-xs text-gray-500">Afficher</span>
-              <SomaneSelect
-                value={itemsPerPage}
-                onChange={(e) => setItemsPerPage(Number(e.target.value))}
-                className="h-8 px-2 border border-gray-300 rounded text-xs focus:outline-none focus:ring-1 focus:ring-violet-500"
-              >
-                <option value={10}>10</option>
-                <option value={15}>15</option>
-                <option value={25}>25</option>
-                <option value={50}>50</option>
-              </SomaneSelect>
-              <span className="text-xs text-gray-500">lignes</span>
-            </div>
-          </div>
-        </div>
-
-        {/* Actions groupées */}
-        {selectedOrderIds.length > 0 && (
-          <div className="border-b border-gray-300 px-4 py-2 bg-gray-50 flex items-center gap-2">
-            <span className="text-xs text-gray-600">{selectedOrderIds.length} commande(s) sélectionnée(s)</span>
-            <Tooltip text="Confirmer les commandes sélectionnées">
-              <button onClick={handleBulkConfirm} className="h-6 px-2 bg-emerald-600 text-white text-xs hover:bg-emerald-700 rounded">
-                Confirmer
-              </button>
-            </Tooltip>
-            <Tooltip text="Annuler les commandes sélectionnées">
-              <button onClick={handleBulkCancel} className="h-6 px-2 bg-red-600 text-white text-xs hover:bg-red-700 rounded">
-                Annuler
-              </button>
-            </Tooltip>
-          </div>
-        )}
-
-        {/* Tableau */}
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-sm">
-            <thead>
-              <tr className="bg-gray-100 border-b border-gray-300">
-                <th className="border-r border-gray-300 px-2 py-1.5 w-8 text-center">
-                  <input
-                    type="checkbox"
-                    checked={selectedOrderIds.length === paginatedOrders.length && paginatedOrders.length > 0}
-                    onChange={(e) => setSelectedOrderIds(e.target.checked ? paginatedOrders.map(o => o.id) : [])}
-                    className="w-3.5 h-3.5 cursor-pointer"
-                  />
-                </th>
-                {displayedColumns.map((column) => (
-                  <th key={column.id} style={{ minWidth: column.width || '85px' }} className={`border-r border-gray-300 px-2 py-1.5 text-xs font-medium text-gray-700 cursor-pointer hover:bg-gray-200 ${column.align === 'right' ? 'text-right' : 'text-left'}`} onClick={() => handleSort(column.sortField || column.id)}>
-                    <div className={`flex items-center gap-1 ${column.align === 'right' ? 'justify-end' : ''}`}><span>{column.label}</span><SortIcon column={column.sortField || column.id} sortColumn={sortColumn} sortDirection={sortDirection} /></div>
-                  </th>
-                ))}
-                {/* Menu colonnes */}
-                <th className="border-l border-gray-300 px-2 py-1.5 w-10 text-center">
-                  <Tooltip text="Choisir les colonnes à afficher">
-                    <button
-                      className="columns-menu-button p-1 rounded hover:bg-gray-200"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        const rect = e.currentTarget.getBoundingClientRect();
-                        setColumnsMenuPosition({ top: rect.bottom + window.scrollY + 5, left: rect.right - 200 });
-                        setShowColumnsMenu(!showColumnsMenu);
-                      }}
-                    >
-                      <FiMoreHorizontal size={16} className="text-gray-500" />
-                    </button>
-                  </Tooltip>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {error ? (
-                <tr><td colSpan={Object.values(visibleColumns).filter(v => v).length + 2} className="border border-gray-300 p-4 text-center text-red-600 text-sm">{error}</td></tr>
-              ) : paginatedOrders.length === 0 ? (
-                <tr><td colSpan={Object.values(visibleColumns).filter(v => v).length + 2} className="border border-gray-300 p-8 text-center text-gray-500 text-sm">{activeFilters.length > 0 ? 'Aucun résultat pour ces filtres' : 'Aucune commande client'}</td></tr>
-              ) : (
-                paginatedOrders.map((order) => (
-                  <tr
-                    key={order.id}
-                    className={`hover:bg-gray-50 cursor-pointer transition-colors ${activeRowId === order.id ? 'bg-violet-50' : ''}`}
-                    onClick={() => setActiveRowId(order.id)}
-                    onDoubleClick={() => navigate(`/vente/commandes/${order.id}`)}
-                  >
-                    <td className="border border-gray-300 px-2 py-1.5 text-center" onClick={(e) => e.stopPropagation()}>
-                      <input
-                        type="checkbox"
-                        checked={selectedOrderIds.includes(order.id)}
-                        onChange={(e) => {
-                          if (e.target.checked) setSelectedOrderIds([...selectedOrderIds, order.id]);
-                          else setSelectedOrderIds(selectedOrderIds.filter(id => id !== order.id));
-                        }}
-                        className="w-3.5 h-3.5 cursor-pointer"
-                      />
-                    </td>
-                    {displayedColumns.map((column) => (
-                      <td key={column.id} className={`border border-gray-300 px-2 py-1.5 text-xs ${column.align === 'right' ? 'text-right' : 'text-gray-700'} ${column.id === 'amount_total' ? 'font-medium text-violet-600' : ''}`}>
-                        {renderOrderCell(column, order)}
-                      </td>
-                    ))}
-                    <td className="border border-gray-300 px-2 py-1.5"></td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        {/* Menu colonnes flottant */}
-        {showColumnsMenu && (
-          <div id="columns-menu" className="fixed bg-white border border-gray-300 shadow-lg rounded z-50" style={{ top: columnsMenuPosition.top, left: columnsMenuPosition.left, width: '200px' }}>
-            <div className="p-2 border-b border-gray-200">
-              <p className="text-xs font-medium text-gray-700 mb-2">Colonnes à afficher</p>
-              {columns.map(col => (
-                <label key={col.id} className="flex items-center gap-2 py-1 px-2 hover:bg-gray-50 rounded cursor-pointer">
-                  <input type="checkbox" checked={visibleColumns[col.id]} onChange={() => setVisibleColumns({ ...visibleColumns, [col.id]: !visibleColumns[col.id] })} className="w-3.5 h-3.5 cursor-pointer" />
-                  <span className="text-xs">{col.label}</span>
-                </label>
-              ))}
-            </div>
-            <div className="p-2">
-              <button onClick={() => { const all = {}; columns.forEach(c => all[c.id] = true); setVisibleColumns(all); }} className="w-full text-xs text-violet-600 hover:text-violet-700 text-center py-1">
-                Tout afficher
-              </button>
-              <button onClick={() => { const all = {}; columns.forEach(c => all[c.id] = false); setVisibleColumns(all); }} className="w-full text-xs text-gray-500 hover:text-gray-600 text-center py-1">
-                Tout masquer
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Pagination */}
-        {totalPages > 1 && (
-          <div className="border-t border-gray-300 px-4 py-2 flex items-center justify-between">
-            <div className="text-xs text-gray-500">Page {currentPage} sur {totalPages}</div>
-            <div className="flex items-center gap-1">
-              <button onClick={() => setCurrentPage(1)} disabled={currentPage === 1} className="p-1 rounded hover:bg-gray-100 disabled:opacity-50"><FiChevronsLeft size={14} /></button>
-              <button onClick={() => setCurrentPage(p => Math.max(1, p - 1))} disabled={currentPage === 1} className="p-1 rounded hover:bg-gray-100 disabled:opacity-50"><FiChevronLeft size={14} /></button>
-              <span className="px-2 text-xs text-gray-700">{currentPage} / {totalPages}</span>
-              <button onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))} disabled={currentPage === totalPages} className="p-1 rounded hover:bg-gray-100 disabled:opacity-50"><FiChevronRight size={14} /></button>
-              <button onClick={() => setCurrentPage(totalPages)} disabled={currentPage === totalPages} className="p-1 rounded hover:bg-gray-100 disabled:opacity-50"><FiChevronsRight size={14} /></button>
-            </div>
-          </div>
-        )}
-      </div>
-    </div>
+    <UnifiedIndexPage
+      title="Commandes clients"
+      modelName={MODEL_NAME}
+      memoryKey={MEMORY_KEY}
+      rows={filteredOrders}
+      rowKey="id"
+      columns={columns}
+      loading={loading}
+      error={error}
+      onDismissError={() => setError('')}
+      emptyText={activeFilters.length || search ? 'Aucune commande ne correspond aux filtres.' : 'Aucune commande client.'}
+      searchValue={search}
+      onSearchChange={setSearch}
+      searchPlaceholder="Rechercher une commande, un client, une référence..."
+      filterChips={filterChips}
+      onRemoveFilterChip={removeFilterChip}
+      renderFilters={renderFilters}
+      primaryAction={{
+        label: 'Nouvelle commande',
+        icon: <FiPlus size={14} />,
+        onClick: () => navigate('/vente/commandes/create'),
+      }}
+      trailingActions={[
+        { id: 'refresh', label: 'Actualiser', icon: <FiRefreshCw size={14} />, onClick: loadData },
+      ]}
+      selectedRowKeys={selectedOrderIds}
+      onSelectionChange={setSelectedOrderIds}
+      selectionActions={[
+        { id: 'confirm', label: 'Confirmer', onClick: handleBulkConfirm },
+        { id: 'cancel', label: 'Annuler les commandes', variant: 'secondary', onClick: handleBulkCancel },
+        { id: 'delete', label: 'Supprimer', variant: 'danger', onClick: handleDelete },
+      ]}
+      renderSelectionSummary={(rows) => <span>{rows.length} commande(s) sélectionnée(s)</span>}
+      defaultVisibleColumnIds={DEFAULT_COLUMNS}
+      defaultSortColumn="date_order"
+      defaultSortDirection="desc"
+      defaultPageSize={15}
+      pageSizeOptions={[10, 15, 25, 50]}
+      onRowClick={(order) => setActiveRowId(order.id)}
+      onRowDoubleClick={(order) => navigate(`/vente/commandes/${order.id}`)}
+      getRowClassName={(order) => (activeRowId === order.id ? 'is-selected' : '')}
+      footerText={`${filteredOrders.length} commande(s)`}
+    />
   );
 }

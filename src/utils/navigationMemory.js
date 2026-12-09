@@ -1,12 +1,24 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { businessContextStorageKey, registerBusinessCacheClearer } from '../services/businessCacheScope';
 
 const STORAGE_PREFIX = 'somane:compta:memory';
-const RETURN_CONTEXT_KEY = `${STORAGE_PREFIX}:return-context`;
 const DEFAULT_TTL_MS = 24 * 60 * 60 * 1000;
 
 const now = () => Date.now();
 
-const makeStorageKey = (key) => `${STORAGE_PREFIX}:${key}`;
+const makeStorageKey = (key) => businessContextStorageKey(STORAGE_PREFIX, key);
+const scopedReturnContextKey = () => businessContextStorageKey(STORAGE_PREFIX, 'return-context');
+
+registerBusinessCacheClearer(() => {
+  try {
+    const keys = [];
+    for (let index = 0; index < sessionStorage.length; index += 1) {
+      const key = sessionStorage.key(index);
+      if (key?.startsWith(`${STORAGE_PREFIX}:`)) keys.push(key);
+    }
+    keys.forEach((key) => sessionStorage.removeItem(key));
+  } catch {}
+});
 
 const safeParse = (value, fallback = null) => {
   try {
@@ -65,7 +77,7 @@ export const navigationMemory = {
       createdAt: now(),
     };
     try {
-      sessionStorage.setItem(RETURN_CONTEXT_KEY, JSON.stringify(normalized));
+      sessionStorage.setItem(scopedReturnContextKey(), JSON.stringify(normalized));
     } catch (error) {
       console.warn('[navigationMemory] Impossible de sauvegarder le contexte de retour', error);
     }
@@ -74,7 +86,7 @@ export const navigationMemory = {
 
   getReturnContext() {
     try {
-      return safeParse(sessionStorage.getItem(RETURN_CONTEXT_KEY), null);
+      return safeParse(sessionStorage.getItem(scopedReturnContextKey()), null);
     } catch {
       return null;
     }
@@ -83,14 +95,14 @@ export const navigationMemory = {
   consumeReturnContext() {
     const context = navigationMemory.getReturnContext();
     try {
-      sessionStorage.removeItem(RETURN_CONTEXT_KEY);
+      sessionStorage.removeItem(scopedReturnContextKey());
     } catch {}
     return context;
   },
 
   clearReturnContext() {
     try {
-      sessionStorage.removeItem(RETURN_CONTEXT_KEY);
+      sessionStorage.removeItem(scopedReturnContextKey());
     } catch {}
   },
 };

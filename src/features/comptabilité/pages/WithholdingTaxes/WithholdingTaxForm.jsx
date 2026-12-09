@@ -14,6 +14,7 @@ import {
 import UnifiedFormPage from '../../../../components/UnifiedFormPage';
 import { useEntity } from '../../../../context/EntityContext';
 import { apiClient } from '../../../../services/apiClient';
+import { businessCacheKey } from '../../../../services/businessCacheScope';
 import SomaneSelect from '../../../../components/SomaneSelect';
 
 const MESSAGE_DURATION = 15000;
@@ -75,7 +76,7 @@ const joinLabel = (code, name) => [code, name].filter(Boolean).join(' - ');
 
 const readCache = (key, fallback) => {
   try {
-    const value = sessionStorage.getItem(key);
+    const value = sessionStorage.getItem(businessCacheKey(key));
     return value ? JSON.parse(value) : fallback;
   } catch {
     return fallback;
@@ -84,7 +85,7 @@ const readCache = (key, fallback) => {
 
 const writeCache = (key, value) => {
   try {
-    sessionStorage.setItem(key, JSON.stringify(value));
+    sessionStorage.setItem(businessCacheKey(key), JSON.stringify(value));
   } catch {}
 };
 
@@ -695,7 +696,7 @@ export default function WithholdingTaxForm({ mode = 'create' }) {
     if (!recordId || !window.confirm(`Supprimer la retenue « ${form.name} » ?`)) return;
     try {
       await apiClient.delete(`/compta/withholding-taxes/${recordId}/`);
-      sessionStorage.removeItem(`${RECORD_CACHE_PREFIX}${recordId}`);
+      sessionStorage.removeItem(businessCacheKey(`${RECORD_CACHE_PREFIX}${recordId}`));
       navigate('/comptabilite/withholding-taxes', { replace: true });
     } catch (error) {
       setFeedback({ type: 'error', message: getErrorMessage(error, 'Impossible de supprimer cette retenue.') });

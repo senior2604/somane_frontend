@@ -30,6 +30,16 @@
   --somane-info-light: #DBEAFE;
   --somane-info-dark: #1E40AF;
 
+  --somane-chart-grid: #E2E8F0;
+  --somane-chart-series-1: #2563EB;
+  --somane-chart-series-2: #0D9488;
+  --somane-chart-series-3: #D97706;
+  --somane-chart-series-4: #7C3AED;
+  --somane-chart-series-5: #DB2777;
+  --somane-chart-series-6: #0891B2;
+  --somane-chart-series-7: #65A30D;
+  --somane-chart-series-8: #475569;
+
   --somane-bg: #F8FAFC;
   --somane-bg-rgb: 248 250 252;
   --somane-bg-elevated: #FFFFFF;
@@ -68,6 +78,9 @@
   --somane-border-rgb: 226 232 240;
   --somane-border-strong: #CBD5E1;
   --somane-border-focus: #2563EB;
+  --somane-scrollbar-size: 5px;
+  --somane-scrollbar-thumb: #94A3B8;
+  --somane-scrollbar-thumb-hover: #64748B;
 
   --somane-neutral-50-rgb: 248 250 252;
   --somane-neutral-100-rgb: 241 245 249;
@@ -102,6 +115,7 @@
   --somane-control-height: 36px;
   --somane-control-height-lg: 42px;
   --somane-list-search-max-width: clamp(320px, 25vw, 420px);
+  --somane-list-pagination-width: 124.8px;
   /* Canonical responsive thresholds; mirror these values in @media rules. */
   --somane-breakpoint-mobile: 520px;
   --somane-breakpoint-tablet: 760px;
@@ -188,7 +202,7 @@
   --somane-header-height: 64px;
   --somane-page-header-height: 58px;
   --somane-content-padding: 24px;
-  --somane-z-dropdown: 1000;
+  --somane-z-dropdown: 1030;
   --somane-z-sticky: 1020;
   --somane-z-modal: 1050;
   --somane-z-toast: 1080;
@@ -306,9 +320,10 @@ html[data-density="comfortable"] {
 html[data-density="standard"] { --somane-density-scale: 1; }
 
 html[data-contrast="high"] {
-  --somane-border: color-mix(in srgb, var(--somane-text) 55%, var(--somane-bg));
+  --somane-border: color-mix(in srgb, var(--somane-text) 65%, var(--somane-bg));
   --somane-border-strong: var(--somane-text);
   --somane-text-secondary: color-mix(in srgb, var(--somane-text) 82%, var(--somane-bg));
+  --somane-text-muted: color-mix(in srgb, var(--somane-text) 72%, var(--somane-bg));
   --somane-shadow-focus: 0 0 0 3px color-mix(in srgb, var(--somane-primary) 45%, transparent);
   --somane-focus-ring-width: 3px;
   --somane-focus-ring-offset: 3px;
@@ -332,6 +347,8 @@ html[data-contrast="high"] {
   --somane-border: #334155;
   --somane-border-rgb: 51 65 85;
   --somane-border-strong: #475569;
+  --somane-scrollbar-thumb: #64748B;
+  --somane-scrollbar-thumb-hover: #94A3B8;
   --somane-neutral-50-rgb: 15 23 42;
   --somane-neutral-100-rgb: 30 41 59;
   --somane-neutral-200-rgb: 51 65 85;
@@ -359,6 +376,15 @@ html[data-contrast="high"] {
   --somane-warning-light: #78350F;
   --somane-danger-light: #7F1D1D;
   --somane-info-light: #1E3A8A;
+  --somane-chart-grid: #334155;
+  --somane-chart-series-1: #60A5FA;
+  --somane-chart-series-2: #2DD4BF;
+  --somane-chart-series-3: #FBBF24;
+  --somane-chart-series-4: #A78BFA;
+  --somane-chart-series-5: #F472B6;
+  --somane-chart-series-6: #22D3EE;
+  --somane-chart-series-7: #A3E635;
+  --somane-chart-series-8: #CBD5E1;
   --somane-shadow-xs: 0 1px 2px rgb(0 0 0 / 30%);
   --somane-shadow-sm: 0 1px 3px rgb(0 0 0 / 40%);
   --somane-shadow-md: 0 4px 12px rgb(0 0 0 / 50%);

@@ -1,6 +1,7 @@
 // src/features/comptabilite/pages/PositionsFiscales/Index.jsx
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import {
   FiCheck,
@@ -11,13 +12,14 @@ import {
   FiX,
 } from 'react-icons/fi';
 import UnifiedIndexPage from '../../../../components/UnifiedIndexPage';
+import { fiscalPositionsIndex } from '../../../../entities/accounting/lot2Indexes';
 import { useUi } from '../../../../context/UiContext';
 import { useEntity } from '../../../../context/EntityContext';
 import { apiClient } from '../../../../services/apiClient';
 import { applyConfiguredListColumns, getConfiguredModelView } from '../../../../services/metadataViews';
+import { resolveResourceDataPlan, setResourceRows } from '../../../../services/resolveDataPlan';
 
 const MEMORY_KEY = 'comptabilite:positions-fiscales:index';
-const CACHE_PREFIX = 'comptabilite:positions-fiscales:cache:';
 const DEFAULT_COLUMNS = [
   'nom',
   'pays',
@@ -27,14 +29,6 @@ const DEFAULT_COLUMNS = [
   'priorite',
   'statut',
 ];
-
-const asArray = (payload) => {
-  const value = payload?.data ?? payload;
-  if (Array.isArray(value)) return value;
-  if (Array.isArray(value?.results)) return value.results;
-  if (Array.isArray(value?.data)) return value.data;
-  return [];
-};
 
 const resolveId = (value) => {
   if (value === null || value === undefined || value === '') return null;
@@ -58,22 +52,6 @@ const getErrorMessage = (error, fallback) => {
     if (value) return String(value);
   }
   return error?.message || fallback;
-};
-
-const readCache = (key) => {
-  try {
-    return asArray(JSON.parse(sessionStorage.getItem(key) || '[]'));
-  } catch (_error) {
-    return [];
-  }
-};
-
-const writeCache = (key, rows) => {
-  try {
-    sessionStorage.setItem(key, JSON.stringify(rows));
-  } catch (_error) {
-    // Cache facultatif.
-  }
 };
 
 function StatusBadge({ active }) {
@@ -111,13 +89,17 @@ export default function PositionsFiscalesIndex() {
   );
   const { activeEntity } = useEntity();
   const companyId = activeEntity?.id;
-  const cacheKey = `${CACHE_PREFIX}${companyId || 'none'}`;
-  const requestRef = useRef(0);
-
-  const [positions, setPositions] = useState(() => readCache(cacheKey));
-  const [countries, setCountries] = useState({});
-  const [entities, setEntities] = useState({});
-  const [loading, setLoading] = useState(() => readCache(cacheKey).length === 0);
+  const dataParams = useMemo(() => ({ company: companyId || undefined, company_id: companyId || undefined, page_size: 500 }), [companyId]);
+  const positionsQuery = useQuery(resolveResourceDataPlan('accounting.fiscal-positions', { entityId: companyId, params: dataParams }));
+  const countriesQuery = useQuery(resolveResourceDataPlan('core.countries', { entityId: companyId, params: { page_size: 500 } }));
+  const entitiesQuery = useQuery(resolveResourceDataPlan('core.entities', { entityId: companyId, params: { page_size: 500 } }));
+  const positions = (positionsQuery.data?.rows || []).filter((position) => (
+    !position.company || String(resolveId(position.company)) === String(companyId)
+  ));
+  const countries = useMemo(() => Object.fromEntries((countriesQuery.data?.rows || []).map((item) => [String(item.id), item])), [countriesQuery.data]);
+  const entities = useMemo(() => Object.fromEntries((entitiesQuery.data?.rows || []).map((item) => [String(item.id), item])), [entitiesQuery.data]);
+  const setPositions = useCallback((updater) => setResourceRows('accounting.fiscal-positions', updater, { entityId: companyId, params: dataParams }), [companyId, dataParams]);
+  const loading = positionsQuery.isLoading || (positionsQuery.isFetching && !positions.length);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [search, setSearch] = useState('');
@@ -127,71 +109,16 @@ export default function PositionsFiscalesIndex() {
   const [pageSize, setPageSize] = useState(25);
   const [visibleColumns, setVisibleColumns] = useState(DEFAULT_COLUMNS);
 
-  const loadLabels = useCallback(async () => {
-    const [countriesResult, entitiesResult] = await Promise.allSettled([
-      apiClient.get('/pays/', { params: { page_size: 500 } }),
-      apiClient.get('/entites/', { params: { page_size: 500 } }),
-    ]);
-
-    if (countriesResult.status === 'fulfilled') {
-      const map = {};
-      asArray(countriesResult.value).forEach((country) => { map[String(country.id)] = country; });
-      setCountries(map);
-    }
-    if (entitiesResult.status === 'fulfilled') {
-      const map = {};
-      asArray(entitiesResult.value).forEach((entity) => { map[String(entity.id)] = entity; });
-      setEntities(map);
-    }
-  }, []);
-
-  const loadPositions = useCallback(async ({ force = false } = {}) => {
-    if (!companyId) {
-      setPositions([]);
-      setLoading(false);
-      return;
-    }
-
-    const cached = readCache(cacheKey);
-    if (cached.length && !force) {
-      setPositions(cached);
-      setLoading(false);
-    } else if (!cached.length) {
-      setLoading(true);
-    }
-
-    const version = requestRef.current + 1;
-    requestRef.current = version;
+  const loadPositions = useCallback(async () => {
     setError('');
-
-    try {
-      const response = await apiClient.get('/compta/fiscal-positions/', {
-        params: { company: companyId, company_id: companyId, page_size: 500 },
-      });
-      if (version !== requestRef.current) return;
-      const rows = asArray(response).filter((position) => (
-        !position.company || String(resolveId(position.company)) === String(companyId)
-      ));
-      setPositions(rows);
-      writeCache(cacheKey, rows);
-    } catch (requestError) {
-      if (version !== requestRef.current) return;
-      if (!cached.length) setPositions([]);
-      setError(getErrorMessage(requestError, 'Impossible de charger les positions fiscales.'));
-    } finally {
-      if (version === requestRef.current) setLoading(false);
-    }
-  }, [cacheKey, companyId]);
+    const result = await positionsQuery.refetch();
+    if (result.error) setError(getErrorMessage(result.error, 'Impossible de charger les positions fiscales.'));
+  }, [positionsQuery]);
 
   useEffect(() => {
-    const cached = readCache(cacheKey);
-    setPositions(cached);
     setSelectedIds([]);
     setPage(1);
-    setLoading(Boolean(companyId) && cached.length === 0);
-    loadPositions();
-    loadLabels();
-  }, [cacheKey, companyId, loadLabels, loadPositions]);
+  }, [companyId]);
 
   const getCountry = useCallback((position) => {
     if (position.country && typeof position.country === 'object') return position.country;
@@ -494,15 +421,24 @@ export default function PositionsFiscalesIndex() {
 
   return (
     <UnifiedIndexPage
+      indexDefinition={fiscalPositionsIndex}
       title="Positions fiscales"
+      modelName="comptabilite.AccountFiscalPosition"
+      pageHeader={{ summary: [
+        { id: 'total', label: 'Positions', value: positions.length },
+        { id: 'active', label: 'Actives', value: positions.filter((position) => position.active !== false).length },
+        { id: 'auto', label: 'Application auto', value: positions.filter((position) => Boolean(position.auto_apply)).length },
+      ] }}
       memoryKey={MEMORY_KEY}
       memoryState={{ filters }}
       onRestoreMemoryState={restoreMemory}
+      favoriteState={{ filters }}
+      onApplyFavoriteState={(state) => { if (Array.isArray(state?.filters)) setFilters(state.filters); }}
       rows={activeEntity ? filteredPositions : []}
       columns={columns}
       rowKey="id"
       loading={loading && positions.length === 0}
-      error={!activeEntity ? 'Sélectionnez une entité pour afficher les positions fiscales.' : error}
+      error={!activeEntity ? 'Sélectionnez une entité pour afficher les positions fiscales.' : error || positionsQuery.error?.message || countriesQuery.error?.message || entitiesQuery.error?.message || ''}
       success={success}
       messageDuration={15000}
       onDismissError={() => setError('')}
@@ -517,7 +453,6 @@ export default function PositionsFiscalesIndex() {
         setPage(1);
       }}
       renderFilters={renderFilters}
-      filterPanelWidth={680}
       primaryAction={{
         label: 'Nouvelle position',
         icon: <FiPlus size={14} />,

@@ -1,16 +1,25 @@
 // src/features/comptabilite/pages/TaxGroups/Index.jsx
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { FiCopy, FiPlus, FiTrash2 } from 'react-icons/fi';
 import UnifiedIndexPage from '../../../../components/UnifiedIndexPage';
+import { taxGroupsIndex } from '../../../../entities/accounting/lot2Indexes';
+import {
+  FilterClear,
+  FilterOption,
+  FilterOptions,
+  FilterPanel,
+  FilterSection,
+} from '../../../../components/shared/FilterPanel';
 import { useEntity } from '../../../../context/EntityContext';
 import { useUi } from '../../../../context/UiContext';
 import { apiClient } from '../../../../services/apiClient';
 import { applyConfiguredListColumns, getConfiguredModelView } from '../../../../services/metadataViews';
+import { resolveResourceDataPlan, setResourceRows } from '../../../../services/resolveDataPlan';
 
 const MEMORY_KEY = 'comptabilite:groupes-taxes:index';
-const CACHE_PREFIX = 'comptabilite:groupes-taxes:cache:';
 const DEFAULT_COLUMNS = [
   'nom',
   'sequence',
@@ -20,14 +29,6 @@ const DEFAULT_COLUMNS = [
   'compte_acompte',
   'sous_total',
 ];
-
-const asArray = (payload) => {
-  const value = payload?.data ?? payload;
-  if (Array.isArray(value)) return value;
-  if (Array.isArray(value?.results)) return value.results;
-  if (Array.isArray(value?.data)) return value.data;
-  return [];
-};
 
 const resolveId = (value) => {
   if (value === null || value === undefined || value === '') return null;
@@ -56,22 +57,6 @@ const getErrorMessage = (error, fallback) => {
   return error?.message || fallback;
 };
 
-const readCache = (key) => {
-  try {
-    return asArray(JSON.parse(sessionStorage.getItem(key) || '[]'));
-  } catch (_error) {
-    return [];
-  }
-};
-
-const writeCache = (key, rows) => {
-  try {
-    sessionStorage.setItem(key, JSON.stringify(rows));
-  } catch (_error) {
-    // Le cache ne doit jamais bloquer l'interface.
-  }
-};
-
 export default function TaxGroupsIndex() {
   const navigate = useNavigate();
   const { activeEntity } = useEntity();
@@ -83,12 +68,13 @@ export default function TaxGroupsIndex() {
     [configuration],
   );
   const companyId = activeEntity?.id;
-  const cacheKey = `${CACHE_PREFIX}${companyId || 'global'}`;
-  const requestRef = useRef(0);
-
-  const [groups, setGroups] = useState(() => readCache(cacheKey));
-  const [countries, setCountries] = useState({});
-  const [loading, setLoading] = useState(() => readCache(cacheKey).length === 0);
+  const dataParams = useMemo(() => ({ company: companyId || undefined, page_size: 500 }), [companyId]);
+  const groupsQuery = useQuery(resolveResourceDataPlan('accounting.tax-groups', { entityId: companyId, params: dataParams }));
+  const countriesQuery = useQuery(resolveResourceDataPlan('core.countries', { entityId: companyId, params: { page_size: 500 } }));
+  const groups = groupsQuery.data?.rows || [];
+  const countries = useMemo(() => Object.fromEntries((countriesQuery.data?.rows || []).map((country) => [String(country.id), country])), [countriesQuery.data]);
+  const setGroups = useCallback((updater) => setResourceRows('accounting.tax-groups', updater, { entityId: companyId, params: dataParams }), [companyId, dataParams]);
+  const loading = groupsQuery.isLoading || (groupsQuery.isFetching && !groups.length);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [search, setSearch] = useState('');
@@ -98,62 +84,16 @@ export default function TaxGroupsIndex() {
   const [pageSize, setPageSize] = useState(25);
   const [visibleColumns, setVisibleColumns] = useState(DEFAULT_COLUMNS);
 
-  const loadCountries = useCallback(async () => {
-    try {
-      const response = await apiClient.get('/pays/', { params: { page_size: 500 } });
-      const map = {};
-      asArray(response).forEach((country) => { map[String(country.id)] = country; });
-      setCountries(map);
-    } catch (_error) {
-      // Le pays reste informatif.
-    }
-  }, []);
-
-  const loadGroups = useCallback(async ({ force = false } = {}) => {
-    if (!companyId) {
-      setGroups([]);
-      setLoading(false);
-      return;
-    }
-
-    const cached = readCache(cacheKey);
-    if (cached.length && !force) {
-      setGroups(cached);
-      setLoading(false);
-    } else if (!cached.length) {
-      setLoading(true);
-    }
-
-    const version = requestRef.current + 1;
-    requestRef.current = version;
+  const loadGroups = useCallback(async () => {
     setError('');
-
-    try {
-      const response = await apiClient.get('/compta/tax-groups/', {
-        params: { company: companyId, page_size: 500 },
-      });
-      if (version !== requestRef.current) return;
-      const rows = asArray(response);
-      setGroups(rows);
-      writeCache(cacheKey, rows);
-    } catch (requestError) {
-      if (version !== requestRef.current) return;
-      if (!cached.length) setGroups([]);
-      setError(getErrorMessage(requestError, 'Impossible de charger les groupes de taxes.'));
-    } finally {
-      if (version === requestRef.current) setLoading(false);
-    }
-  }, [cacheKey, companyId]);
+    const result = await groupsQuery.refetch();
+    if (result.error) setError(getErrorMessage(result.error, 'Impossible de charger les groupes de taxes.'));
+  }, [groupsQuery]);
 
   useEffect(() => {
-    const cached = readCache(cacheKey);
-    setGroups(cached);
     setSelectedIds([]);
     setPage(1);
-    setLoading(Boolean(companyId) && cached.length === 0);
-    loadGroups();
-    loadCountries();
-  }, [cacheKey, companyId, loadCountries, loadGroups]);
+  }, [companyId]);
 
   const getCountry = useCallback((group) => {
     if (group.country && typeof group.country === 'object') return group.country;
@@ -318,46 +258,39 @@ export default function TaxGroupsIndex() {
     .sort((a, b) => countryName(a).localeCompare(countryName(b), 'fr')), [countries]);
 
   const renderFilters = useCallback(({ close }) => (
-    <div className="text-xs text-gray-700">
-      <div className="p-3">
-        <p className="mb-2 font-semibold text-gray-800">Pays</p>
-        <div className="grid max-h-64 grid-cols-1 gap-1 overflow-y-auto sm:grid-cols-2">
+    <FilterPanel>
+      <FilterSection title="Pays" bordered={false}>
+        <FilterOptions scroll>
           {countryOptions.map((country) => {
             const value = String(country.id);
             const selected = filters.some(
               (filter) => filter.field === 'country' && filter.value === value,
             );
             return (
-              <button
+              <FilterOption
                 key={value}
-                type="button"
+                active={selected}
                 onClick={() => addFilter('country', value, countryName(country))}
-                className="flex items-center gap-2 rounded px-2 py-1.5 text-left hover:bg-gray-100"
               >
-                <span className="w-4 text-purple-600">{selected ? '✓' : ''}</span>
-                <span className="truncate">{countryName(country)}</span>
-              </button>
+                {countryName(country)}
+              </FilterOption>
             );
           })}
-        </div>
-      </div>
+        </FilterOptions>
+      </FilterSection>
       {(filters.length > 0 || search.trim()) && (
-        <div className="border-t border-gray-200 p-3">
-          <button
-            type="button"
+        <FilterSection>
+          <FilterClear
             onClick={() => {
               setFilters([]);
               setSearch('');
               setPage(1);
               close();
             }}
-            className="w-full rounded py-1.5 text-red-600 hover:bg-red-50"
-          >
-            Effacer les filtres
-          </button>
-        </div>
+          />
+        </FilterSection>
       )}
-    </div>
+    </FilterPanel>
   ), [addFilter, countryOptions, filters, search]);
 
   const selectionActions = useMemo(() => [
@@ -374,15 +307,24 @@ export default function TaxGroupsIndex() {
 
   return (
     <UnifiedIndexPage
+      indexDefinition={taxGroupsIndex}
       title="Groupes de taxes"
+      modelName="comptabilite.AccountTaxGroup"
+      pageHeader={{ summary: [
+        { id: 'total', label: 'Groupes', value: groups.length },
+        { id: 'active', label: 'Actifs', value: groups.filter((group) => group.active !== false).length },
+        { id: 'inactive', label: 'Inactifs', value: groups.filter((group) => group.active === false).length },
+      ] }}
       memoryKey={MEMORY_KEY}
       memoryState={{ filters }}
       onRestoreMemoryState={restoreMemory}
+      favoriteState={{ filters }}
+      onApplyFavoriteState={(state) => { if (Array.isArray(state?.filters)) setFilters(state.filters); }}
       rows={activeEntity ? filteredGroups : []}
       columns={columns}
       rowKey="id"
       loading={loading && groups.length === 0}
-      error={!activeEntity ? 'Sélectionnez une entité pour afficher les groupes de taxes.' : error}
+      error={!activeEntity ? 'Sélectionnez une entité pour afficher les groupes de taxes.' : error || groupsQuery.error?.message || countriesQuery.error?.message || ''}
       success={success}
       messageDuration={15000}
       onDismissError={() => setError('')}
@@ -397,7 +339,6 @@ export default function TaxGroupsIndex() {
         setPage(1);
       }}
       renderFilters={renderFilters}
-      filterPanelWidth={560}
       primaryAction={{
         label: 'Nouveau groupe',
         icon: <FiPlus size={14} />,

@@ -583,6 +583,16 @@ export const piecesService = {
     const params = entityId ? { ...filters, company: entityId } : filters;
     return apiClient.get(`${API_PREFIX}moves/`, { params });
   },
+
+  getLines: (moveId, entityId = null, options = {}) => {
+    const params = { move: moveId, page_size: 10000 };
+    if (entityId) params.company = entityId;
+    return apiClient.get(`${API_PREFIX}move-lines/`, {
+      params,
+      signal: options.signal,
+      silent: true,
+    });
+  },
   
   getById: (id, entityId = null) => {
     const params = entityId ? { company: entityId } : {};

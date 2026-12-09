@@ -1,8 +1,10 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { useEntity } from './EntityContext';
-import { uiService } from '../services/uiService';
 import { securityService } from '../services/securityAccess';
 import { useLanguage } from './LanguageContext';
+import { useQuery } from '@tanstack/react-query';
+import { bootstrapQueryOptions } from '../services/bootstrapQuery';
+import { queryClient } from '../services/queryClient';
 
 const UiContext = createContext(null);
 
@@ -14,27 +16,21 @@ export function UiProvider({ children }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
+  const bootstrapQuery = useQuery(bootstrapQueryOptions(activeEntity?.id));
   const reload = useCallback(async () => {
-    setLoading(true);
     setError(null);
     setSecurity(null);
     try {
       const [bootstrapResult, securityResult] = await Promise.allSettled([
-        uiService.loadBootstrap(),
+        queryClient.fetchQuery({ ...bootstrapQueryOptions(activeEntity?.id), staleTime: 0 }),
         securityService.fetchMe(),
       ]);
-
       if (bootstrapResult.status === 'rejected') throw bootstrapResult.reason;
-
       setConfiguration(bootstrapResult.value);
-      setLanguage(
-        bootstrapResult.value?.user?.lang || 'fr_FR',
-        bootstrapResult.value?.user?.language_direction,
-      );
+      setLanguage(bootstrapResult.value?.user?.lang || 'fr_FR', bootstrapResult.value?.user?.language_direction);
       setTranslations(bootstrapResult.value?.translations || {});
-      if (securityResult.status === 'fulfilled') {
-        setSecurity(securityResult.value);
-      } else {
+      if (securityResult.status === 'fulfilled') setSecurity(securityResult.value);
+      else {
         setSecurity(null);
         setError(securityResult.reason?.message || 'Impossible de charger les permissions');
       }
@@ -42,14 +38,25 @@ export function UiProvider({ children }) {
       setConfiguration(null);
       setSecurity(null);
       setError(exception?.message || 'Impossible de charger la configuration UI');
-    } finally {
-      setLoading(false);
     }
   }, [activeEntity?.id, setLanguage, setTranslations]);
 
   useEffect(() => {
-    reload();
-  }, [reload]);
+    if (bootstrapQuery.data) {
+      setConfiguration(bootstrapQuery.data);
+      setLanguage(bootstrapQuery.data?.user?.lang || 'fr_FR', bootstrapQuery.data?.user?.language_direction);
+      setTranslations(bootstrapQuery.data?.translations || {});
+    }
+    if (bootstrapQuery.error) setError(bootstrapQuery.error.message || 'Impossible de charger la configuration UI');
+    setLoading(bootstrapQuery.isPending);
+  }, [bootstrapQuery.data, bootstrapQuery.error, bootstrapQuery.isPending, setLanguage, setTranslations]);
+
+  useEffect(() => {
+    securityService.fetchMe().then(setSecurity).catch((exception) => {
+      setSecurity(null);
+      setError(exception?.message || 'Impossible de charger les permissions');
+    });
+  }, [activeEntity?.id]);
 
   useEffect(() => {
     const handleLanguageChange = () => reload();

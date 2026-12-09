@@ -2,6 +2,13 @@
 
 import axios from 'axios';
 import { API_CONFIG } from './api';
+import {
+  clearSession,
+  getAccessToken,
+  getRefreshToken,
+  setSession,
+} from '../services/session';
+import { invalidateBusinessDataAfterMutation } from '../services/businessMutationInvalidation';
 
 const buildApiUrl = (endpoint) => {
   const baseUrl = String(API_CONFIG.BASE_URL || '').replace(/\/+$/, '');
@@ -21,7 +28,7 @@ const axiosInstance = axios.create({
 // Intercepteur pour ajouter automatiquement le token JWT
 axiosInstance.interceptors.request.use(
   (config) => {
-    const token = localStorage.getItem('accessToken');
+    const token = getAccessToken();
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
     }
@@ -50,7 +57,13 @@ axiosInstance.interceptors.request.use(
 
 // Intercepteur pour gerer le refresh token automatiquement
 axiosInstance.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    const method = String(response.config?.method || 'get').toLowerCase();
+    if (method !== 'get' && method !== 'head' && method !== 'options') {
+      void invalidateBusinessDataAfterMutation(response.config);
+    }
+    return response;
+  },
   async (error) => {
     const originalRequest = error.config;
 
@@ -65,22 +78,23 @@ axiosInstance.interceptors.response.use(
       originalRequest._retry = true;
 
       try {
-        const refreshToken = localStorage.getItem('refreshToken') || localStorage.getItem('refresh_token');
+        const refreshToken = getRefreshToken();
         if (refreshToken) {
           const response = await axios.post(
             buildApiUrl('auth/jwt/refresh/'),
             { refresh: refreshToken }
           );
 
-          localStorage.setItem('accessToken', response.data.access);
+          setSession({ access: response.data.access, refresh: response.data.refresh });
           axiosInstance.defaults.headers.Authorization = `Bearer ${response.data.access}`;
           originalRequest.headers.Authorization = `Bearer ${response.data.access}`;
 
           return axiosInstance(originalRequest);
         }
       } catch (refreshError) {
-        // Refresh token invalide ou expire : deconnexion
-        localStorage.clear();
+        // Refresh token invalide ou expiré : on efface uniquement la session
+        // (pas localStorage.clear(), qui détruirait les préférences UI).
+        clearSession();
         window.location.href = '/login';
         return Promise.reject(refreshError);
       }

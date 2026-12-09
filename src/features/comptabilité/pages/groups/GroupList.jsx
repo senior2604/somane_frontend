@@ -1,14 +1,22 @@
 // src/features/comptabilite/pages/groups/GroupList.jsx
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { FiChevronDown, FiChevronRight, FiEdit2, FiEye, FiFolder, FiPlus, FiTrash2 } from 'react-icons/fi';
 import UnifiedIndexPage from '../../../../components/UnifiedIndexPage';
-import MetadataFieldDisplay from '../../../../components/MetadataFieldDisplay';
+import {
+  FilterField,
+  FilterPanel,
+  FilterSection,
+  FilterSelect,
+} from '../../../../components/shared/FilterPanel';
 import { useUi } from '../../../../context/UiContext';
 import { applyConfiguredListColumns, getConfiguredModelView } from '../../../../services/metadataViews';
 import useFrameworkStore from '../../../../stores/comptabilite/frameworkStore';
 import useGroupStore from '../../../../stores/comptabilite/groupStore';
-import SomaneSelect from '../../../../components/SomaneSelect';
+import useRouteBootstrap from '../../../../hooks/useRouteBootstrap';
+import { accountGroupsIndex } from '../../../../entities/accounting/referenceIndexes';
+import { resolveIndexSummary } from '../../../../entities/standardReferenceIndex';
+import { readFrameworkSelection, writeFrameworkSelection } from '../../../../services/businessCacheScope';
 
 const FRAMEWORK_SESSION_KEY = 'group_list_selected_framework';
 const MEMORY_KEY = 'comptabilite:groups:index:v2';
@@ -65,6 +73,7 @@ const errorMessage = (error, fallback) => error?.response?.data?.detail || error
 
 function GroupList() {
   const navigate = useNavigate();
+  const { data: routeData, consume: consumeRouteData } = useRouteBootstrap(['frameworks', 'groups', 'frameworkId']);
   const location = useLocation();
   const { configuration } = useUi();
   const configuredList = useMemo(
@@ -73,12 +82,13 @@ function GroupList() {
     }),
     [configuration],
   );
-  const { groups = [], loading, error: storeError, fetchGroups, deleteGroup } = useGroupStore();
-  const { frameworks = [], fetchFrameworks } = useFrameworkStore();
+  const { groups = [], loading, error: storeError, fetchGroups, deleteGroup, hydrateGroups } = useGroupStore();
+  const { frameworks = [], fetchFrameworks, hydrateFrameworks } = useFrameworkStore();
+  const preparedFrameworkRef = useRef('');
 
   const [frameworkId, setFrameworkId] = useState(() => (
     new URLSearchParams(location.search).get('framework')
-      || sessionStorage.getItem(FRAMEWORK_SESSION_KEY)
+      || readFrameworkSelection(FRAMEWORK_SESSION_KEY)
       || ''
   ));
   const [search, setSearch] = useState('');
@@ -91,8 +101,19 @@ function GroupList() {
   const [success, setSuccess] = useState('');
 
   useEffect(() => {
+    if (routeData) {
+      if (consumeRouteData()) {
+        const selectedFrameworkId = String(routeData.frameworkId || '');
+        hydrateFrameworks(routeData.frameworks);
+        hydrateGroups(routeData.groups);
+        setFrameworkId(selectedFrameworkId);
+        preparedFrameworkRef.current = selectedFrameworkId;
+        setLocalError(routeData.accountingDataError || '');
+      }
+      return;
+    }
     if (!frameworks.length) fetchFrameworks({ page_size: 500 }).catch(() => {});
-  }, [fetchFrameworks, frameworks.length]);
+  }, [fetchFrameworks, frameworks.length, routeData, consumeRouteData, hydrateFrameworks, hydrateGroups]);
 
   useEffect(() => {
     if (!frameworks.length) return;
@@ -104,7 +125,7 @@ function GroupList() {
     if (!frameworkId) return;
     try {
       setLocalError('');
-      await fetchGroups({ framework: frameworkId });
+      await fetchGroups({ framework: frameworkId, page_size: 500 });
     } catch (requestError) {
       setLocalError(errorMessage(requestError, 'Impossible de charger les classes comptables.'));
     }
@@ -112,10 +133,14 @@ function GroupList() {
 
   useEffect(() => {
     if (!frameworkId) return;
-    sessionStorage.setItem(FRAMEWORK_SESSION_KEY, String(frameworkId));
+    writeFrameworkSelection(FRAMEWORK_SESSION_KEY, frameworkId, frameworks);
     setSelectedIds([]);
     setExpandedIds(new Set());
     setPage(1);
+    if (preparedFrameworkRef.current === String(frameworkId)) {
+      preparedFrameworkRef.current = '';
+      return;
+    }
     loadData();
   }, [frameworkId, loadData]);
 
@@ -261,16 +286,41 @@ function GroupList() {
   }, [frameworkId, frameworks]);
 
   const renderFilters = useCallback(() => (
-    <div className="p-4 text-xs">
-      <label className="mb-1 block font-semibold text-gray-700">Référentiel comptable</label>
-      <SomaneSelect value={frameworkId} onChange={(event) => setFrameworkId(event.target.value)} className="h-9 w-full rounded border border-gray-300 bg-white px-2 outline-none focus:border-purple-500">
-        {frameworks.map((framework) => <option key={framework.id} value={framework.id}>{frameworkLabel(framework)}</option>)}
-      </SomaneSelect>
-      <div className="mt-3 flex gap-2 border-t border-gray-200 pt-3">
-        <button type="button" onClick={() => { const next = new Set(all.filter((group) => group._treeChildren?.length).map((group) => String(group.id))); setExpandedIds(next); }} className="rounded border border-gray-300 px-3 py-1.5 text-gray-700 hover:bg-purple-50">Tout ouvrir</button>
-        <button type="button" onClick={() => setExpandedIds(new Set())} className="rounded border border-gray-300 px-3 py-1.5 text-gray-700 hover:bg-purple-50">Tout fermer</button>
-      </div>
-    </div>
+    <FilterPanel>
+      <FilterSection bordered={false}>
+        <FilterField label="Référentiel comptable">
+          <FilterSelect
+            value={frameworkId}
+            onChange={(event) => setFrameworkId(event.target.value)}
+          >
+            {frameworks.map((framework) => (
+              <option key={framework.id} value={framework.id}>{frameworkLabel(framework)}</option>
+            ))}
+          </FilterSelect>
+        </FilterField>
+      </FilterSection>
+      <FilterSection title="Arborescence">
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              const next = new Set(all.filter((group) => group._treeChildren?.length).map((group) => String(group.id)));
+              setExpandedIds(next);
+            }}
+            className="rounded border border-gray-300 px-3 py-1.5 text-gray-700 hover:bg-purple-50"
+          >
+            Tout ouvrir
+          </button>
+          <button
+            type="button"
+            onClick={() => setExpandedIds(new Set())}
+            className="rounded border border-gray-300 px-3 py-1.5 text-gray-700 hover:bg-purple-50"
+          >
+            Tout fermer
+          </button>
+        </div>
+      </FilterSection>
+    </FilterPanel>
   ), [all, frameworkId, frameworks]);
 
   const selectionActions = useMemo(() => [
@@ -279,29 +329,15 @@ function GroupList() {
     { id: 'delete', label: 'Supprimer', icon: <FiTrash2 size={13} />, variant: 'danger', onClick: deleteSelected },
   ], [deleteSelected, editGroup, openGroup, selectedRows]);
 
-  const renderRow = useCallback((row, rowIndex, context) => {
-    const selected = context.selectedRowKeys.map(String).includes(String(row.id));
-    return (
-      <tr
-        key={row.id}
-        className={`cursor-pointer border-b border-gray-200 transition-colors ${selected ? 'bg-purple-50' : `${context.getStripeClassName(rowIndex)} hover:bg-purple-50/40`}`}
-      >
-        <td className="border-r border-gray-100 px-2 py-1.5 text-center"><input type="checkbox" checked={selected} onClick={(event) => event.stopPropagation()} onChange={() => context.toggleRow(row.id)} className="h-3.5 w-3.5 accent-teal-700" aria-label="Sélectionner cette classe" /></td>
-        {context.columns.map((column) => {
-          const value = column.value ? column.value(row) : row[column.id];
-          const content = column.metadataField?.widget
-            ? <MetadataFieldDisplay value={value} field={column.metadataField} />
-            : column.render ? column.render(value, row, rowIndex) : (value ?? '-');
-          return <td key={`${row.id}-${column.id}`} title={String(value ?? '')} className="max-w-0 border-r border-gray-100 px-2 py-1.5 text-xs text-gray-700"><div className="truncate">{content}</div></td>;
-        })}
-        <td className="w-6 border-r border-gray-100 px-0.5 py-1.5" />
-      </tr>
-    );
-  }, []);
-
   return (
     <UnifiedIndexPage
       title="Classes / Groupes"
+      indexDefinition={accountGroupsIndex}
+      modelName="comptabilite.AccountGroup"
+      pageHeader={{ summary: resolveIndexSummary(accountGroupsIndex, {
+        groups: groups.length,
+        visible: rows.length,
+      }) }}
       memoryKey={MEMORY_KEY}
       rows={rows}
       rowKey="id"
@@ -315,7 +351,7 @@ function GroupList() {
       emptyText={frameworkId ? 'Aucune classe comptable' : 'Sélectionnez un référentiel comptable'}
       searchValue={search}
       onSearchChange={(value) => { setSearch(value); setPage(1); }}
-      searchPlaceholder="Rechercher une classe..."
+      searchPlaceholder={accountGroupsIndex.features.search.placeholder}
       filterChips={filterChips}
       onRemoveFilterChip={() => setFrameworkId('')}
       renderFilters={renderFilters}
@@ -325,12 +361,10 @@ function GroupList() {
       selectionActions={selectionActions}
       renderSelectionSummary={() => `${selectedIds.length} classe(s) sélectionnée(s)`}
       onRowOpen={openGroup}
-      renderRow={renderRow}
       page={page}
       onPageChange={setPage}
       pageSize={pageSize}
       onPageSizeChange={setPageSize}
-      pageSizeOptions={[25, 50, 100, 200]}
       visibleColumnIds={visibleColumns}
       defaultVisibleColumnIds={DEFAULT_COLUMNS}
       onVisibleColumnsChange={setVisibleColumns}

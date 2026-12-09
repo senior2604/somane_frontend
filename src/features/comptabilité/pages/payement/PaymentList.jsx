@@ -1,24 +1,32 @@
 // src/features/comptabilite/pages/payement/PaymentList.jsx
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { FiCheck, FiEye, FiPlus, FiX } from 'react-icons/fi';
 import { useLocation, useNavigate } from 'react-router-dom';
 
 import UnifiedIndexPage from '../../../../components/UnifiedIndexPage';
+import { paymentsIndex } from '../../../../entities/accounting/lot2Indexes';
+import {
+  FilterClear,
+  FilterOption,
+  FilterOptions,
+  FilterPanel,
+  FilterSection,
+} from '../../../../components/shared/FilterPanel';
 import { useUi } from '../../../../context/UiContext';
 import { applyConfiguredListColumns, getConfiguredModelView } from '../../../../services/metadataViews';
+import { formatDate } from '../../../../utils/format';
 import StatusBadge from '../../../../components/StatusBadge';
 import axiosInstance from '../../../../config/axiosInstance';
+import { resolveResourceDataPlan, setResourceRows } from '../../../../services/resolveDataPlan';
 import {
   getActionErrorMessage,
   getActiveEntityId,
-  normalizeApiList,
   normalizeText,
 } from './paymentShared.jsx';
-import SomaneSelect from '../../../../components/SomaneSelect';
 
 const API = { payments: 'compta/payments/' };
 const MEMORY_KEY = 'comptabilite:payments:index:v3';
-const CACHE_KEY = 'somane:payments:list-cache:v2';
 const DEFAULT_COLUMNS = [
   'date', 'number', 'type', 'partner', 'journal',
   'method', 'reference', 'amount', 'state',
@@ -33,21 +41,6 @@ const STATES = {
   posted: 'Validé',
   cancel: 'Annulé',
   cancelled: 'Annulé',
-};
-
-const readCache = () => {
-  try {
-    const parsed = JSON.parse(sessionStorage.getItem(CACHE_KEY) || 'null');
-    return Array.isArray(parsed?.rows) ? parsed.rows : [];
-  } catch {
-    return [];
-  }
-};
-
-const writeCache = (rows) => {
-  try {
-    sessionStorage.setItem(CACHE_KEY, JSON.stringify({ rows, savedAt: Date.now() }));
-  } catch {}
 };
 
 const paymentNumber = (payment) => (
@@ -79,13 +72,6 @@ const currencyCode = (payment) => (
   || payment.currency_id_label?.split(' - ')[0]
   || 'XOF'
 );
-const formatDate = (value) => {
-  if (!value) return '-';
-  const date = new Date(value);
-  return Number.isNaN(date.getTime())
-    ? String(value).slice(0, 10)
-    : date.toLocaleDateString('fr-FR');
-};
 const formatAmount = (payment) => (
   `${new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2 }).format(Number(payment.amount || 0))} ${currencyCode(payment)}`
 );
@@ -106,7 +92,10 @@ export default function PaymentList() {
     [configuration],
   );
   const entityId = getActiveEntityId();
-  const [payments, setPayments] = useState(readCache);
+  const dataParams = useMemo(() => ({ company: entityId || undefined, company_id: entityId || undefined, page_size: 1000, ordering: '-payment_date,-id' }), [entityId]);
+  const paymentsQuery = useQuery(resolveResourceDataPlan('accounting.payments', { entityId, params: dataParams }));
+  const payments = paymentsQuery.data?.rows || [];
+  const setPayments = useCallback((updater) => setResourceRows('accounting.payments', updater, { entityId, params: dataParams }), [dataParams, entityId]);
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState('all');
   const [stateFilter, setStateFilter] = useState('all');
@@ -114,32 +103,16 @@ export default function PaymentList() {
   const [visibleColumns, setVisibleColumns] = useState(DEFAULT_COLUMNS);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
-  const [loading, setLoading] = useState(false);
+  const loading = paymentsQuery.isLoading || (paymentsQuery.isFetching && !payments.length);
   const [actionLoading, setActionLoading] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
-  const loadPayments = useCallback(async ({ silent = false } = {}) => {
-    if (!silent && !payments.length) setLoading(true);
+  const loadPayments = useCallback(async () => {
     setError('');
-    try {
-      const response = await axiosInstance.get(API.payments, {
-        params: {
-          company: entityId || undefined,
-          company_id: entityId || undefined,
-          page_size: 1000,
-          ordering: '-payment_date,-id',
-        },
-      });
-      const rows = normalizeApiList(response.data);
-      setPayments(rows);
-      writeCache(rows);
-    } catch (requestError) {
-      setError(getActionErrorMessage(requestError, 'Impossible de charger les paiements.'));
-    } finally {
-      setLoading(false);
-    }
-  }, [entityId, payments.length]);
+    const result = await paymentsQuery.refetch();
+    if (result.error) setError(getActionErrorMessage(result.error, 'Impossible de charger les paiements.'));
+  }, [paymentsQuery]);
 
   useEffect(() => {
     const returned = location.state?.createdRecord || location.state?.updatedRecord;
@@ -149,12 +122,10 @@ export default function PaymentList() {
         const rows = exists
           ? current.map((row) => String(row.id) === String(returned.id) ? returned : row)
           : [returned, ...current];
-        writeCache(rows);
         return rows;
       });
     }
-    loadPayments({ silent: payments.length > 0 });
-  }, [loadPayments, location.state, payments.length]);
+  }, [location.state, setPayments]);
 
   const filteredRows = useMemo(() => {
     const query = normalizeText(search);
@@ -181,6 +152,17 @@ export default function PaymentList() {
       ].filter(Boolean).join(' ')).includes(query);
     });
   }, [payments, search, stateFilter, typeFilter]);
+
+  const pageSummary = useMemo(() => {
+    const countState = (states) => filteredRows.filter((payment) => (
+      states.includes(['cancelled', 'canceled'].includes(payment.state) ? 'cancel' : (payment.state || 'draft'))
+    )).length;
+    return [
+      { id: 'validated', label: 'Paiements validés', value: countState(['posted']) },
+      { id: 'draft', label: 'Brouillons', value: countState(['draft']) },
+      { id: 'cancelled', label: 'Annulés', value: countState(['cancel']) },
+    ];
+  }, [filteredRows]);
 
   const selectedRows = useMemo(() => {
     const ids = new Set(selectedIds.map(String));
@@ -217,7 +199,7 @@ export default function PaymentList() {
     {
       id: 'date', label: 'Date', width: 105,
       value: (row) => row.payment_date,
-      render: (value) => formatDate(value),
+      render: (value) => formatDate(value, '-'),
     },
     {
       id: 'number', label: 'N° Paiement', minWidth: 145,
@@ -272,36 +254,58 @@ export default function PaymentList() {
     return chips;
   }, [stateFilter, typeFilter]);
 
-  const renderFilters = useCallback(() => (
-    <div className="grid grid-cols-2 gap-4 p-4 text-xs">
-      <div>
-        <label className="mb-1 block font-semibold text-gray-700">Type de paiement</label>
-        <SomaneSelect
-          value={typeFilter}
-          onChange={(event) => { setTypeFilter(event.target.value); setPage(1); }}
-          className="h-9 w-full border border-gray-300 bg-white px-2 outline-none focus:border-purple-500"
-        >
-          <option value="all">Tous</option>
-          <option value="inbound">Encaissements</option>
-          <option value="outbound">Décaissements</option>
-          <option value="transfer">Transferts</option>
-        </SomaneSelect>
-      </div>
-      <div>
-        <label className="mb-1 block font-semibold text-gray-700">État</label>
-        <SomaneSelect
-          value={stateFilter}
-          onChange={(event) => { setStateFilter(event.target.value); setPage(1); }}
-          className="h-9 w-full border border-gray-300 bg-white px-2 outline-none focus:border-purple-500"
-        >
-          <option value="all">Tous</option>
-          <option value="draft">Brouillons</option>
-          <option value="posted">Validés</option>
-          <option value="cancel">Annulés</option>
-        </SomaneSelect>
-      </div>
-    </div>
-  ), [stateFilter, typeFilter]);
+  const clearFilters = useCallback(() => {
+    setTypeFilter('all');
+    setStateFilter('all');
+    setSearch('');
+    setPage(1);
+  }, []);
+
+  const renderFilters = useCallback(({ close }) => (
+    <FilterPanel>
+      <FilterSection title="Type de paiement" bordered={false}>
+        <FilterOptions>
+          <FilterOption active={typeFilter === 'all'} onClick={() => { setTypeFilter('all'); setPage(1); }}>
+            Tous
+          </FilterOption>
+          {Object.entries(PAYMENT_TYPES).map(([value, label]) => (
+            <FilterOption
+              key={value}
+              active={typeFilter === value}
+              onClick={() => { setTypeFilter(value); setPage(1); }}
+            >
+              {label}s
+            </FilterOption>
+          ))}
+        </FilterOptions>
+      </FilterSection>
+      <FilterSection title="État">
+        <FilterOptions>
+          <FilterOption active={stateFilter === 'all'} onClick={() => { setStateFilter('all'); setPage(1); }}>
+            Tous
+          </FilterOption>
+          {[
+            ['draft', 'Brouillon'],
+            ['posted', 'Validé'],
+            ['cancel', 'Annulé'],
+          ].map(([value, label]) => (
+            <FilterOption
+              key={value}
+              active={stateFilter === value}
+              onClick={() => { setStateFilter(value); setPage(1); }}
+            >
+              {label}
+            </FilterOption>
+          ))}
+        </FilterOptions>
+      </FilterSection>
+      {(typeFilter !== 'all' || stateFilter !== 'all' || search.trim()) && (
+        <FilterSection>
+          <FilterClear onClick={() => { clearFilters(); close(); }} />
+        </FilterSection>
+      )}
+    </FilterPanel>
+  ), [clearFilters, search, stateFilter, typeFilter]);
 
   const selectionActions = useMemo(() => [
     {
@@ -323,13 +327,22 @@ export default function PaymentList() {
 
   return (
     <UnifiedIndexPage
+      indexDefinition={paymentsIndex}
       title="Paiements"
+      modelName="comptabilite.AccountPayment"
+      pageHeader={{ summary: pageSummary }}
       memoryKey={MEMORY_KEY}
+      favoriteState={{ typeFilter, stateFilter }}
+      onApplyFavoriteState={(state) => {
+        if (state?.typeFilter) setTypeFilter(state.typeFilter);
+        if (state?.stateFilter) setStateFilter(state.stateFilter);
+        setPage(1);
+      }}
       rows={filteredRows}
       rowKey="id"
       columns={columns}
       loading={loading && !payments.length}
-      error={error}
+      error={error || (paymentsQuery.error ? getActionErrorMessage(paymentsQuery.error, 'Impossible de charger les paiements.') : '')}
       success={success}
       messageDuration={15000}
       onDismissError={() => setError('')}
@@ -344,8 +357,8 @@ export default function PaymentList() {
         if (chip.id === 'state') setStateFilter('all');
         setPage(1);
       }}
+      onClearFilters={clearFilters}
       renderFilters={renderFilters}
-      filterPanelWidth={440}
       primaryAction={{
         label: 'Nouveau paiement',
         icon: <FiPlus size={14} />,

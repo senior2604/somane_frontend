@@ -126,23 +126,11 @@ describe('SomaneAI - Intégration des Vraies Données', () => {
   });
 
   describe('Rafraîchissement des données', () => {
-    test('devrait supporter le rafraîchissement manuel', () => {
-      // Mock du refresh
-      const reftech = jest.fn();
-      
-      reftech();
-      expect(reftech).toHaveBeenCalled();
-    });
+    test('retourne une réponse générique non vide pour une question inconnue', () => {
+      const reponse = getAIResponse('Bonjour', {});
 
-    test('devrait rafraîchir automatiquement toutes les 5 minutes', () => {
-      jest.useFakeTimers();
-      const refetch = jest.fn();
-      
-      // Simuler 5 minutes
-      jest.advanceTimersByTime(5 * 60 * 1000);
-      
-      expect(refetch).toHaveBeenCalled();
-      jest.useRealTimers();
+      expect(typeof reponse).toBe('string');
+      expect(reponse.length).toBeGreaterThan(0);
     });
   });
 });

@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { FiCheck, FiEye, FiFolder, FiPause, FiPlus, FiTrash2, FiX } from 'react-icons/fi';
 import { useLocation, useNavigate } from 'react-router-dom';
 
 import UnifiedIndexPage from '../../../../components/UnifiedIndexPage';
+import { assetsIndex } from '../../../../entities/accounting/lot3Indexes';
+import { FilterField, FilterGrid, FilterPanel, FilterSelect } from '../../../../components/shared/FilterPanel';
 import axiosInstance from '../../../../config/axiosInstance';
+import { resolveResourceDataPlan, setResourceRows } from '../../../../services/resolveDataPlan';
 import { useUi } from '../../../../context/UiContext';
 import { applyConfiguredListColumns, getConfiguredModelView } from '../../../../services/metadataViews';
 import {
@@ -16,28 +20,12 @@ import {
   formatMoney,
   getActionErrorMessage,
   getActiveEntityId,
-  normalizeApiList,
   normalizeText,
   relationId,
 } from './assetShared.jsx';
-import SomaneSelect from '../../../../components/SomaneSelect';
 
 const MEMORY_KEY = 'comptabilite:assets:index:v1';
-const CACHE_KEY = 'somane:assets:list-cache:v1';
 const DEFAULT_COLUMNS = ['code', 'name', 'category', 'original_value', 'book_value', 'acquisition_date', 'method', 'state'];
-
-const readCache = () => {
-  try {
-    const parsed = JSON.parse(sessionStorage.getItem(CACHE_KEY) || 'null');
-    return Array.isArray(parsed?.rows) ? parsed.rows : [];
-  } catch {
-    return [];
-  }
-};
-
-const writeCache = (rows) => {
-  try { sessionStorage.setItem(CACHE_KEY, JSON.stringify({ rows, savedAt: Date.now() })); } catch {}
-};
 
 const categoryName = (asset) => asset.category_name || asset.category_id_label || asset.category?.name || '-';
 const currencyCode = (asset) => asset.currency_code || asset.currency_id_label || asset.currency?.code || 'XOF';
@@ -52,7 +40,10 @@ export default function AssetList() {
   const location = useLocation();
   const entityId = getActiveEntityId();
   const parentFilterId = new URLSearchParams(location.search).get('parent_id') || '';
-  const [assets, setAssets] = useState(readCache);
+  const dataParams = useMemo(() => ({ company_id: entityId || undefined, parent_id: parentFilterId || undefined, page_size: 1000, ordering: '-acquisition_date,-id' }), [entityId, parentFilterId]);
+  const assetsQuery = useQuery(resolveResourceDataPlan('accounting.assets', { entityId, params: dataParams }));
+  const assets = assetsQuery.data?.rows || [];
+  const setAssets = useCallback((updater) => setResourceRows('accounting.assets', updater, { entityId, params: dataParams }), [dataParams, entityId]);
   const [search, setSearch] = useState('');
   const [stateFilter, setStateFilter] = useState('all');
   const [categoryFilter, setCategoryFilter] = useState('all');
@@ -61,27 +52,16 @@ export default function AssetList() {
   const [visibleColumns, setVisibleColumns] = useState(DEFAULT_COLUMNS);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
-  const [loading, setLoading] = useState(() => !assets.length);
+  const loading = assetsQuery.isLoading || (assetsQuery.isFetching && !assets.length);
   const [actionLoading, setActionLoading] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
-  const loadAssets = useCallback(async ({ silent = false } = {}) => {
-    if (!silent) setLoading(true);
+  const loadAssets = useCallback(async () => {
     setError('');
-    try {
-      const response = await axiosInstance.get(API.assets, {
-        params: { company_id: entityId || undefined, parent_id: parentFilterId || undefined, page_size: 1000, ordering: '-acquisition_date,-id' },
-      });
-      const rows = normalizeApiList(response.data);
-      setAssets(rows);
-      if (!parentFilterId) writeCache(rows);
-    } catch (requestError) {
-      setError(getActionErrorMessage(requestError, 'Impossible de charger les immobilisations.'));
-    } finally {
-      setLoading(false);
-    }
-  }, [entityId, parentFilterId]);
+    const result = await assetsQuery.refetch();
+    if (result.error) setError(getActionErrorMessage(result.error, 'Impossible de charger les immobilisations.'));
+  }, [assetsQuery]);
 
   useEffect(() => {
     const returned = location.state?.createdRecord || location.state?.updatedRecord;
@@ -90,12 +70,10 @@ export default function AssetList() {
       setAssets((current) => {
         const exists = current.some((row) => String(row.id) === String(returnedId));
         const rows = exists ? current.map((row) => String(row.id) === String(returnedId) ? returned : row) : [returned, ...current];
-        if (!parentFilterId) writeCache(rows);
         return rows;
       });
     }
-    loadAssets({ silent: true });
-  }, [loadAssets, location.state, parentFilterId]);
+  }, [location.state, parentFilterId, setAssets]);
 
   const categories = useMemo(() => {
     const values = new Map();
@@ -157,7 +135,6 @@ export default function AssetList() {
       const removed = new Set(targets.map((asset) => String(asset.id)));
       setAssets((current) => {
         const rows = current.filter((asset) => !removed.has(String(asset.id)));
-        writeCache(rows);
         return rows;
       });
       setSelectedIds([]);
@@ -194,11 +171,25 @@ export default function AssetList() {
   }, [categories, categoryFilter, stateFilter, typeFilter]);
 
   const renderFilters = useCallback(() => (
-    <div className="grid grid-cols-1 gap-4 p-4 text-xs sm:grid-cols-3">
-      <label><span className="mb-1 block font-semibold text-gray-700">État</span><SomaneSelect className="h-9 w-full border border-gray-300 bg-white px-2 outline-none focus:border-purple-500" value={stateFilter} onChange={(event) => { setStateFilter(event.target.value); setPage(1); }}><option value="all">Tous les états</option>{Object.entries(ASSET_STATES).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</SomaneSelect></label>
-      <label><span className="mb-1 block font-semibold text-gray-700">Nature</span><SomaneSelect className="h-9 w-full border border-gray-300 bg-white px-2 outline-none focus:border-purple-500" value={typeFilter} onChange={(event) => { setTypeFilter(event.target.value); setPage(1); }}><option value="all">Toutes les natures</option>{ASSET_TYPES.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</SomaneSelect></label>
-      <label><span className="mb-1 block font-semibold text-gray-700">Catégorie</span><SomaneSelect className="h-9 w-full border border-gray-300 bg-white px-2 outline-none focus:border-purple-500" value={categoryFilter} onChange={(event) => { setCategoryFilter(event.target.value); setPage(1); }}><option value="all">Toutes les catégories</option>{categories.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</SomaneSelect></label>
-    </div>
+    <FilterPanel>
+      <FilterGrid columns={3}>
+        <FilterField label="État">
+          <FilterSelect value={stateFilter} onChange={(event) => { setStateFilter(event.target.value); setPage(1); }}>
+            <option value="all">Tous les états</option>{Object.entries(ASSET_STATES).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+          </FilterSelect>
+        </FilterField>
+        <FilterField label="Nature">
+          <FilterSelect value={typeFilter} onChange={(event) => { setTypeFilter(event.target.value); setPage(1); }}>
+            <option value="all">Toutes les natures</option>{ASSET_TYPES.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+          </FilterSelect>
+        </FilterField>
+        <FilterField label="Catégorie">
+          <FilterSelect value={categoryFilter} onChange={(event) => { setCategoryFilter(event.target.value); setPage(1); }}>
+            <option value="all">Toutes les catégories</option>{categories.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+          </FilterSelect>
+        </FilterField>
+      </FilterGrid>
+    </FilterPanel>
   ), [categories, categoryFilter, stateFilter, typeFilter]);
 
   const selectionActions = useMemo(() => [
@@ -211,13 +202,20 @@ export default function AssetList() {
 
   return (
     <UnifiedIndexPage
+      indexDefinition={assetsIndex}
       title="Immobilisations"
+      pageHeader={{ summary: [
+        { id: 'total', label: 'Immobilisations', value: assets.length },
+        { id: 'running', label: 'En service', value: assets.filter((asset) => asset.state === 'running').length },
+        { id: 'waiting', label: 'En attente', value: assets.filter((asset) => asset.state === 'waiting').length },
+      ] }}
+      modelName="comptabilite.AccountAsset"
       memoryKey={MEMORY_KEY}
       rows={filteredRows}
       rowKey="id"
       columns={columns}
       loading={loading && !assets.length}
-      error={error}
+      error={error || (assetsQuery.error ? getActionErrorMessage(assetsQuery.error, 'Impossible de charger les immobilisations.') : '')}
       success={success}
       messageDuration={15000}
       onDismissError={() => setError('')}
@@ -227,6 +225,13 @@ export default function AssetList() {
       onSearchChange={(value) => { setSearch(value); setPage(1); }}
       searchPlaceholder="Rechercher une immobilisation..."
       filterChips={filterChips}
+      favoriteState={{ stateFilter, typeFilter, categoryFilter }}
+      onApplyFavoriteState={(favorite) => {
+        setStateFilter(favorite.stateFilter || 'all');
+        setTypeFilter(favorite.typeFilter || 'all');
+        setCategoryFilter(favorite.categoryFilter || 'all');
+        setPage(1);
+      }}
       onRemoveFilterChip={(chip) => {
         if (chip.id === 'state') setStateFilter('all');
         if (chip.id === 'type') setTypeFilter('all');
@@ -234,7 +239,6 @@ export default function AssetList() {
         setPage(1);
       }}
       renderFilters={renderFilters}
-      filterPanelWidth={620}
       primaryAction={{ label: 'Nouvelle immobilisation', icon: <FiPlus size={14} />, onClick: () => navigate('/comptabilite/immobilisations/create') }}
       trailingActions={[{ id: 'categories', label: 'Catégories', icon: <FiFolder size={13} />, onClick: () => navigate('/comptabilite/categories-immobilisations') }]}
       selectedRowKeys={selectedIds}

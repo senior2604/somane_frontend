@@ -3,6 +3,8 @@
 import { create } from 'zustand';
 import axiosInstance from '../../config/axiosInstance';
 import { ENDPOINTS } from '../../config/api';
+import { registerBusinessCacheClearer } from '../../services/businessCacheScope';
+import { fetchResourceResult } from '../../services/resolveDataPlan';
 
 const useAccountStore = create((set, get) => ({
   // ═══════════════════════════════════════════════════════════════
@@ -37,19 +39,19 @@ const useAccountStore = create((set, get) => ({
   fetchAccounts: async (params = {}) => {
     set({ loading: true, error: null });
     try {
-      const response = await axiosInstance.get(ENDPOINTS.COMPTA.ACCOUNTS, { params });
+      const response = await fetchResourceResult('accounting.accounts', { params });
       
       set({
-        accounts: response.data.results || response.data || [],
+        accounts: response.rows || [],
         pagination: {
           current: params.page || 1,
           pageSize: params.page_size || 20,
-          total: response.data.count || (response.data.results ? response.data.results.length : response.data.length),
+          total: response.total || (response.rows || []).length,
         },
         loading: false,
       });
 
-      return response.data;
+      return { results: response.rows, count: response.total };
     } catch (error) {
       const errorMessage = error.response?.data?.detail 
         || error.response?.data?.non_field_errors?.[0]
@@ -64,6 +66,17 @@ const useAccountStore = create((set, get) => ({
       throw error;
     }
   },
+
+  hydrateAccounts: (accounts, total = 0, params = {}) => set({
+    accounts: Array.isArray(accounts) ? accounts : [],
+    pagination: {
+      current: params.page || 1,
+      pageSize: params.page_size || 25,
+      total: Number(total || 0),
+    },
+    loading: false,
+    error: null,
+  }),
 
   /**
    * Récupère un compte par son ID
@@ -405,5 +418,7 @@ const useAccountStore = create((set, get) => ({
     });
   },
 }));
+
+registerBusinessCacheClearer(() => useAccountStore.getState().reset());
 
 export default useAccountStore;

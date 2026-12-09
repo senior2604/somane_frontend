@@ -18,13 +18,27 @@ export default function ColumnVisibilityMenu({
   const menuRef = useRef(null);
 
   const updatePosition = useCallback(() => {
-    const rect = buttonRef.current?.getBoundingClientRect();
+    const button = buttonRef.current;
+    const rect = button?.getBoundingClientRect();
     if (!rect) return;
     const width = Math.min(MENU_WIDTH, window.innerWidth - VIEWPORT_GAP * 2);
-    const top = rect.bottom + 5;
     const left = Math.max(VIEWPORT_GAP, Math.min(rect.right - width, window.innerWidth - width - VIEWPORT_GAP));
-    setPosition({ left, top, maxHeight: `calc(100vh - ${top + VIEWPORT_GAP}px)` });
-  }, []);
+    const gap = 5;
+    const roomBelow = Math.max(0, window.innerHeight - rect.bottom - VIEWPORT_GAP - gap);
+    const roomAbove = Math.max(0, rect.top - VIEWPORT_GAP - gap);
+    const expectedHeight = Math.min(320, 36 + columns.length * 30);
+    const openAbove = roomBelow < expectedHeight && roomAbove > roomBelow;
+    const maxHeight = Math.min(expectedHeight, openAbove ? roomAbove : roomBelow);
+    const isInsideOverlay = button.closest('[role="dialog"][aria-modal="true"], .somane-overlay-backdrop');
+    setPosition({
+      left,
+      top: openAbove ? Math.max(VIEWPORT_GAP, rect.top - gap - maxHeight) : rect.bottom + gap,
+      maxHeight,
+      zIndex: isInsideOverlay
+        ? 'calc(var(--somane-z-modal, 1050) + 1)'
+        : 'var(--somane-z-dropdown, 1030)',
+    });
+  }, [columns.length]);
 
   useLayoutEffect(() => {
     if (!open) return undefined;

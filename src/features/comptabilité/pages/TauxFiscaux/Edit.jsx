@@ -10,6 +10,7 @@ import {
 import { useEntity } from '../../../../context/EntityContext';
 import { apiClient } from '../../../../services/apiClient';
 import SomaneSelect from '../../../../components/SomaneSelect';
+import { appendEditableRowOnTab } from '../../../../utils/appendEditableRowOnTab';
 
 // ==========================================
 // COMPOSANT TOOLTIP
@@ -208,7 +209,7 @@ const RepartitionLineRow = ({ line, index, accounts, taxGroups, onChange, onRemo
             options={taxGroups} 
             getOptionLabel={(g) => g.name} 
             placeholder="Groupe"
-            onKeyDown={(e) => { if (e.key === 'Tab' && !e.shiftKey && isLast) { e.preventDefault(); onTabAtLastField(); } }}
+            onKeyDown={(e) => { if (appendEditableRowOnTab(e, { isLastRow: isLast })) onTabAtLastField(); }}
           />
         </div>
        </td>

@@ -5,18 +5,29 @@ import { AppearancePreferencesProvider } from './context/AppearancePreferencesCo
 import GlobalTooltipLayer from './components/GlobalTooltipLayer';
 import { NotificationProvider } from './context/NotificationContext';
 import { LanguageProvider } from './context/LanguageContext';
+import { AuthProvider } from './context/AuthContext';
+import ErrorBoundary from './components/ErrorBoundary';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { queryClient } from './services/queryClient';
+import './entities';
 
 export default function App() {
   return (
-    <LanguageProvider>
-      <AppearancePreferencesProvider>
-        <NotificationProvider>
-          <GlobalTooltipLayer />
-          <EntityProvider>
-            <AppRouter />
-          </EntityProvider>
-        </NotificationProvider>
-      </AppearancePreferencesProvider>
-    </LanguageProvider>
+    <QueryClientProvider client={queryClient}>
+      <ErrorBoundary>
+        <LanguageProvider>
+          <AppearancePreferencesProvider>
+            <NotificationProvider>
+              <GlobalTooltipLayer />
+              <AuthProvider>
+                <EntityProvider>
+                  <AppRouter />
+                </EntityProvider>
+              </AuthProvider>
+            </NotificationProvider>
+          </AppearancePreferencesProvider>
+        </LanguageProvider>
+      </ErrorBoundary>
+    </QueryClientProvider>
   );
 }

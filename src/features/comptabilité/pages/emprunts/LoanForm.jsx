@@ -16,9 +16,11 @@ import {
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 
 import UnifiedFormPage from '../../../../components/UnifiedFormPage';
+import { appendEditableRowOnTab } from '../../../../utils/appendEditableRowOnTab';
 import ColumnVisibilityMenu from '../../../../components/ColumnVisibilityMenu';
 import StatusTrack from '../../../../components/StatusTrack';
 import axiosInstance from '../../../../config/axiosInstance';
+import { businessCacheKey, registerBusinessCacheClearer } from '../../../../services/businessCacheScope';
 import {
   SearchSelect,
   getActionErrorMessage,
@@ -42,7 +44,6 @@ const API = {
 };
 
 const FORM_MEMORY_KEY = 'comptabilite:loan:create:v1';
-const DRAFT_SCHEDULE_STORAGE_PREFIX = 'comptabilite:loan:draft-schedule:';
 const PERIODICITIES = [
   { id: 'monthly', label: 'Mois' },
   { id: 'bimonthly', label: 'Deux mois' },
@@ -110,6 +111,12 @@ let optionCache = null;
 let optionPromise = null;
 let accountOptionCache = null;
 let accountOptionPromise = null;
+registerBusinessCacheClearer(() => {
+  optionCache = null;
+  optionPromise = null;
+  accountOptionCache = null;
+  accountOptionPromise = null;
+});
 
 const today = () => new Date().toISOString().slice(0, 10);
 const tempId = (prefix) => `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -119,7 +126,7 @@ const relationId = (value) => {
   return value;
 };
 const persisted = (row) => row?.id && !String(row.id).startsWith('tmp-');
-const draftScheduleKey = (loanId) => `${DRAFT_SCHEDULE_STORAGE_PREFIX}${loanId}`;
+const draftScheduleKey = (loanId) => businessCacheKey(`loan:draft-schedule:${loanId}`);
 const readDraftSchedule = (loanId) => {
   if (!loanId || typeof window === 'undefined') return null;
   try {
@@ -599,7 +606,7 @@ const AmountInput = ({ value, onChange, disabled = false, className = inputClass
 };
 
 const loadOptions = async (entityId) => {
-  const cacheKey = String(entityId || '');
+  const cacheKey = businessCacheKey('loan-form-options', entityId);
   if (optionCache?.entityId === cacheKey) return optionCache.data;
   if (optionPromise?.entityId === cacheKey) return optionPromise.promise;
   const promise = Promise.all([
@@ -634,7 +641,7 @@ const loadOptions = async (entityId) => {
 };
 
 const loadAccountOptions = async (entityId) => {
-  const cacheKey = String(entityId || '');
+  const cacheKey = businessCacheKey('loan-account-options', entityId);
   if (accountOptionCache?.entityId === cacheKey) return accountOptionCache.data;
   if (accountOptionPromise?.entityId === cacheKey) return accountOptionPromise.promise;
 
@@ -1229,8 +1236,7 @@ export default function LoanForm({ mode = 'create' }) {
   };
 
   const handleLastScheduleFieldTab = (event, index) => {
-    if (event.key !== 'Tab' || event.shiftKey || !editable || index !== lines.length - 1) return;
-    event.preventDefault();
+    if (!appendEditableRowOnTab(event, { isLastRow: index === lines.length - 1, canAppend: editable })) return;
     event.stopPropagation();
     const newLine = emptyLine(lines.length + 1);
     pendingScheduleFocusRef.current = newLine.id;
@@ -2153,27 +2159,6 @@ export default function LoanForm({ mode = 'create' }) {
       {!loading && (
         <>
         <div>
-          <style>{`
-            .loan-lines-scroll {
-              scrollbar-width: thin;
-              scrollbar-color: #e2e8f0 transparent;
-            }
-            .loan-lines-scroll::-webkit-scrollbar {
-              width: 1px;
-              height: 1px;
-            }
-            .loan-lines-scroll::-webkit-scrollbar-track {
-              background: transparent;
-            }
-            .loan-lines-scroll::-webkit-scrollbar-thumb {
-              background: #e2e8f0;
-              border-radius: 999px;
-            }
-            .loan-lines-scroll::-webkit-scrollbar-thumb:hover {
-              background: #cbd5e1;
-            }
-          `}</style>
-
           <div className="border-b border-gray-300 px-4 py-3">
             <div className="mb-3 text-xs font-semibold text-gray-900">Informations principales</div>
             <div className="grid grid-cols-1 gap-x-4 gap-y-2 lg:grid-cols-2">

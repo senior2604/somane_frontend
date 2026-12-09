@@ -4,6 +4,7 @@ import { useLocation, useNavigate, useParams } from 'react-router-dom';
 
 import UnifiedFormPage from '../../../../components/UnifiedFormPage';
 import axiosInstance from '../../../../config/axiosInstance';
+import { businessCacheKey, registerBusinessCacheClearer } from '../../../../services/businessCacheScope';
 import { SearchSelect, StatusSwitch } from '../payement/paymentShared.jsx';
 import {
   API,
@@ -31,22 +32,33 @@ const EMPTY_FORM = {
   prorata: true, salvage_value_percent: 0, active: true,
 };
 
-let optionsCache = null;
-let optionsPromise = null;
+const optionsCache = new Map();
+const optionsRequests = new Map();
+registerBusinessCacheClearer(() => {
+  optionsCache.clear();
+  optionsRequests.clear();
+});
 
 const loadOptions = async (entityId) => {
-  if (optionsCache?.entityId === String(entityId)) return optionsCache.data;
-  if (!optionsPromise) {
-    optionsPromise = Promise.all([
+  const cacheKey = businessCacheKey('asset-category-form-options', entityId);
+  if (optionsCache.has(cacheKey)) return optionsCache.get(cacheKey);
+  if (!optionsRequests.has(cacheKey)) {
+    const request = Promise.all([
       axiosInstance.get(API.accounts, { params: { company: entityId, page_size: 10000 } }),
       axiosInstance.get(API.journals, { params: { company: entityId, company_id: entityId, page_size: 500 } }),
     ]).then(([accounts, journals]) => ({
       accounts: normalizeApiList(accounts.data).filter(isOperationalAccount),
       journals: normalizeApiList(journals.data),
-    })).finally(() => { optionsPromise = null; });
+    }));
+    optionsRequests.set(cacheKey, request);
   }
-  const data = await optionsPromise;
-  optionsCache = { entityId: String(entityId), data };
+  let data;
+  try {
+    data = await optionsRequests.get(cacheKey);
+  } finally {
+    optionsRequests.delete(cacheKey);
+  }
+  optionsCache.set(cacheKey, data);
   return data;
 };
 
@@ -61,7 +73,7 @@ export default function AssetCategoryForm({ mode = 'create' }) {
   const duplicate = !isShow ? location.state?.duplicateAssetCategory : null;
   const [form, setForm] = useState(() => ({ ...EMPTY_FORM, name: !isShow ? location.state?.suggestedValue || '' : '', ...(duplicate || preload || {}), id: undefined }));
   const [record, setRecord] = useState(preload || null);
-  const [options, setOptions] = useState(() => optionsCache?.data || { accounts: [], journals: [] });
+  const [options, setOptions] = useState(() => optionsCache.get(businessCacheKey('asset-category-form-options', entityId)) || { accounts: [], journals: [] });
   const [activeTab, setActiveTab] = useState('accounting');
   const [traceOpen, setTraceOpen] = useState(true);
   const [menuOpen, setMenuOpen] = useState(false);

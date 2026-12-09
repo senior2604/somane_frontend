@@ -10,6 +10,7 @@ import {
   FiX,
 } from 'react-icons/fi';
 import axiosInstance from '../../../../config/axiosInstance';
+import { appendEditableRowOnTab } from '../../../../utils/appendEditableRowOnTab';
 import {
   HeaderIconButton,
   SearchSelect,
@@ -158,24 +159,27 @@ export default function PaymentTermForm({ mode = 'create' }) {
   };
 
   const handleLineTab = (event, index, field) => {
-    if (event.key !== 'Tab' || event.shiftKey) return;
-    event.preventDefault();
-
     const fieldIndex = TERM_LINE_TAB_FIELDS.indexOf(field);
+    if (fieldIndex < 0) return;
     const currentLine = lineDrafts[index];
     const nextField = TERM_LINE_TAB_FIELDS[fieldIndex + 1];
 
     if (nextField) {
+      if (event.key !== 'Tab' || event.shiftKey) return;
+      event.preventDefault();
       focusLineCell(currentLine.id, nextField);
       return;
     }
 
     const nextLine = lineDrafts[index + 1];
     if (nextLine) {
+      if (event.key !== 'Tab' || event.shiftKey) return;
+      event.preventDefault();
       focusLineCell(nextLine.id, TERM_LINE_TAB_FIELDS[0]);
       return;
     }
 
+    if (!appendEditableRowOnTab(event, { isLastRow: index === lineDrafts.length - 1 })) return;
     const newLine = emptyLine();
     setLineDrafts((previous) => [...previous, newLine]);
     markAsChanged();

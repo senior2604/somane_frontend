@@ -9,10 +9,19 @@ import {
   FiUploadCloud, FiSettings, FiInfo, FiZap, FiBookOpen, FiClock, FiPrinter, FiDownload
 } from 'react-icons/fi';
 import { useEntity } from '../../../../context/EntityContext';
+import { useAppearancePreferences } from '../../../../context/AppearancePreferencesContext';
+import { useContextualPanel } from '../../../../context/ContextualPanelContext';
 import { piecesService } from "../../services";
+import { consumePieceRouteData } from './routeLoader';
 import UnifiedFormPage from '../../../../components/UnifiedFormPage';
 import ColumnVisibilityMenu from '../../../../components/ColumnVisibilityMenu';
 import StatusTrack from '../../../../components/StatusTrack';
+import { copyTextToClipboard } from '../../../../utils/copyTextToClipboard';
+import { appendEditableRowOnTab } from '../../../../utils/appendEditableRowOnTab';
+import { PartnerQuickCreateForm } from '../../../../pages/Partners/PartnerShared';
+import PiecesDataToolsPanel from './PiecesDataToolsPanel';
+import { businessCacheKey, registerBusinessCacheClearer } from '../../../../services/businessCacheScope';
+import { accountBelongsToEntity } from './pieceFormOptions';
 
 // =============================================================================
 // IMPORT DU HELPER POUR LA LOGIQUE DYNAMIQUE
@@ -44,6 +53,42 @@ const normalizeMoveState = (state) => {
 const Tooltip = ({ children, text }) => (
   <span className="somane-tooltip" data-tooltip={text}>{children}</span>
 );
+
+const RelatedEntityPanelContent = ({ kind, record, fallbackName }) => {
+  const isPartner = kind === 'partner';
+  const name = isPartner
+    ? record?.raison_sociale || record?.nom || record?.name || fallbackName
+    : record?.name || record?.label || fallbackName;
+  const fields = isPartner
+    ? [
+      ['Type', record?.type_partenaire || record?.type || record?.nature],
+      ['Email', record?.email],
+      ['Téléphone', record?.telephone || record?.phone || record?.mobile],
+      ['Identifiant fiscal', record?.numero_ifu || record?.ifu || record?.tax_id],
+      ['Adresse', record?.adresse || record?.address],
+    ]
+    : [
+      ['Code', record?.code || record?.account_code || record?.number],
+      ['Nature', record?.nature || record?.account_type || record?.type],
+      ['Compte parent', record?.parent_name || record?.parent?.name],
+      ['Description', record?.description],
+    ];
+  const visibleFields = fields.filter(([, value]) => value && typeof value !== 'object');
+
+  return (
+    <section className="somane-contextual-record">
+      <div className="somane-contextual-record__identity">
+        <span aria-hidden="true">{String(name || '—').trim().slice(0, 2).toLocaleUpperCase('fr')}</span>
+        <div><h3>{name || 'Fiche liée'}</h3><p>{isPartner ? 'Partenaire associé à cette écriture' : 'Compte utilisé dans cette écriture'}</p></div>
+      </div>
+      {visibleFields.length ? (
+        <dl className="somane-contextual-record__fields">
+          {visibleFields.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+        </dl>
+      ) : <p className="somane-contextual-record__message">Aucune information complémentaire disponible.</p>}
+    </section>
+  );
+};
 
 // =============================================================================
 // AUTOCOMPLETE INPUT
@@ -329,6 +374,10 @@ const DEFAULT_LINE_COLUMN_WIDTHS = {
 // entity instead of again on every Create/Show navigation.
 const PIECE_REFERENCE_CACHE = new Map();
 const PIECE_REFERENCE_REQUESTS = new Map();
+registerBusinessCacheClearer(() => {
+  PIECE_REFERENCE_CACHE.clear();
+  PIECE_REFERENCE_REQUESTS.clear();
+});
 
 // =============================================================================
 // COMPOSANT PRINCIPAL
@@ -338,6 +387,8 @@ export default function PieceForm({ mode = 'create' }) {
   const location = useLocation();
   const { id: routeId } = useParams();
   const { activeEntity } = useEntity();
+  const { preferences } = useAppearancePreferences();
+  const { openContextualPanel } = useContextualPanel();
   const isShowMode = mode === 'show';
   const [loading, setLoading] = useState(false);
   const [optionsLoaded, setOptionsLoaded] = useState(false);
@@ -351,13 +402,15 @@ export default function PieceForm({ mode = 'create' }) {
   const [error, setError] = useState(null);
   const [success, setSuccess] = useState(null);
   const [activeTab, setActiveTab] = useState('ecritures');
-  const [isPrinting, setIsPrinting] = useState(false);
   const [showActionsMenu, setShowActionsMenu] = useState(false);
   const [actionsMenuStyle, setActionsMenuStyle] = useState({});
   const [showConfirmDialog, setShowConfirmDialog] = useState(false);
   const [pendingNavigatorTarget, setPendingNavigatorTarget] = useState(null);
   const [recordNavigatorRecords, setRecordNavigatorRecords] = useState(() => (
     Array.isArray(location.state?.recordNavigatorRecords) ? location.state.recordNavigatorRecords : []
+  ));
+  const [recordNavigatorLoading, setRecordNavigatorLoading] = useState(() => (
+    isShowMode && (!Array.isArray(location.state?.recordNavigatorRecords) || location.state.recordNavigatorRecords.length === 0)
   ));
   const [unsavedPieceAction, setUnsavedPieceAction] = useState(null);
   const [pendingPieceAction, setPendingPieceAction] = useState(null);
@@ -399,6 +452,7 @@ export default function PieceForm({ mode = 'create' }) {
   const loadedPieceKeyRef = useRef('');
   const optionsEntityRef = useRef('');
   const lineColumnResizeRef = useRef(null);
+  const quickPartnerFormRef = useRef(null);
 
   // Refs pour accéder aux données dans les callbacks
   const taxesRef = useRef([]);
@@ -526,21 +580,16 @@ export default function PieceForm({ mode = 'create' }) {
 
   const loadOptions = useCallback(async () => {
     if (!activeEntity) return;
-    const entityKey = String(activeEntity.id);
+    const entityKey = businessCacheKey('piece-form-options', activeEntity.id);
     const normalize = (data) => {
       if (!data) return [];
       if (Array.isArray(data)) return data;
       if (Array.isArray(data.results)) return data.results;
       return [];
     };
-    const normalizeAccounts = (data) => normalize(data).filter(acc => {
-      const accountCompanyId = acc.company && typeof acc.company === 'object'
-        ? acc.company.id
-        : acc.company;
-      return accountCompanyId === null
-        || accountCompanyId === undefined
-        || String(accountCompanyId) === entityKey;
-    });
+    const normalizeAccounts = (data) => normalize(data).filter((account) => (
+      accountBelongsToEntity(account, activeEntity.id)
+    ));
     const applyCoreOptions = (core) => {
       if (!core || optionsEntityRef.current !== entityKey) return;
       setJournals(core.journals);
@@ -643,7 +692,7 @@ export default function PieceForm({ mode = 'create' }) {
 
   useEffect(() => {
     if (!activeEntity) return;
-    const entityKey = String(activeEntity.id);
+    const entityKey = businessCacheKey('piece-form-options', activeEntity.id);
     if (optionsEntityRef.current === entityKey) return;
     optionsEntityRef.current = entityKey;
     void loadOptions();
@@ -653,21 +702,29 @@ export default function PieceForm({ mode = 'create' }) {
     const suppliedRecords = location.state?.recordNavigatorRecords;
     if (Array.isArray(suppliedRecords) && suppliedRecords.length > 0) {
       setRecordNavigatorRecords(suppliedRecords);
+      setRecordNavigatorLoading(false);
       return undefined;
     }
     if (!isShowMode || !activeEntity?.id) {
       setRecordNavigatorRecords([]);
+      setRecordNavigatorLoading(false);
       return undefined;
     }
 
     let isCurrent = true;
+    setRecordNavigatorLoading(true);
     piecesService.getAll(activeEntity.id, { page: 1, page_size: 250 })
       .then((response) => {
         const payload = response?.data ?? response;
         const items = Array.isArray(payload)
           ? payload
           : payload?.results || payload?.data || [];
-        if (!isCurrent || !Array.isArray(items)) return;
+        if (!isCurrent) return;
+        if (!Array.isArray(items)) {
+          setRecordNavigatorRecords([]);
+          setRecordNavigatorLoading(false);
+          return;
+        }
         setRecordNavigatorRecords(items.map((record) => {
           const date = record.date || record.accounting_date || record.invoice_date || record.registration_date;
           const journal = record.journal_detail?.name
@@ -680,9 +737,13 @@ export default function PieceForm({ mode = 'create' }) {
             detail: [journal, date ? new Date(date).toLocaleDateString('fr-FR') : ''].filter(Boolean).join(' · '),
           };
         }));
+        setRecordNavigatorLoading(false);
       })
       .catch(() => {
-        if (isCurrent) setRecordNavigatorRecords([]);
+        if (isCurrent) {
+          setRecordNavigatorRecords([]);
+          setRecordNavigatorLoading(false);
+        }
       });
 
     return () => { isCurrent = false; };
@@ -696,7 +757,9 @@ export default function PieceForm({ mode = 'create' }) {
     setLoading(true);
     setError(null);
     try {
-      const data = await piecesService.getById(routeId, activeEntity.id);
+      const routeData = consumePieceRouteData(activeEntity.id, routeId);
+      if (routeData?.error) throw routeData.error;
+      const data = routeData?.data || await piecesService.getById(routeId, activeEntity.id);
       const getId = (value) => (value && typeof value === 'object' ? value.id : value);
       const getAccount = (value) => (value && typeof value === 'object' ? value : null);
       const getAccountLabel = (accountId, accountValue, fallback = '') => {
@@ -1001,7 +1064,7 @@ export default function PieceForm({ mode = 'create' }) {
     if (!route) return;
     const returnState = buildContextReturnState(field, query, lineId);
     try {
-      sessionStorage.setItem(PIECE_CONTEXT_DRAFT_KEY, JSON.stringify(returnState));
+      sessionStorage.setItem(businessCacheKey(PIECE_CONTEXT_DRAFT_KEY), JSON.stringify(returnState));
     } catch (storageError) {
       console.warn('Impossible de sauvegarder le brouillon de la pièce', storageError);
     }
@@ -1009,7 +1072,7 @@ export default function PieceForm({ mode = 'create' }) {
   }, [buildContextReturnState, navigate]);
 
   const fetchTaxRepartitions = useCallback(async (taxId) => {
-    const cacheKey = `tax-v2-${taxId}`;
+    const cacheKey = businessCacheKey(`piece-tax-repartition:${taxId}`, activeEntity?.id);
     if (taxRepartitionsCache[cacheKey]) return taxRepartitionsCache[cacheKey];
     try {
       // Cette requete doit etre faite directement: certaines anciennes versions
@@ -1540,10 +1603,39 @@ export default function PieceForm({ mode = 'create' }) {
     }
   }, [journals, handleJournalSelection, handleAccountSelection, handlePartnerSelection, handleTaxSelection, handleWithholdingSelection]);
 
+  const openPartnerCreateModal = useCallback((query, lineId) => {
+    openContextualPanel({
+      title: 'Créer un partenaire',
+      description: query ? `Nouveau partenaire : ${query}` : 'Ajouter un partenaire à cette pièce comptable.',
+      size: 'lg',
+      content: <PartnerQuickCreateForm ref={quickPartnerFormRef} initialName={query} />,
+      actions: [
+        {
+          id: 'cancel-partner-create',
+          label: 'Annuler',
+          onClick: async () => {},
+          closeOnSuccess: true,
+        },
+        {
+          id: 'save-partner-create',
+          label: 'Créer et sélectionner',
+          variant: 'primary',
+          icon: <FiCheck size={14} aria-hidden="true" />,
+          closeOnSuccess: true,
+          onClick: async () => {
+            const partner = await quickPartnerFormRef.current?.submit();
+            if (!partner) throw new Error('Le formulaire partenaire est indisponible.');
+            await applyReturnedContextRecord('partner', partner, lineId, query);
+          },
+        },
+      ],
+    });
+  }, [applyReturnedContextRecord, openContextualPanel]);
+
   useEffect(() => {
     let savedContext = null;
     try {
-      const rawSavedContext = sessionStorage.getItem(PIECE_CONTEXT_DRAFT_KEY);
+      const rawSavedContext = sessionStorage.getItem(businessCacheKey(PIECE_CONTEXT_DRAFT_KEY));
       savedContext = rawSavedContext ? JSON.parse(rawSavedContext) : null;
     } catch {
       savedContext = null;
@@ -1620,7 +1712,7 @@ export default function PieceForm({ mode = 'create' }) {
         if (restoreDraft.pieceId) setPieceId(restoreDraft.pieceId);
         markAsModified();
         setSuccess('Element cree et ajoute a la piece.');
-        try { sessionStorage.removeItem(PIECE_CONTEXT_DRAFT_KEY); } catch {}
+        try { sessionStorage.removeItem(businessCacheKey(PIECE_CONTEXT_DRAFT_KEY)); } catch {}
         navigate(`${location.pathname}${location.search || ''}`, { replace: true, state: {} });
       };
       applyJournalToRestoredDraft();
@@ -1635,7 +1727,7 @@ export default function PieceForm({ mode = 'create' }) {
     if (createdRecord && returnField) {
       applyReturnedContextRecord(returnField, createdRecord, returnLineId, state.returnQuery || state.suggestedValue || '');
       setSuccess('Element cree et ajoute a la piece.');
-      try { sessionStorage.removeItem(PIECE_CONTEXT_DRAFT_KEY); } catch {}
+      try { sessionStorage.removeItem(businessCacheKey(PIECE_CONTEXT_DRAFT_KEY)); } catch {}
     }
     navigate(`${location.pathname}${location.search || ''}`, { replace: true, state: {} });
   }, [
@@ -1708,10 +1800,8 @@ export default function PieceForm({ mode = 'create' }) {
   }, [formData.lines, formData.journal_id, journals, fetchTaxRepartitions, buildCounterpartLine, buildWithholdingCounterpartLine, markAsModified]);
 
   const handleLastFieldTab = useCallback((e, lineId) => {
-    if (e.key === 'Tab' && !e.shiftKey) {
-      const lastLine = formData.lines[formData.lines.length - 1];
-      if (lastLine?.id === lineId) {
-        e.preventDefault();
+    const lastLine = formData.lines[formData.lines.length - 1];
+    if (appendEditableRowOnTab(e, { isLastRow: lastLine?.id === lineId })) {
         const firstName = formData.lines[0]?.name || '';
         const newLine = emptyLine({ name: firstName });
         setFormData(prev => ({ ...prev, lines: [...prev.lines, newLine] }));
@@ -1720,7 +1810,6 @@ export default function PieceForm({ mode = 'create' }) {
           const newRow = document.querySelector(`tr[data-line-id="${newLine.id}"] input:not([disabled])`);
           if (newRow) newRow.focus();
         }, 50);
-      }
     }
   }, [formData.lines, emptyLine, markAsModified]);
 
@@ -2024,27 +2113,6 @@ export default function PieceForm({ mode = 'create' }) {
     };
   }, [formData, activeEntity, accounts]);
 
-  const debugAccountingPayload = useCallback((apiData, action) => {
-    if (typeof console === 'undefined') return;
-    const lines = apiData?.lines_write || [];
-    console.group(`[Piece comptable] Payload avant ${action}`);
-    console.table(lines.map((line, index) => ({
-      ligne: index + 1,
-      compte: line.account_id,
-      libelle: line.name,
-      debit: line.debit,
-      credit: line.credit,
-      taxe: line.tax_ids?.join(',') || null,
-      is_tax_line: line.is_tax_line,
-      is_partner_counterpart: line.is_partner_counterpart,
-      is_withholding_counterpart: line.is_withholding_counterpart,
-      withholding_tax_id: line.withholding_tax_id,
-      withholding_amount: line.withholding_amount,
-    })));
-    console.log('Payload complet:', apiData);
-    console.groupEnd();
-  }, []);
-
   useEffect(() => {
     const handleBeforeUnload = (e) => { if (hasUnsavedChanges) { e.preventDefault(); e.returnValue = ''; } };
     window.addEventListener('beforeunload', handleBeforeUnload);
@@ -2064,7 +2132,6 @@ export default function PieceForm({ mode = 'create' }) {
     setLoading(true); if (!silent) setError(null);
     try {
       const apiData = prepareDataForApi(); apiData.name = finalName;
-      debugAccountingPayload(apiData, pieceId ? 'modification' : 'creation');
       let result = pieceId ? await piecesService.update(pieceId, apiData, activeEntity.id) : await piecesService.create(apiData, activeEntity.id);
       if (!result?.id) throw new Error('La création de la pièce a échoué');
       setPieceId(result.id);
@@ -2108,7 +2175,6 @@ export default function PieceForm({ mode = 'create' }) {
       if (isPosting) {
         const apiData = { ...prepareDataForApi(), state: 'draft' };
         if (/^BRO-/i.test(String(apiData.name || ''))) apiData.name = '';
-        debugAccountingPayload(apiData, 'sauvegarde avant comptabilisation');
 
         const saved = pieceId
           ? await piecesService.update(pieceId, apiData, activeEntity.id)
@@ -2263,39 +2329,87 @@ export default function PieceForm({ mode = 'create' }) {
     }
   };
 
-  const handlePrintPiece = () => {
-    if (!requireSavedPiece('imprimer cette pièce')) return;
-    const previousTab = activeTab;
-    const traceabilityWasOpen = showTraceabilityPanel;
-    let restored = false;
-    const restoreScreen = () => {
-      if (restored) return;
-      restored = true;
-      window.removeEventListener('afterprint', restoreScreen);
-      setIsPrinting(false);
-      setActiveTab(previousTab);
-      setShowTraceabilityPanel(traceabilityWasOpen);
-    };
-
+  const openPieceDataTool = (mode) => {
     setShowActionsMenu(false);
-    setShowColumnsMenu(false);
-    setShowTraceabilityPanel(false);
-    setActiveTab('ecritures');
-    setIsPrinting(true);
-    window.addEventListener('afterprint', restoreScreen);
-
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        try {
-          window.print();
-        } finally {
-          window.setTimeout(restoreScreen, 500);
-        }
-      });
+    if (mode !== 'import' && !requireSavedPiece(mode === 'print' ? 'imprimer cette pièce' : 'exporter cette pièce')) return;
+    const currentTotals = calculateTotals();
+    const invoiceLines = formData.lines.filter((line) => !line.is_counterpart && !line.is_withholding_counterpart);
+    const invoiceBaseLines = invoiceLines.filter((line) => !line.is_tax_line);
+    const documentHt = invoiceBaseLines.reduce((sum, line) => sum + (Number(line.debit) || Number(line.credit) || 0), 0);
+    const documentTax = invoiceLines.filter((line) => line.is_tax_line).reduce((sum, line) => sum + (Number(line.debit) || Number(line.credit) || 0), 0);
+    const summaryRow = {
+      id: pieceId || 'current-draft',
+      date: formData.date,
+      name: formData.name || 'Brouillon',
+      ref: formData.ref,
+      journal_name: formData.journal_label,
+      partner_name: formData.partner_label,
+      move_type: formData.move_type,
+      invoice_date: formData.invoice_date,
+      invoice_date_due: formData.invoice_date_due,
+      payment_reference: formData.payment_reference,
+      currency_code: formData.currency_label,
+      notes: formData.notes,
+      lines: formData.lines,
+      amount_untaxed: documentHt || currentTotals.debit,
+      amount_tax: documentTax,
+      amount_total: (documentHt || currentTotals.debit) + documentTax,
+      state: formData.state,
+    };
+    const panelConfig = {
+      print: {
+        title: "Configurer l’agencement de votre document",
+        description: '',
+        size: 'lg',
+        rows: [summaryRow],
+      },
+      export: {
+        title: 'Exporter cette pièce',
+        description: 'Créer un fichier pour la pièce affichée',
+        size: 'md',
+        rows: [summaryRow],
+      },
+      import: {
+        title: 'Importer des pièces',
+        description: 'Vérification du fichier avant création des brouillons',
+        size: 'lg',
+        rows: [],
+      },
+    }[mode];
+    if (!panelConfig) return;
+    openContextualPanel({
+      title: panelConfig.title,
+      description: panelConfig.description,
+      size: panelConfig.size,
+      content: <PiecesDataToolsPanel mode={mode} rows={panelConfig.rows} entity={activeEntity} onImported={() => setSuccess('Import terminé : les pièces créées sont des brouillons.')} />,
     });
   };
 
   const isDraft = formData.state === 'draft';
+  const openLineRelation = useCallback((kind, line) => {
+    const isPartner = kind === 'partner';
+    const id = isPartner ? line.partner_id : line.account_id;
+    const collection = isPartner ? partners : accounts;
+    const record = collection.find((item) => String(item.id) === String(id)) || {};
+    const fallbackName = isPartner
+      ? line.partner_label || 'Partenaire'
+      : line.account_label || line.account_code || 'Compte';
+    const copyValue = isPartner
+      ? record.email
+      : record.code || record.account_code || record.number || line.account_code;
+    openContextualPanel({
+      title: isPartner ? 'Partenaire' : 'Compte comptable',
+      size: 'sm',
+      content: <RelatedEntityPanelContent kind={kind} record={record} fallbackName={fallbackName} />,
+      actions: copyValue ? [{
+        id: `copy-related-${kind}`,
+        label: isPartner ? 'Copier l’e-mail' : 'Copier le code',
+        icon: <FiCopy size={14} aria-hidden="true" />,
+        successMessage: isPartner ? 'Adresse e-mail copiée.' : 'Code du compte copié.',
+        onClick: () => copyTextToClipboard(copyValue),
+      }] : [],
+    });
+  }, [accounts, openContextualPanel, partners]);
   const totals = calculateTotals();
   const difference = Math.abs(totals.debit - totals.credit).toFixed(2);
   const isBalanced = difference === '0.00' || difference === '0';
@@ -2372,8 +2486,9 @@ export default function PieceForm({ mode = 'create' }) {
               <button type="button" onClick={() => requestPieceAction('reverse', "Extourner l'écriture")} disabled={loading} className="flex w-full items-center gap-2 border-b border-gray-100 px-3 py-2 text-left text-xs transition-all duration-200 hover:bg-gray-50 hover:pl-4 disabled:cursor-not-allowed disabled:opacity-50"><FiRotateCcw size={12} /> Extourner l'écriture</button>
             </>
           ) : null}
-          <button type="button" onClick={handlePrintPiece} disabled={loading} className="flex w-full items-center gap-2 border-b border-gray-100 px-3 py-2 text-left text-xs transition-all duration-200 hover:bg-gray-50 hover:pl-4 disabled:cursor-not-allowed disabled:opacity-50"><FiPrinter size={12} /> Imprimer</button>
-          <button type="button" onClick={() => { setShowTraceabilityPanel(previous => !previous); setShowActionsMenu(false); }} className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs transition-all duration-200 hover:bg-gray-50 hover:pl-4"><FiInfo size={12} /> {showTraceabilityPanel ? 'Masquer la tracabilite' : 'Afficher la tracabilite'}</button>
+          <button type="button" onClick={() => openPieceDataTool('print')} disabled={loading} className="flex w-full items-center gap-2 border-b border-gray-100 px-3 py-2 text-left text-xs transition-all duration-200 hover:bg-gray-50 hover:pl-4 disabled:cursor-not-allowed disabled:opacity-50"><FiPrinter size={12} /> Imprimer</button>
+          <button type="button" onClick={() => openPieceDataTool('export')} disabled={loading || !pieceId} className="flex w-full items-center gap-2 border-b border-gray-100 px-3 py-2 text-left text-xs transition-all duration-200 hover:bg-gray-50 hover:pl-4 disabled:cursor-not-allowed disabled:opacity-50"><FiDownload size={12} /> Exporter la pièce</button>
+          <button type="button" onClick={() => openPieceDataTool('import')} disabled={loading} className="flex w-full items-center gap-2 border-b border-gray-100 px-3 py-2 text-left text-xs transition-all duration-200 hover:bg-gray-50 hover:pl-4 disabled:cursor-not-allowed disabled:opacity-50"><FiUpload size={12} /> Importer des pièces</button>
         </div>
       )}
     </div>
@@ -2575,8 +2690,8 @@ export default function PieceForm({ mode = 'create' }) {
         pageLabel={isShowMode ? 'Détail' : 'Création'}
         mode={isShowMode ? 'show' : 'create'}
         fallbackPath="/comptabilite/pieces"
-        primaryAction={isPrinting ? null : { label: 'Nouveau', icon: <FiPlus size={12} />, path: '/comptabilite/pieces/create', state: { newPiece: Date.now() } }}
-        headerActions={isPrinting ? [] : [{
+        primaryAction={{ label: 'Nouveau', icon: <FiPlus size={12} />, path: '/comptabilite/pieces/create', state: { newPiece: Date.now() } }}
+        headerActions={[{
           id: 'entries',
           label: 'Ecritures comptables',
           icon: <FiBookOpen size={12} />,
@@ -2584,8 +2699,8 @@ export default function PieceForm({ mode = 'create' }) {
           disabled: !pieceId,
           title: pieceId ? 'Voir les écritures de cette pièce' : "Enregistrez d'abord la pièce pour consulter ses écritures",
         }]}
-        actionsMenu={isPrinting ? null : actionsMenu}
-        onSave={isPrinting ? undefined : () => handleSave(false)}
+        actionsMenu={actionsMenu}
+        onSave={() => handleSave(false)}
         saveLabel="Enregistrer"
         saving={loading}
         saveDisabled={!isDraft}
@@ -2593,15 +2708,16 @@ export default function PieceForm({ mode = 'create' }) {
         hasUnsavedChanges={hasUnsavedChanges}
         exitSaveLabel="Enregistrer"
         rememberForm={false}
-        feedback={isPrinting ? null : feedback}
+        feedback={feedback}
         onDismissFeedback={closeFeedback}
         messageDuration={15000}
-        process={isPrinting ? null : process}
-        traceability={isPrinting ? undefined : { open: showTraceabilityPanel, onOpen: () => setShowTraceabilityPanel(true), onClose: () => setShowTraceabilityPanel(false), title: 'Traçabilité', content: traceabilityContent }}
-        recordNavigator={isShowMode && recordNavigatorRecords.length > 0 ? {
+        process={process}
+        traceability={{ open: showTraceabilityPanel, onOpen: () => setShowTraceabilityPanel(true), onClose: () => setShowTraceabilityPanel(false), title: 'Traçabilité', content: traceabilityContent }}
+        recordNavigator={isShowMode ? {
           label: 'Pièces comptables',
           placeholder: 'Rechercher une pièce...',
           records: recordNavigatorRecords,
+          loading: recordNavigatorLoading,
           value: pieceId || routeId,
           onSelect: (record) => {
             if (!record?.id || String(record.id) === String(pieceId || routeId)) return;
@@ -2644,6 +2760,7 @@ export default function PieceForm({ mode = 'create' }) {
                   <div className="absolute right-0 mt-1 w-48 bg-white border border-gray-300 shadow-lg rounded-sm z-50">
                     <button onClick={() => setShowActionsMenu(false)} className="w-full px-3 py-2 text-xs text-left hover:bg-gray-50 flex items-center gap-2 border-b border-gray-100"><FiCopy size={12} /> Dupliquer</button>
                     <button onClick={() => setShowActionsMenu(false)} className="w-full px-3 py-2 text-xs text-left hover:bg-gray-50 flex items-center gap-2 border-b border-gray-100"><FiTrash2 size={12} /> Supprimer</button>
+                    {preferences.traceabilityPosition !== 'hidden' && <button onClick={() => { setShowTraceabilityPanel(previous => !previous); setShowActionsMenu(false); }} className="w-full px-3 py-2 text-xs text-left hover:bg-gray-50 flex items-center gap-2 border-b border-gray-100"><FiInfo size={12} /> {showTraceabilityPanel ? 'Masquer la traçabilité' : 'Afficher la traçabilité'}</button>}
                     <button onClick={() => setShowActionsMenu(false)} className="w-full px-3 py-2 text-xs text-left hover:bg-gray-50 flex items-center gap-2"><FiRotateCcw size={12} /> Extourné</button>
                   </div>
                 )}
@@ -2753,13 +2870,6 @@ export default function PieceForm({ mode = 'create' }) {
           {/* ONGLET ÉCRITURES */}
           {activeTab === 'ecritures' && (
             <>
-              <style>{`
-                .piece-lines-scroll { scrollbar-width: thin; scrollbar-color: #e2e8f0 transparent; }
-                .piece-lines-scroll::-webkit-scrollbar { width: 1px; height: 1px; }
-                .piece-lines-scroll::-webkit-scrollbar-track { background: transparent; }
-                .piece-lines-scroll::-webkit-scrollbar-thumb { background: #e2e8f0; border-radius: 999px; }
-                .piece-lines-scroll::-webkit-scrollbar-thumb:hover { background: #cbd5e1; }
-              `}</style>
               <div className="somane-form-table-scroll piece-lines-scroll mb-3 max-h-[52vh] overflow-auto" ref={tableContainerRef}>
                 <table className="somane-form-table table-fixed" style={{ minWidth: `${lineTableColumns.reduce((sum, column) => sum + (lineColumnWidths[column.key] || DEFAULT_LINE_COLUMN_WIDTHS[column.key]), 0)}px` }}>
                   <colgroup>
@@ -2817,20 +2927,27 @@ export default function PieceForm({ mode = 'create' }) {
                         <tr key={line.id} data-line-id={line.id} className={`hover:bg-gray-50 ${rowBg}`}>
                           <td className="border border-gray-300 p-1" style={lineColumnStyle('account')}>
                             <div className="flex items-center">
-                              <AutocompleteInput 
-                                value={line.account_label} 
-                                selectedId={line.account_id} 
-                                onChange={(text) => handleLineChange(line.id, 'account_label', text)} 
-                                onSelect={(id, label) => handleAccountSelection(line.id, id, label)} 
-                                options={accounts} 
-                                getOptionLabel={(o) => `${o.code || o.account_code || o.number || ''}${(o.code || o.account_code || o.number) && (o.name || o.label) ? ' - ' : ''}${o.name || o.label || ''}`} 
-                                title={line.account_label}
-                                placeholder="Compte" 
-                                required={true} 
-                                disabled={!isDraft} 
-                                onCreateOption={(query) => navigateToContextCreate('account', query, line.id)}
-                                createOptionLabel="Créer le compte"
-                              />
+                              {!isDraft && line.account_id ? (
+                                <button type="button" className="somane-inline-relation" onClick={() => openLineRelation('account', line)} title={`Consulter le compte ${line.account_label}`}>
+                                  <span>{line.account_label || 'Compte comptable'}</span>
+                                  <span aria-hidden="true">↗</span>
+                                </button>
+                              ) : (
+                                <AutocompleteInput
+                                  value={line.account_label}
+                                  selectedId={line.account_id}
+                                  onChange={(text) => handleLineChange(line.id, 'account_label', text)}
+                                  onSelect={(id, label) => handleAccountSelection(line.id, id, label)}
+                                  options={accounts}
+                                  getOptionLabel={(o) => `${o.code || o.account_code || o.number || ''}${(o.code || o.account_code || o.number) && (o.name || o.label) ? ' - ' : ''}${o.name || o.label || ''}`}
+                                  title={line.account_label}
+                                  placeholder="Compte"
+                                  required={true}
+                                  disabled={!isDraft}
+                                  onCreateOption={(query) => navigateToContextCreate('account', query, line.id)}
+                                  createOptionLabel="Créer le compte"
+                                />
+                              )}
                               {line.account_code && accountNature !== 'other' && (
                                 <span className="ml-1 text-sm" title={accountNature === 'charge' ? 'Compte de Charge' : 'Compte de Produit'}>
                                   {accountNature === 'charge' ? '⬇️' : '⬆️'}
@@ -2851,19 +2968,26 @@ export default function PieceForm({ mode = 'create' }) {
                             />
                           </td>
                           <td className="border border-gray-300 p-1" style={lineColumnStyle('partner')}>
-                            <AutocompleteInput 
-                              value={line.partner_label} 
-                              selectedId={line.partner_id} 
-                              onChange={(text) => handleLineChange(line.id, 'partner_label', text)} 
-                              onSelect={(id, label) => handlePartnerSelection(line.id, id, label)} 
-                               options={partners} 
-                               getOptionLabel={(o) => o.nom || o.name || o.raison_sociale || ''} 
-                               title={line.partner_label}
-                               placeholder="Partenaire" 
-                              disabled={isAutoLine || !isDraft} 
-                              onCreateOption={(query) => navigateToContextCreate('partner', query, line.id)}
-                              createOptionLabel="Créer le partenaire"
-                            />
+                            {line.partner_id && (!isDraft || isAutoLine) ? (
+                              <button type="button" className="somane-inline-relation" onClick={() => openLineRelation('partner', line)} title={`Consulter le partenaire ${line.partner_label}`}>
+                                <span>{line.partner_label || 'Partenaire'}</span>
+                                <span aria-hidden="true">↗</span>
+                              </button>
+                            ) : (
+                              <AutocompleteInput
+                                value={line.partner_label}
+                                selectedId={line.partner_id}
+                                onChange={(text) => handleLineChange(line.id, 'partner_label', text)}
+                                onSelect={(id, label) => handlePartnerSelection(line.id, id, label)}
+                                options={partners}
+                                getOptionLabel={(o) => o.nom || o.name || o.raison_sociale || ''}
+                                title={line.partner_label}
+                                placeholder="Partenaire"
+                                disabled={isAutoLine || !isDraft}
+                                onCreateOption={(query) => openPartnerCreateModal(query, line.id)}
+                                createOptionLabel="Créer le partenaire"
+                              />
+                            )}
                           </td>
                           <td className="border border-gray-300 p-1" style={lineColumnStyle('name')}>
                             <input 

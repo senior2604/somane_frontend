@@ -62,6 +62,7 @@ const DEFAULT_PREFERENCES = {
   notificationPosition: 'right',
   notificationAnimation: 'slide',
   notificationDuration: 4500,
+  traceabilityPosition: 'side',
   colorOverrides: {},
 };
 
@@ -113,6 +114,7 @@ const readPreferences = () => {
     if (!['left', 'right'].includes(parsed.notificationPosition)) parsed.notificationPosition = DEFAULT_PREFERENCES.notificationPosition;
     if (!['slide', 'fade', 'none'].includes(parsed.notificationAnimation)) parsed.notificationAnimation = DEFAULT_PREFERENCES.notificationAnimation;
     if (![0, 3000, 4500, 8000].includes(Number(parsed.notificationDuration))) parsed.notificationDuration = DEFAULT_PREFERENCES.notificationDuration;
+    if (!['side', 'bottom', 'hidden'].includes(parsed.traceabilityPosition)) parsed.traceabilityPosition = DEFAULT_PREFERENCES.traceabilityPosition;
     return { ...DEFAULT_PREFERENCES, ...parsed, brand: oldBrand, colorOverrides };
   } catch {
     return { ...DEFAULT_PREFERENCES, colorOverrides: {} };

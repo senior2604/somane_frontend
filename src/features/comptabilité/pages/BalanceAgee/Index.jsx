@@ -15,6 +15,7 @@ import {
 } from 'react-icons/fi';
 import { apiClient } from '../../../../services/apiClient';
 import { useEntity } from '../../../../context/EntityContext';
+import { formatDate } from '../../../../utils/format';
 import SomaneSelect from '../../../../components/SomaneSelect';
 
 const todayIso = () => new Date().toISOString().slice(0, 10);
@@ -41,17 +42,6 @@ const toNumber = (value) => {
 };
 
 const formatAmount = (value) => Math.round(toNumber(value)).toLocaleString('fr-FR');
-
-const formatDate = (value) => {
-  if (!value) return '-';
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return value;
-  return parsed.toLocaleDateString('fr-FR', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-  });
-};
 
 const daysBetween = (fromDate, toDate) => {
   if (!fromDate || !toDate) return 0;
@@ -563,7 +553,7 @@ export default function BalanceAgee() {
 
             <div className="shrink-0 text-right text-xs text-gray-500">
               <span className="block">Analyse au</span>
-              <span className="block">{formatDate(filters.as_of_date)}</span>
+              <span className="block">{formatDate(filters.as_of_date, '-')}</span>
             </div>
           </div>
         </div>
@@ -662,8 +652,8 @@ export default function BalanceAgee() {
                                   <tbody>
                                     {partner.lines.map((line, index) => (
                                       <tr key={line.id || index} className="border-b border-gray-100 hover:bg-gray-50">
-                                        <td className="px-3 py-2 text-gray-700">{formatDate(line.date)}</td>
-                                        <td className="px-3 py-2 text-gray-700">{formatDate(line.due_date)}</td>
+                                        <td className="px-3 py-2 text-gray-700">{formatDate(line.date, '-')}</td>
+                                        <td className="px-3 py-2 text-gray-700">{formatDate(line.due_date, '-')}</td>
                                         <td className="px-3 py-2 text-right text-gray-700">{line.delay}</td>
                                         <td className="px-3 py-2 text-gray-700">{line.aging_label}</td>
                                         <td className="px-3 py-2 font-medium text-gray-800">{line.move_name || '-'}</td>
@@ -711,7 +701,7 @@ export default function BalanceAgee() {
           </span>
           <span className="flex items-center gap-2">
             <FiCalendar size={15} />
-            Analyse au {formatDate(filters.as_of_date)}
+            Analyse au {formatDate(filters.as_of_date, '-')}
           </span>
           <span className="flex items-center gap-2">
             <button type="button" onClick={expandAll} className="text-purple-700 hover:text-purple-900">Ouvrir tous les details</button>

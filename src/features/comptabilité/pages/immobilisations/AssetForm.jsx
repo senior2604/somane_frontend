@@ -10,6 +10,7 @@ import UnifiedFormPage from '../../../../components/UnifiedFormPage';
 import ColumnVisibilityMenu from '../../../../components/ColumnVisibilityMenu';
 import StatusTrack from '../../../../components/StatusTrack';
 import axiosInstance from '../../../../config/axiosInstance';
+import { businessCacheKey, registerBusinessCacheClearer } from '../../../../services/businessCacheScope';
 import { SearchSelect } from '../payement/paymentShared.jsx';
 import {
   API, ASSET_STATES, ASSET_TYPES, COMPUTATIONS, Field, METHODS,
@@ -177,13 +178,19 @@ const categoryDefaults = (current, category) => {
   return next;
 };
 
-let optionCache = null;
-let optionPromise = null;
+const optionCache = new Map();
+const optionRequests = new Map();
+registerBusinessCacheClearer(() => {
+  optionCache.clear();
+  optionRequests.clear();
+});
 
 const getOptions = async (entityId) => {
-  if (optionCache?.entityId === String(entityId) && Date.now() - optionCache.loadedAt < 30000) return optionCache.data;
-  if (!optionPromise) {
-    optionPromise = Promise.all([
+  const cacheKey = businessCacheKey('asset-form-options', entityId);
+  const cached = optionCache.get(cacheKey);
+  if (cached && Date.now() - cached.loadedAt < 30000) return cached.data;
+  if (!optionRequests.has(cacheKey)) {
+    const request = Promise.all([
       axiosInstance.get(API.categories, { params: { company_id: entityId, active: true, page_size: 1000 } }),
       axiosInstance.get(API.accounts, { params: { company: entityId, page_size: 10000 } }),
       axiosInstance.get(API.journals, { params: { company: entityId, company_id: entityId, page_size: 500 } }),
@@ -200,10 +207,16 @@ const getOptions = async (entityId) => {
       assets: normalizeApiList(assets.data),
       companyCurrencyId: relationId(entity.data?.devise) || relationId(entity.data?.devise_details),
       companyName: entity.data?.raison_sociale || entity.data?.name || entity.data?.nom || '',
-    })).finally(() => { optionPromise = null; });
+    }));
+    optionRequests.set(cacheKey, request);
   }
-  const data = await optionPromise;
-  optionCache = { entityId: String(entityId), data, loadedAt: Date.now() };
+  let data;
+  try {
+    data = await optionRequests.get(cacheKey);
+  } finally {
+    optionRequests.delete(cacheKey);
+  }
+  optionCache.set(cacheKey, { data, loadedAt: Date.now() });
   return data;
 };
 
@@ -230,7 +243,7 @@ export default function AssetForm({ mode = 'create' }) {
   const menuRef = useRef(null);
   const [form, setForm] = useState(() => categoryDefaults(normalizeRecord(restoredDraft?.form || duplicate || preload || {}), createdCategory));
   const [record, setRecord] = useState(preload || null);
-  const [options, setOptions] = useState(() => optionCache?.data || { categories: [], accounts: [], journals: [], currencies: [], users: [], assets: [], companyCurrencyId: '', companyName: '' });
+  const [options, setOptions] = useState(() => optionCache.get(businessCacheKey('asset-form-options', getActiveEntityId()))?.data || { categories: [], accounts: [], journals: [], currencies: [], users: [], assets: [], companyCurrencyId: '', companyName: '' });
   const [operations, setOperations] = useState(() => preload?.modifications || []);
   const [traceability, setTraceability] = useState(() => preload?.traceability || []);
   const [activeTab, setActiveTab] = useState(normalizeAssetTab(restoredDraft?.activeTab));
@@ -313,7 +326,10 @@ export default function AssetForm({ mode = 'create' }) {
         ? [...loadedOptions.categories.filter((item) => String(item.id) !== String(createdCategory.id)), createdCategory]
         : loadedOptions.categories;
       setOptions({ ...loadedOptions, categories });
-      if (createdCategory && optionCache?.entityId === String(entityId)) optionCache.data = { ...loadedOptions, categories };
+      const cacheKey = businessCacheKey('asset-form-options', entityId);
+      if (createdCategory && optionCache.has(cacheKey)) {
+        optionCache.set(cacheKey, { ...optionCache.get(cacheKey), data: { ...loadedOptions, categories } });
+      }
       if (!isShow) {
         const defaultCurrency = loadedOptions.currencies.find((item) => String(item.id) === String(loadedOptions.companyCurrencyId))
           || loadedOptions.currencies.find((item) => item.code === 'XOF')
@@ -1002,8 +1018,8 @@ export default function AssetForm({ mode = 'create' }) {
         traceability={{ open: traceOpen, onOpen: () => setTraceOpen(true), onClose: () => setTraceOpen(false), title: 'Traçabilité', content: traceabilityContent }}
       >
         <div className="min-w-0">
-          <section className="px-4 py-3">
-            <h3 className="mb-2 text-sm font-semibold text-gray-900">Immobilisation</h3>
+          <section className="somane-form-section px-4 py-3">
+            <h3 className="somane-form-section__title">Immobilisation</h3>
             <div className="grid grid-cols-1 gap-x-8 lg:grid-cols-2">
               <div className="space-y-1 lg:pr-8">
                 <Field label="Désignation" required><input className={inputClass} value={form.name || ''} onChange={(event) => setField('name', event.target.value)} disabled={!editable} placeholder="Ex. Véhicule de livraison" /></Field>
@@ -1032,9 +1048,9 @@ export default function AssetForm({ mode = 'create' }) {
           </div>
 
           {activeTab === 'asset' && <div className="p-4">
-            <div className="grid grid-cols-1 lg:grid-cols-2">
-              <section className="space-y-1 pb-4 lg:border-r lg:border-gray-200 lg:pb-3 lg:pr-6">
-                <h3 className="mb-2 text-sm font-semibold text-gray-900">Valeur d'origine</h3>
+            <div className="somane-form-section-grid">
+              <section className="somane-form-section space-y-1 pb-4 lg:border-r lg:border-gray-200 lg:pb-3 lg:pr-6">
+                <h3 className="somane-form-section__title">Valeur d'origine</h3>
                 <Field label="Valeur d'origine" required><AmountInput value={form.original_value} onChange={setOriginalValue} disabled={!editable} /></Field>
                 <Field label="Date d'acquisition" required><input type="date" className={inputClass} value={form.acquisition_date || ''} onChange={(event) => setAcquisitionDate(event.target.value)} disabled={!editable} /></Field>
                 <Field label="Catégorie" required><AssetAutocomplete value={relationId(form.category_id)} onChange={selectCategory} options={options.categories} getLabel={(item) => joinLabel(item.code, item.name)} placeholder="Sélectionner une catégorie" disabled={!editable} onCreateOption={createCategory} createOptionLabel="Créer la catégorie" /></Field>
@@ -1042,8 +1058,8 @@ export default function AssetForm({ mode = 'create' }) {
                 <Field label="Amortissement cumulé importé"><AmountInput value={form.already_depreciated_amount_import} onChange={(value) => setField('already_depreciated_amount_import', value)} disabled={!editable} /></Field>
               </section>
 
-              <section className="space-y-1 border-t border-gray-200 py-4 lg:border-t-0 lg:pb-3 lg:pl-6 lg:pt-0">
-                <h3 className="mb-2 text-sm font-semibold text-gray-900">Valeurs actuelles</h3>
+              <section className="somane-form-section space-y-1 border-t border-gray-200 py-4 lg:border-t-0 lg:pb-3 lg:pl-6 lg:pt-0">
+                <h3 className="somane-form-section__title">Valeurs actuelles</h3>
                 <Field label="Valeur résiduelle (non amortissable)"><AmountInput value={form.salvage_value} onChange={(value) => setField('salvage_value', value)} disabled={!editable} /></Field>
                 <Field label="Valeur amortissable"><div className="flex h-[26px] items-center border border-gray-300 bg-gray-50 px-2 text-xs font-semibold text-gray-900">{formatMoney(depreciableValue, currency)}</div></Field>
                 <Field label="Cumul des amortissements"><div className="flex h-[26px] items-center border border-gray-300 bg-gray-50 px-2 text-xs text-gray-700">{formatMoney(record?.depreciated_value ?? form.already_depreciated_amount_import, currency)}</div></Field>
@@ -1054,8 +1070,8 @@ export default function AssetForm({ mode = 'create' }) {
                 {hasNegativeRevaluation && <Field label="Écart de réévaluation négatif"><div className="flex h-[26px] items-center border border-gray-300 bg-gray-50 px-2 text-xs">{formatMoney(record?.revaluation_loss, currency)}</div></Field>}
               </section>
 
-              <section className="space-y-1 border-t border-gray-200 pt-4 lg:col-span-2">
-                <h3 className="mb-2 text-sm font-semibold text-gray-900">Méthode d'amortissement</h3>
+              <section className="somane-form-section space-y-1 border-t border-gray-200 pt-4 lg:col-span-2">
+                <h3 className="somane-form-section__title">Méthode d'amortissement</h3>
                 <div className="grid grid-cols-1 gap-x-8 lg:grid-cols-2">
                   <div className="space-y-1 lg:pr-8">
                     <Field label="Mode" required><SearchSelect value={form.depreciate_method} onChange={(value) => setField('depreciate_method', value)} options={METHODS} getLabel={(item) => item.label} disabled={!editable} /></Field>

@@ -16,7 +16,7 @@ import {
   FiUserPlus,
   FiX,
 } from 'react-icons/fi';
-import { apiClient } from '../../services/apiClient';
+import { partnersAdapter } from '../../entities/partners/partners.adapter';
 import UnifiedFormPage from '../../components/UnifiedFormPage';
 import {
   RecordTraceabilityContent,
@@ -32,7 +32,6 @@ import {
   buildPartnerPayload,
   getRequiredPartnerCustomFields,
   getPartnerName,
-  parseResponse,
   partnerToForm,
   validatePartnerForm,
 } from './PartnerShared';
@@ -192,7 +191,7 @@ export default function PartnerShow() {
     setError(null);
 
     try {
-      const data = await apiClient.get(`/partenaires/${id}/`);
+      const data = await partnersAdapter.get(id);
 
       setPartner(data);
       setFormData(partnerToForm(data));
@@ -224,8 +223,8 @@ export default function PartnerShow() {
   useEffect(() => {
     if (!canCreateUser || !canReadGroups) return;
 
-    apiClient.get('/groupes/')
-      .then((res) => setGroups(parseResponse(res)))
+    partnersAdapter.listGroups()
+      .then((groupsData) => setGroups(groupsData))
       .catch(() => {});
   }, [canCreateUser, canReadGroups]);
 
@@ -254,10 +253,7 @@ export default function PartnerShow() {
     setSuccess(null);
 
     try {
-      const data = await apiClient.put(
-        `/partenaires/${id}/`,
-        buildPartnerPayload(formData)
-      );
+      const data = await partnersAdapter.update(id, buildPartnerPayload(formData));
 
       const savedPartner = normalizeSavedPartner(data, {
         ...buildPartnerPayload(formData),
@@ -318,7 +314,7 @@ export default function PartnerShow() {
         statut: newStatut,
       });
 
-      const data = await apiClient.put(`/partenaires/${id}/`, payload);
+      const data = await partnersAdapter.update(id, payload);
 
       setPartner(data);
       setFormData(partnerToForm(data));
@@ -354,7 +350,7 @@ export default function PartnerShow() {
     setShowActionsMenu(false);
 
     try {
-      await apiClient.delete(`/partenaires/${id}/`);
+      await partnersAdapter.remove(id);
       handleClose();
     } catch (err) {
       setError(
@@ -459,7 +455,7 @@ export default function PartnerShow() {
         throw new Error('Le partenaire doit avoir un email.');
       }
 
-      await apiClient.post('/users/create-from-partenaire/', {
+      await partnersAdapter.createUserFromPartner({
         partenaire: partner.id,
         first_name: userForm.first_name?.trim() || '',
         last_name: userForm.last_name?.trim() || '',

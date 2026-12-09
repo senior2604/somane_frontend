@@ -5,6 +5,7 @@ import axios from "axios";
 import { useNavigate } from "react-router-dom";
 import { authService } from "../../services/authService";
 import { securityService } from "../../services/securityAccess";
+import { API_CONFIG } from "../../config/api";
 
 export default function LoginPage() {
   const navigate = useNavigate();
@@ -21,7 +22,7 @@ const submit = async (e) => {
 
   try {
     // ←←← MODIFICATION ICI
-    const API_URL = `${process.env.REACT_APP_API_URL}/auth/jwt/create/`;
+    const API_URL = `${API_CONFIG.BASE_URL}/auth/jwt/create/`;
     // ou si tu utilises authService plus tard : authService.login(credentials)
 
     const credentials = { email, password };
@@ -39,7 +40,6 @@ if (resp.data?.access) {
 
     if (resp.data.user) {
       authService.setUser(resp.data.user);
-      window.dispatchEvent(new Event('somane:auth-changed'));
 
       if (resp.data.user.entite_active) {
         authService.setActiveEntite(resp.data.user.entite_active);
@@ -47,6 +47,9 @@ if (resp.data?.access) {
 
       localStorage.setItem("entiteActive", resp.data.user.entite_active || "");
     }
+
+    // Prévenir AuthProvider / les écrans abonnés que la session vient de changer.
+    window.dispatchEvent(new Event('somane:auth-changed'));
 
     try {
       const security = await securityService.fetchMe();
@@ -90,7 +93,7 @@ if (resp.data?.access) {
   const fetchUserEntites = async (accessToken) => {
     try {
       // ✅ Endpoint correct selon vos logs : /api/entites/
-      const response = await axios.get(`${process.env.REACT_APP_API_URL}/entites/`, {
+      const response = await axios.get(`${API_CONFIG.BASE_URL}/entites/`, {
         headers: {
           'Authorization': `Bearer ${accessToken}`,
           'Content-Type': 'application/json',

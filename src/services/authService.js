@@ -1,5 +1,16 @@
 // 📁 src/services/authService.js
 import { API_CONFIG, ENDPOINTS } from '../config/api';
+import {
+  clearSession,
+  getAccessToken,
+  getRefreshToken as readRefreshToken,
+} from './session';
+import { ApiError } from './ApiError';
+import {
+  clearBusinessCachesOnIdentityChange,
+  getCurrentEntityCacheId,
+  getCurrentUserCacheId,
+} from './businessCacheScope';
 
 class AuthService {
   constructor() {
@@ -98,11 +109,10 @@ class AuthService {
       const text = await response.text().catch(() => '');
       
       if (!response.ok) {
-        throw {
-          status: response.status,
-          message: `Erreur serveur (${response.status}): ${text.substring(0, 200)}`,
-          responseText: text
-        };
+        throw new ApiError(
+          `Erreur serveur (${response.status}): ${text.substring(0, 200)}`,
+          { status: response.status, responseText: text }
+        );
       }
       
       return {
@@ -424,47 +434,17 @@ class AuthService {
   // ===================================================================
 
   /**
-   * Récupère le token JWT actuel (avec fallback sur anciennes clés)
+   * Récupère le token JWT actuel (logique centralisée dans services/session).
    */
   getToken() {
-    try {
-      const token = 
-        localStorage.getItem(this.tokenKey) ||
-        localStorage.getItem('accessToken') ||
-        sessionStorage.getItem(this.tokenKey) ||
-        localStorage.getItem('access') ||
-        sessionStorage.getItem('access');
-      
-      if (token && typeof token === 'string' && token.trim().length > 10) {
-        return token.trim();
-      }
-      return null;
-    } catch (error) {
-      console.error('❌ Erreur récupération token:', error);
-      return null;
-    }
+    return getAccessToken();
   }
 
   /**
-   * Récupère le refresh token
+   * Récupère le refresh token (logique centralisée dans services/session).
    */
   getRefreshToken() {
-    try {
-      const refreshToken = 
-        localStorage.getItem(this.refreshTokenKey) ||
-        localStorage.getItem('refreshToken') ||
-        sessionStorage.getItem(this.refreshTokenKey) ||
-        localStorage.getItem('refresh') ||
-        sessionStorage.getItem('refresh');
-      
-      if (refreshToken && typeof refreshToken === 'string' && refreshToken.trim().length > 10) {
-        return refreshToken.trim();
-      }
-      return null;
-    } catch (error) {
-      console.error('❌ Erreur récupération refresh token:', error);
-      return null;
-    }
+    return readRefreshToken();
   }
 
   /**
@@ -521,6 +501,13 @@ class AuthService {
         throw new Error('Données utilisateur invalides');
       }
       
+      clearBusinessCachesOnIdentityChange(
+        { userId: getCurrentUserCacheId(), entityId: getCurrentEntityCacheId() },
+        {
+          userId: userData.id ?? userData.user_id ?? userData.username ?? userData.email ?? 'anonymous',
+          entityId: userData.entite_active ?? userData.company_id ?? getCurrentEntityCacheId(),
+        },
+      );
       const userJson = JSON.stringify(userData);
       localStorage.setItem(this.userKey, userJson);
       localStorage.setItem('user', userJson); // Compatibilité
@@ -580,6 +567,10 @@ getSecurity() {
   setActiveEntite(entiteId) {
     try {
       if (entiteId) {
+        clearBusinessCachesOnIdentityChange(
+          { userId: getCurrentUserCacheId(), entityId: getCurrentEntityCacheId() },
+          { userId: getCurrentUserCacheId(), entityId: entiteId },
+        );
         localStorage.setItem(this.entiteKey, String(entiteId));
         return true;
       }
@@ -646,27 +637,12 @@ getSecurity() {
   }
 
   /**
-   * Nettoie TOUTES les données d'authentification
+   * Nettoie TOUTES les données d'authentification.
+   * Délégué à services/session pour garantir une seule liste de clés.
    */
   clearAuthData() {
     try {
-      // localStorage
-      [
-        this.tokenKey, this.refreshTokenKey, this.userKey, this.entiteKey,this.securityKey,
-        'accessToken', 'refreshToken', 'user', 'entiteActive',
-        'access', 'refresh'
-      ].forEach(key => localStorage.removeItem(key));
-      
-      // sessionStorage
-      [
-        this.tokenKey, this.refreshTokenKey, this.userKey,
-        'access', 'refresh', 'user'
-      ].forEach(key => sessionStorage.removeItem(key));
-      
-      // Cookies
-      this.clearAuthCookies();
-      
-      console.log('🧹 Données d\'authentification nettoyées');
+      clearSession();
       return true;
     } catch (error) {
       console.error('❌ Erreur nettoyage:', error);
@@ -708,15 +684,11 @@ getSecurity() {
   /**
    * Vérifie si le token va bientôt expirer
    */
-  isTokenAboutToExpire(minutes = 5) {
-    const token = this.getToken();
-    if (!token) return true;
-    try {
-      // Optionnel: jwt_decode pour vérification précise
-      return false;
-    } catch {
-      return false;
-    }
+  isTokenAboutToExpire() {
+    // Sans décodage du JWT, on ne peut pas connaître la date d'expiration :
+    // on se contente de signaler l'absence de token. Le rafraîchissement réel
+    // est géré par l'intercepteur 401 de config/axiosInstance.js.
+    return !this.getToken();
   }
 }
 

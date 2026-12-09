@@ -11,13 +11,15 @@ import {
   FiKey, FiLock, FiUnlock, FiMoreVertical
 } from "react-icons/fi";
 import SomaneSelect from '../../components/SomaneSelect';
+import useRouteBootstrap from '../../hooks/useRouteBootstrap';
 
 export default function GroupsPage() {
+  const { data: routeData, consume: consumeRouteData } = useRouteBootstrap(['groups']);
   const { configuration } = useUi();
   const configuredList = getConfiguredModelView(configuration, 'core.Groupe', 'list', { preferredViewKey: 'somane_ui.core_groupe_tree' });
-  const [groupes, setGroupes] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+  const [groupes, setGroupes] = useState(() => routeData?.groups || []);
+  const [loading, setLoading] = useState(() => !routeData);
+  const [error, setError] = useState(() => routeData?.coreDataError || null);
   const [showForm, setShowForm] = useState(false);
   const [editingGroup, setEditingGroup] = useState(null);
   const [showDetailModal, setShowDetailModal] = useState(false);
@@ -29,8 +31,14 @@ export default function GroupsPage() {
   const [selectedRows, setSelectedRows] = useState([]);
 
   useEffect(() => {
+    if (consumeRouteData()) {
+      setGroupes(routeData.groups);
+      setError(routeData.coreDataError || null);
+      setLoading(false);
+      return;
+    }
     fetchGroupes();
-  }, []);
+  }, [consumeRouteData, routeData]);
 
   const fetchGroupes = async () => {
     try {

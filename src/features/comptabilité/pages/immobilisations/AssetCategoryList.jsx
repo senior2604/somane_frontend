@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { FiEye, FiPlus, FiTrash2 } from 'react-icons/fi';
 import { useLocation, useNavigate } from 'react-router-dom';
 
 import UnifiedIndexPage from '../../../../components/UnifiedIndexPage';
+import { assetCategoriesIndex } from '../../../../entities/accounting/lot3Indexes';
+import { FilterField, FilterGrid, FilterPanel, FilterSelect } from '../../../../components/shared/FilterPanel';
 import axiosInstance from '../../../../config/axiosInstance';
+import { resolveResourceDataPlan, setResourceRows } from '../../../../services/resolveDataPlan';
 import { useUi } from '../../../../context/UiContext';
 import { applyConfiguredListColumns, getConfiguredModelView } from '../../../../services/metadataViews';
 import {
@@ -12,21 +16,10 @@ import {
   PERIODS,
   getActionErrorMessage,
   getActiveEntityId,
-  normalizeApiList,
   normalizeText,
 } from './assetShared.jsx';
-import SomaneSelect from '../../../../components/SomaneSelect';
 
-const CACHE_KEY = 'somane:asset-categories:list-cache:v1';
 const DEFAULT_COLUMNS = ['code', 'name', 'method', 'duration', 'asset_account', 'journal', 'active'];
-
-const readCache = () => {
-  try {
-    const parsed = JSON.parse(sessionStorage.getItem(CACHE_KEY) || 'null');
-    return Array.isArray(parsed?.rows) ? parsed.rows : [];
-  } catch { return []; }
-};
-const writeCache = (rows) => { try { sessionStorage.setItem(CACHE_KEY, JSON.stringify({ rows, savedAt: Date.now() })); } catch {} };
 
 export default function AssetCategoryList() {
   const { configuration } = useUi();
@@ -37,7 +30,10 @@ export default function AssetCategoryList() {
   const navigate = useNavigate();
   const location = useLocation();
   const entityId = getActiveEntityId();
-  const [rows, setRows] = useState(readCache);
+  const dataParams = useMemo(() => ({ company_id: entityId || undefined, page_size: 1000, ordering: 'code' }), [entityId]);
+  const categoriesQuery = useQuery(resolveResourceDataPlan('accounting.asset-categories', { entityId, params: dataParams }));
+  const rows = categoriesQuery.data?.rows || [];
+  const setRows = useCallback((updater) => setResourceRows('accounting.asset-categories', updater, { entityId, params: dataParams }), [dataParams, entityId]);
   const [search, setSearch] = useState('');
   const [activeFilter, setActiveFilter] = useState('all');
   const [methodFilter, setMethodFilter] = useState('all');
@@ -45,21 +41,9 @@ export default function AssetCategoryList() {
   const [visibleColumns, setVisibleColumns] = useState(DEFAULT_COLUMNS);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
-  const [loading, setLoading] = useState(() => !rows.length);
+  const loading = categoriesQuery.isLoading || (categoriesQuery.isFetching && !rows.length);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
-
-  const loadRows = useCallback(async ({ silent = false } = {}) => {
-    if (!silent) setLoading(true);
-    try {
-      const response = await axiosInstance.get(API.categories, { params: { company_id: entityId || undefined, page_size: 1000, ordering: 'code' } });
-      const data = normalizeApiList(response.data);
-      setRows(data);
-      writeCache(data);
-    } catch (requestError) {
-      setError(getActionErrorMessage(requestError, "Impossible de charger les catégories d'immobilisations."));
-    } finally { setLoading(false); }
-  }, [entityId]);
 
   useEffect(() => {
     const returned = location.state?.createdRecord || location.state?.updatedRecord;
@@ -67,12 +51,10 @@ export default function AssetCategoryList() {
       setRows((current) => {
         const exists = current.some((row) => String(row.id) === String(returned.id));
         const next = exists ? current.map((row) => String(row.id) === String(returned.id) ? returned : row) : [returned, ...current];
-        writeCache(next);
         return next;
       });
     }
-    loadRows({ silent: true });
-  }, [loadRows, location.state]);
+  }, [location.state, setRows]);
 
   const filteredRows = useMemo(() => {
     const query = normalizeText(search);
@@ -97,7 +79,6 @@ export default function AssetCategoryList() {
       const removed = new Set(selectedRows.map((row) => String(row.id)));
       setRows((current) => {
         const next = current.filter((row) => !removed.has(String(row.id)));
-        writeCache(next);
         return next;
       });
       setSelectedIds([]);
@@ -129,21 +110,39 @@ export default function AssetCategoryList() {
   }, [activeFilter, methodFilter]);
 
   const renderFilters = useCallback(() => (
-    <div className="grid grid-cols-2 gap-4 p-4 text-xs">
-      <label><span className="mb-1 block font-semibold text-gray-700">État</span><SomaneSelect className="h-9 w-full border border-gray-300 bg-white px-2" value={activeFilter} onChange={(event) => { setActiveFilter(event.target.value); setPage(1); }}><option value="all">Tous</option><option value="true">Actif</option><option value="false">Inactif</option></SomaneSelect></label>
-      <label><span className="mb-1 block font-semibold text-gray-700">Méthode</span><SomaneSelect className="h-9 w-full border border-gray-300 bg-white px-2" value={methodFilter} onChange={(event) => { setMethodFilter(event.target.value); setPage(1); }}><option value="all">Toutes les méthodes</option>{METHODS.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</SomaneSelect></label>
-    </div>
+    <FilterPanel>
+      <FilterGrid>
+        <FilterField label="État">
+          <FilterSelect value={activeFilter} onChange={(event) => { setActiveFilter(event.target.value); setPage(1); }}>
+            <option value="all">Tous</option><option value="true">Actif</option><option value="false">Inactif</option>
+          </FilterSelect>
+        </FilterField>
+        <FilterField label="Méthode">
+          <FilterSelect value={methodFilter} onChange={(event) => { setMethodFilter(event.target.value); setPage(1); }}>
+            <option value="all">Toutes les méthodes</option>
+            {METHODS.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+          </FilterSelect>
+        </FilterField>
+      </FilterGrid>
+    </FilterPanel>
   ), [activeFilter, methodFilter]);
 
   return (
     <UnifiedIndexPage
+      indexDefinition={assetCategoriesIndex}
       title="Catégories d'immobilisations"
+      pageHeader={{ summary: [
+        { id: 'total', label: 'Catégories', value: rows.length },
+        { id: 'active', label: 'Actives', value: rows.filter((row) => row.active !== false).length },
+        { id: 'inactive', label: 'Inactives', value: rows.filter((row) => row.active === false).length },
+      ] }}
+      modelName="comptabilite.AccountAssetCategory"
       memoryKey="comptabilite:asset-categories:index:v1"
       rows={filteredRows}
       rowKey="id"
       columns={columns}
       loading={loading && !rows.length}
-      error={error}
+      error={error || (categoriesQuery.error ? getActionErrorMessage(categoriesQuery.error, "Impossible de charger les catégories d'immobilisations.") : '')}
       success={success}
       onDismissError={() => setError('')}
       onDismissSuccess={() => setSuccess('')}
@@ -152,6 +151,12 @@ export default function AssetCategoryList() {
       onSearchChange={(value) => { setSearch(value); setPage(1); }}
       searchPlaceholder="Rechercher une catégorie..."
       filterChips={filterChips}
+      favoriteState={{ activeFilter, methodFilter }}
+      onApplyFavoriteState={(favorite) => {
+        setActiveFilter(favorite.activeFilter || 'all');
+        setMethodFilter(favorite.methodFilter || 'all');
+        setPage(1);
+      }}
       onRemoveFilterChip={(chip) => { if (chip.id === 'active') setActiveFilter('all'); if (chip.id === 'method') setMethodFilter('all'); }}
       renderFilters={renderFilters}
       primaryAction={{ label: 'Nouvelle catégorie', icon: <FiPlus size={14} />, onClick: () => navigate('/comptabilite/categories-immobilisations/create') }}

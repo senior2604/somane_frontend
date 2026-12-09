@@ -1,23 +1,25 @@
 // src/features/comptabilite/pages/frameworks/FrameworkList.jsx
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { FiEdit2, FiEye, FiPlus, FiTrash2 } from 'react-icons/fi';
 import UnifiedIndexPage from '../../../../components/UnifiedIndexPage';
-import MetadataFieldDisplay from '../../../../components/MetadataFieldDisplay';
+import Badge from '../../../../components/shared/Badge';
+import {
+  FilterOption,
+  FilterOptions,
+  FilterPanel,
+  FilterSection,
+} from '../../../../components/shared/FilterPanel';
 import { useUi } from '../../../../context/UiContext';
 import { applyConfiguredListColumns, getConfiguredModelView } from '../../../../services/metadataViews';
 import useFrameworkStore from '../../../../stores/comptabilite/frameworkStore';
+import { frameworksIndex } from '../../../../entities/accounting/referenceIndexes';
+import { resolveIndexSummary } from '../../../../entities/standardReferenceIndex';
+import { resolveResourceDataPlan } from '../../../../services/resolveDataPlan';
 
 const MEMORY_KEY = 'comptabilite:frameworks:index:v2';
 const DEFAULT_COLUMNS = ['code', 'name', 'version', 'country', 'scope', 'length', 'status'];
-
-const Badge = ({ children, active = false }) => (
-  <span className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-medium ${
-    active ? 'bg-green-100 text-green-700' : 'bg-slate-200 text-slate-700'
-  }`}>
-    {children}
-  </span>
-);
 
 const countryLabel = (framework) => {
   const country = framework?.country;
@@ -44,6 +46,9 @@ const errorMessage = (error, fallback) => (
 
 function FrameworkList() {
   const navigate = useNavigate();
+  const frameworksQuery = useQuery(resolveResourceDataPlan('accounting.frameworks', {
+    params: { page_size: 500, ordering: 'code' },
+  }));
   const { configuration } = useUi();
   const configuredList = useMemo(
     () => getConfiguredModelView(configuration, 'comptabilite.FinanceAccountFramework', 'list', {
@@ -51,13 +56,8 @@ function FrameworkList() {
     }),
     [configuration],
   );
-  const {
-    frameworks = [],
-    loading,
-    error: storeError,
-    fetchFrameworks,
-    deleteFramework,
-  } = useFrameworkStore();
+  const { deleteFramework } = useFrameworkStore();
+  const frameworks = frameworksQuery.data?.rows || [];
 
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('all');
@@ -68,18 +68,12 @@ function FrameworkList() {
   const [localError, setLocalError] = useState('');
   const [success, setSuccess] = useState('');
 
-  const loadData = useCallback(async () => {
-    try {
-      setLocalError('');
-      await fetchFrameworks({ page_size: 500, ordering: 'code' });
-    } catch (requestError) {
-      setLocalError(errorMessage(requestError, 'Impossible de charger les référentiels comptables.'));
+  const applyFavoriteState = useCallback((state) => {
+    if (['all', 'active', 'inactive'].includes(state?.status)) {
+      setStatus(state.status);
+      setPage(1);
     }
-  }, [fetchFrameworks]);
-
-  useEffect(() => {
-    if (!frameworks.length) loadData();
-  }, [frameworks.length, loadData]);
+  }, []);
 
   const filteredRows = useMemo(() => {
     const query = search.trim().toLocaleLowerCase('fr');
@@ -146,7 +140,7 @@ function FrameworkList() {
       value: (row) => companyCount(row),
       render: (_, row) => {
         const count = companyCount(row);
-        return <Badge active={!count}>{count ? `${count} entité(s)` : 'Toutes les entités'}</Badge>;
+        return <Badge tone={!count ? 'success' : 'neutral'}>{count ? `${count} entité(s)` : 'Toutes les entités'}</Badge>;
       },
     },
     {
@@ -155,7 +149,7 @@ function FrameworkList() {
     },
     {
       id: 'status', label: 'Statut', width: 90, value: (row) => (row.active ? 'Actif' : 'Inactif'),
-      render: (_, row) => <Badge active={Boolean(row.active)}>{row.active ? 'Actif' : 'Inactif'}</Badge>,
+      render: (_, row) => <Badge tone={row.active ? 'success' : 'neutral'}>{row.active ? 'Actif' : 'Inactif'}</Badge>,
     },
   ], []);
   const columns = useMemo(() => applyConfiguredListColumns(
@@ -176,25 +170,25 @@ function FrameworkList() {
   ), [status]);
 
   const renderFilters = useCallback(() => (
-    <div className="p-3">
-      <div className="mb-2 text-xs font-semibold text-gray-700">Statut</div>
-      {[
-        ['all', 'Tous'],
-        ['active', 'Actifs'],
-        ['inactive', 'Inactifs'],
-      ].map(([value, label]) => (
-        <button
-          key={value}
-          type="button"
-          onClick={() => { setStatus(value); setPage(1); }}
-          className={`block w-full rounded px-3 py-2 text-left text-xs transition-colors ${
-            status === value ? 'bg-purple-50 font-medium text-purple-700' : 'text-gray-700 hover:bg-gray-50'
-          }`}
-        >
-          {label}
-        </button>
-      ))}
-    </div>
+    <FilterPanel>
+      <FilterSection title="Statut" bordered={false}>
+        <FilterOptions>
+          {[
+            ['all', 'Tous'],
+            ['active', 'Actifs'],
+            ['inactive', 'Inactifs'],
+          ].map(([value, label]) => (
+            <FilterOption
+              key={value}
+              active={status === value}
+              onClick={() => { setStatus(value); setPage(1); }}
+            >
+              {label}
+            </FilterOption>
+          ))}
+        </FilterOptions>
+      </FilterSection>
+    </FilterPanel>
   ), [status]);
 
   const selectionActions = useMemo(() => [
@@ -209,50 +203,22 @@ function FrameworkList() {
     { id: 'delete', label: 'Supprimer', icon: <FiTrash2 size={13} />, variant: 'danger', onClick: deleteSelected },
   ], [deleteSelected, editFramework, openFramework, selectedRows]);
 
-  const renderRow = useCallback((row, rowIndex, context) => {
-    const selected = context.selectedRowKeys.map(String).includes(String(row.id));
-    return (
-      <tr
-        key={row.id}
-        className={`cursor-pointer border-b border-gray-200 transition-colors ${
-          selected ? 'bg-purple-50' : `${context.getStripeClassName(rowIndex)} hover:bg-purple-50/40`
-        }`}
-      >
-        <td className="border-r border-gray-100 px-2 py-1.5 text-center">
-          <input
-            type="checkbox"
-            checked={selected}
-            onClick={(event) => event.stopPropagation()}
-            onChange={() => context.toggleRow(row.id)}
-            className="h-3.5 w-3.5 accent-teal-700"
-            aria-label="Sélectionner ce référentiel"
-          />
-        </td>
-        {context.columns.map((column) => {
-          const value = column.value ? column.value(row) : row[column.id];
-          const content = column.metadataField?.widget
-            ? <MetadataFieldDisplay value={value} field={column.metadataField} />
-            : column.render ? column.render(value, row, rowIndex) : (value ?? '-');
-          return (
-            <td key={`${row.id}-${column.id}`} title={String(value ?? '')} className="max-w-0 border-r border-gray-100 px-2 py-1.5 text-xs text-gray-700">
-              <div className="truncate">{content}</div>
-            </td>
-          );
-        })}
-        <td className="w-6 border-r border-gray-100 px-0.5 py-1.5" />
-      </tr>
-    );
-  }, []);
-
   return (
     <UnifiedIndexPage
       title="Référentiels comptables"
+      indexDefinition={frameworksIndex}
+      modelName="comptabilite.FinanceAccountFramework"
+      pageHeader={{ summary: resolveIndexSummary(frameworksIndex, {
+        total: frameworks.length,
+        active: frameworks.filter((framework) => framework.active !== false).length,
+        inactive: frameworks.filter((framework) => framework.active === false).length,
+      }) }}
       memoryKey={MEMORY_KEY}
       rows={filteredRows}
       rowKey="id"
       columns={columns}
-      loading={loading && !frameworks.length}
-      error={localError || storeError || ''}
+      loading={frameworksQuery.isLoading && !frameworks.length}
+      error={localError || (frameworksQuery.error ? errorMessage(frameworksQuery.error, 'Impossible de charger les référentiels comptables.') : '')}
       success={success}
       messageDuration={15000}
       onDismissError={() => setLocalError('')}
@@ -260,22 +226,22 @@ function FrameworkList() {
       emptyText="Aucun référentiel comptable"
       searchValue={search}
       onSearchChange={(value) => { setSearch(value); setPage(1); }}
-      searchPlaceholder="Rechercher un code ou un nom..."
+      searchPlaceholder={frameworksIndex.features.search.placeholder}
       filterChips={filterChips}
       onRemoveFilterChip={() => { setStatus('all'); setPage(1); }}
       renderFilters={renderFilters}
+      favoriteState={{ status }}
+      onApplyFavoriteState={applyFavoriteState}
       primaryAction={{ label: 'Nouveau plan', icon: <FiPlus size={14} />, onClick: () => navigate('/comptabilite/frameworks/new') }}
       selectedRowKeys={selectedIds}
       onSelectionChange={setSelectedIds}
       selectionActions={selectionActions}
       renderSelectionSummary={() => `${selectedIds.length} référentiel(s) sélectionné(s)`}
       onRowOpen={openFramework}
-      renderRow={renderRow}
       page={page}
       onPageChange={setPage}
       pageSize={pageSize}
       onPageSizeChange={setPageSize}
-      pageSizeOptions={[25, 50, 100, 200]}
       visibleColumnIds={visibleColumns}
       defaultVisibleColumnIds={DEFAULT_COLUMNS}
       onVisibleColumnsChange={setVisibleColumns}

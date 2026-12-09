@@ -1,0 +1,87 @@
+{
+  "migratedFiles": [
+    "src/features/comptabilité/pages/accounts/AccountList.jsx",
+    "src/features/comptabilité/pages/frameworks/FrameworkList.jsx",
+    "src/features/comptabilité/pages/groups/GroupList.jsx",
+    "src/features/comptabilité/pages/types/TypeList.jsx",
+    "src/features/comptabilité/pages/Journaux/Index.jsx",
+    "src/features/comptabilité/pages/PositionsFiscales/index.jsx",
+    "src/features/comptabilité/pages/TauxFiscaux/Index.jsx",
+    "src/features/comptabilité/pages/TaxGroups/Index.jsx",
+    "src/features/comptabilité/pages/WithholdingTaxes/Index.jsx",
+    "src/features/comptabilité/pages/payement/PaymentList.jsx",
+    "src/features/comptabilité/pages/payement/PaymentMethods.jsx",
+    "src/features/comptabilité/pages/payement/PaymentTerms.jsx",
+    "src/features/comptabilité/pages/immobilisations/AssetList.jsx",
+    "src/features/comptabilité/pages/immobilisations/AssetCategoryList.jsx",
+    "src/features/comptabilité/pages/emprunts/LoanList.jsx",
+    "src/features/comptabilité/pages/plans-comptables/PlanList.jsx",
+    "src/features/comptabilité/pages/Sequences/List.jsx"
+  ],
+  "exceptions": [
+    {
+      "file": "src/features/comptabilité/pages/Journaux/Index.jsx",
+      "allowMethods": ["post", "put", "patch", "delete"],
+      "reason": "Les actions de journal restent des mutations métier; la lecture de la liste et des types passe par le cache partagé."
+    },
+    {
+      "file": "src/features/comptabilité/pages/PositionsFiscales/index.jsx",
+      "allowMethods": ["post", "put", "patch", "delete"],
+      "reason": "Création, modification et suppression sont des mutations métier; les lectures de liste et référentiels passent par le cache partagé."
+    },
+    {
+      "file": "src/features/comptabilité/pages/TauxFiscaux/Index.jsx",
+      "allowMethods": ["post", "put", "patch", "delete"],
+      "reason": "Création, modification et suppression sont des mutations métier; les lectures de taux et pays passent par le cache partagé."
+    },
+    {
+      "file": "src/features/comptabilité/pages/TaxGroups/Index.jsx",
+      "allowMethods": ["post", "put", "patch", "delete"],
+      "reason": "Création et suppression sont des mutations métier; les lectures de groupes et pays passent par le cache partagé."
+    },
+    {
+      "file": "src/features/comptabilité/pages/WithholdingTaxes/Index.jsx",
+      "allowMethods": ["post", "put", "patch", "delete"],
+      "reason": "Création, modification et suppression sont des mutations métier; la lecture de la liste passe par le cache partagé."
+    },
+    {
+      "file": "src/features/comptabilité/pages/payement/PaymentList.jsx",
+      "allowMethods": ["post", "put", "patch", "delete"],
+      "reason": "Les commandes de validation/suppression sont des mutations métier existantes; seul leur chargement de liste a été déplacé dans le noyau."
+    },
+    {
+      "file": "src/features/comptabilité/pages/payement/PaymentMethods.jsx",
+      "allowMethods": ["post", "put", "patch", "delete"],
+      "reason": "Les commandes d'activation, désactivation et suppression sont des mutations métier existantes; le chargement de liste utilise le noyau."
+    },
+    {
+      "file": "src/features/comptabilité/pages/immobilisations/AssetList.jsx",
+      "allowMethods": ["post", "put", "patch", "delete"],
+      "reason": "Les actions d'état et de suppression sont des mutations métier existantes; le chargement de liste utilise le noyau."
+    },
+    {
+      "file": "src/features/comptabilité/pages/immobilisations/AssetCategoryList.jsx",
+      "allowMethods": ["post", "put", "patch", "delete"],
+      "reason": "La suppression est une mutation métier existante; le chargement de liste utilise le noyau."
+    },
+    {
+      "file": "src/features/comptabilité/pages/emprunts/LoanList.jsx",
+      "allowMethods": ["post", "put", "patch", "delete"],
+      "reason": "Les changements d'état et suppressions sont des mutations métier existantes; le chargement de liste utilise le noyau."
+    },
+    {
+      "file": "src/features/comptabilité/pages/plans-comptables/PlanList.jsx",
+      "allowMethods": ["post", "put", "patch", "delete"],
+      "reason": "Le basculement du lettrage est une mutation métier existante; le chargement du plan utilise le noyau."
+    },
+    {
+      "file": "src/features/comptabilité/pages/Sequences/List.jsx",
+      "allowMethods": [],
+      "reason": "La création d'une séquence manquante est une action métier; le chargement de la liste utilise le noyau."
+    }
+  ],
+  "transportExceptions": [
+    { "file": "src/config/axiosInstance.js", "reason": "Transport HTTP central et intercepteur d'invalidation." },
+    { "file": "src/services/apiClient.js", "reason": "Transport HTTP central utilisé par les adaptateurs et plans de données." }
+  ]
+}

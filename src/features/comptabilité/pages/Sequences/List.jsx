@@ -1,10 +1,15 @@
 // src/features/comptabilite/pages/Sequences/List.jsx
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { FiCheck, FiEdit3, FiLoader } from 'react-icons/fi';
 import UnifiedIndexPage from '../../../../components/UnifiedIndexPage';
+import { FilterClear, FilterOption, FilterOptions, FilterPanel, FilterSection } from '../../../../components/shared/FilterPanel';
 import { useEntity } from '../../../../context/EntityContext';
 import { sequencesService } from '../../services';
+import { sequencesIndex } from '../../../../entities/accounting/referenceIndexes';
+import { resolveIndexSummary } from '../../../../entities/standardReferenceIndex';
+import { resolveResourceDataPlan } from '../../../../services/resolveDataPlan';
 
 const DOCUMENT_SEQUENCE_TYPES = [
   {
@@ -50,19 +55,6 @@ const DOCUMENT_SEQUENCE_TYPES = [
     aliases: ['RAPPROCHEMENT', 'RAPPROCHEMENTS', 'LETTRAGE', 'ACCOUNT.RECONCILE', 'ACCOUNT_RECONCILE', 'ACCOUNT RECONCILE'],
   },
 ];
-
-const CACHE_PREFIX = 'comptabilite:sequences:list:v2';
-const memoryDataCache = new Map();
-const pendingRequests = new Map();
-
-const normalizeApiList = (data) => {
-  if (Array.isArray(data)) return data;
-  if (Array.isArray(data?.results)) return data.results;
-  if (Array.isArray(data?.data)) return data.data;
-  if (Array.isArray(data?.items)) return data.items;
-  if (Array.isArray(data?.records)) return data.records;
-  return [];
-};
 
 const normalizeText = (value) => String(value ?? '')
   .trim()
@@ -149,45 +141,6 @@ const getErrorMessage = (error, fallback) => {
   return error?.message || fallback;
 };
 
-const getCacheKey = (entityId) => `${CACHE_PREFIX}:${entityId || 'global'}`;
-
-const readCachedSequences = (entityId) => {
-  const key = getCacheKey(entityId);
-  if (memoryDataCache.has(key)) return memoryDataCache.get(key);
-
-  try {
-    const value = JSON.parse(sessionStorage.getItem(key) || 'null');
-    if (Array.isArray(value)) {
-      memoryDataCache.set(key, value);
-      return value;
-    }
-  } catch (error) {
-    // Un cache illisible ne doit jamais bloquer l'affichage de la liste.
-  }
-
-  return null;
-};
-
-const writeCachedSequences = (entityId, rows) => {
-  const key = getCacheKey(entityId);
-  memoryDataCache.set(key, rows);
-  try {
-    sessionStorage.setItem(key, JSON.stringify(rows));
-  } catch (error) {
-    // Le cache mémoire reste disponible lorsque sessionStorage est indisponible.
-  }
-};
-
-const fetchSequencesOnce = (entityId) => {
-  const requestKey = String(entityId || 'global');
-  if (pendingRequests.has(requestKey)) return pendingRequests.get(requestKey);
-
-  const request = Promise.resolve(sequencesService.getAll(entityId))
-    .finally(() => pendingRequests.delete(requestKey));
-  pendingRequests.set(requestKey, request);
-  return request;
-};
-
 const StatusBadge = ({ sequence, loading }) => {
   if (loading && sequence.missing) {
     return (
@@ -218,29 +171,18 @@ const StatusBadge = ({ sequence, loading }) => {
   );
 };
 
-const FilterButton = ({ active, children, onClick }) => (
-  <button
-    type="button"
-    onClick={onClick}
-    className={`flex w-full items-center justify-between rounded px-3 py-2 text-left text-sm transition-colors ${
-      active
-        ? 'bg-purple-50 font-medium text-purple-700'
-        : 'text-gray-700 hover:bg-gray-50 hover:text-purple-700'
-    }`}
-  >
-    <span>{children}</span>
-    {active && <FiCheck size={14} />}
-  </button>
-);
-
 export default function SequencesList() {
   const navigate = useNavigate();
   const { activeEntity } = useEntity();
   const entityId = activeEntity?.id || activeEntity?.company_id || '';
 
-  const initialCacheRef = useRef(readCachedSequences(entityId));
-  const [sequences, setSequences] = useState(() => mergeDefinedSequences(initialCacheRef.current || []));
-  const [refreshing, setRefreshing] = useState(!initialCacheRef.current);
+  const sequencePlan = useMemo(() => resolveResourceDataPlan('accounting.sequences', {
+    entityId,
+    params: { company: entityId || undefined },
+  }), [entityId]);
+  const sequencesQuery = useQuery(sequencePlan);
+  const sequences = useMemo(() => mergeDefinedSequences(sequencesQuery.data?.rows || []), [sequencesQuery.data]);
+  const refreshing = sequencesQuery.isFetching;
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [searchText, setSearchText] = useState('');
@@ -249,41 +191,11 @@ export default function SequencesList() {
   const [selectedRowKeys, setSelectedRowKeys] = useState([]);
   const [initializingCode, setInitializingCode] = useState('');
 
-  const loadData = useCallback(async ({ silent = false } = {}) => {
-    if (!entityId) {
-      setSequences(mergeDefinedSequences([]));
-      setRefreshing(false);
-      return;
-    }
-
-    if (!silent) setRefreshing(true);
+  const loadData = useCallback(async () => {
     setError('');
-
-    try {
-      const response = await fetchSequencesOnce(entityId);
-      const mergedRows = mergeDefinedSequences(normalizeApiList(response));
-      setSequences(mergedRows);
-      writeCachedSequences(entityId, mergedRows);
-    } catch (requestError) {
-      setError(getErrorMessage(requestError, 'Impossible de charger les séquences.'));
-      if (!readCachedSequences(entityId)) setSequences(mergeDefinedSequences([]));
-    } finally {
-      setRefreshing(false);
-    }
-  }, [entityId]);
-
-  useEffect(() => {
-    const cachedRows = readCachedSequences(entityId);
-    if (cachedRows) {
-      setSequences(mergeDefinedSequences(cachedRows));
-      setRefreshing(false);
-      loadData({ silent: true });
-      return;
-    }
-
-    setSequences(mergeDefinedSequences([]));
-    loadData();
-  }, [entityId, loadData]);
+    const result = await sequencesQuery.refetch();
+    if (result.error) setError(getErrorMessage(result.error, 'Impossible de charger les séquences.'));
+  }, [sequencesQuery]);
 
   const buildMissingSequencePayload = useCallback((sequence) => {
     const type = getSequenceType(sequence.code)
@@ -324,9 +236,6 @@ export default function SequencesList() {
       const createdId = response?.id || response?.data?.id || response?.result?.id;
 
       if (createdId) {
-        const key = getCacheKey(entityId);
-        memoryDataCache.delete(key);
-        try { sessionStorage.removeItem(key); } catch (error) { /* sans effet sur la navigation */ }
         navigate(`/comptabilite/sequences/${createdId}`);
         return;
       }
@@ -479,31 +388,37 @@ export default function SequencesList() {
 
   const selectedSequence = selectedRows.length === 1 ? selectedRows[0] : null;
 
-  const renderFilters = useCallback(() => (
-    <div className="p-3">
-      <div className="border-b border-gray-200 pb-3">
-        <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">Type de document</div>
-        <FilterButton active={!documentFilter} onClick={() => setDocumentFilter('')}>Tous</FilterButton>
-        {DOCUMENT_SEQUENCE_TYPES.map((type) => (
-          <FilterButton
+  const renderFilters = useCallback(({ close }) => (
+    <FilterPanel>
+      <FilterSection title="Type de document" bordered={false}>
+        <FilterOptions scroll>
+          <FilterOption active={!documentFilter} onClick={() => setDocumentFilter('')}>Tous</FilterOption>
+          {DOCUMENT_SEQUENCE_TYPES.map((type) => (
+            <FilterOption
             key={type.code}
             active={documentFilter === type.code}
             onClick={() => setDocumentFilter((current) => (current === type.code ? '' : type.code))}
           >
             {type.label}
-          </FilterButton>
-        ))}
-      </div>
-
-      <div className="pt-3">
-        <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">Statut</div>
-        <FilterButton active={!statusFilter} onClick={() => setStatusFilter('')}>Tous</FilterButton>
-        <FilterButton active={statusFilter === 'configured'} onClick={() => setStatusFilter('configured')}>Configurées</FilterButton>
-        <FilterButton active={statusFilter === 'missing'} onClick={() => setStatusFilter('missing')}>Non configurées</FilterButton>
-        <FilterButton active={statusFilter === 'active'} onClick={() => setStatusFilter('active')}>Actives</FilterButton>
-        <FilterButton active={statusFilter === 'inactive'} onClick={() => setStatusFilter('inactive')}>Inactives</FilterButton>
-      </div>
-    </div>
+            </FilterOption>
+          ))}
+        </FilterOptions>
+      </FilterSection>
+      <FilterSection title="Statut">
+        <FilterOptions>
+          <FilterOption active={!statusFilter} onClick={() => setStatusFilter('')}>Tous</FilterOption>
+          <FilterOption active={statusFilter === 'configured'} onClick={() => setStatusFilter('configured')}>Configurées</FilterOption>
+          <FilterOption active={statusFilter === 'missing'} onClick={() => setStatusFilter('missing')}>Non configurées</FilterOption>
+          <FilterOption active={statusFilter === 'active'} onClick={() => setStatusFilter('active')}>Actives</FilterOption>
+          <FilterOption active={statusFilter === 'inactive'} onClick={() => setStatusFilter('inactive')}>Inactives</FilterOption>
+        </FilterOptions>
+      </FilterSection>
+      {(documentFilter || statusFilter) && (
+        <FilterSection>
+          <FilterClear onClick={() => { setDocumentFilter(''); setStatusFilter(''); close(); }} />
+        </FilterSection>
+      )}
+    </FilterPanel>
   ), [documentFilter, statusFilter]);
 
   const selectionActions = useMemo(() => [{
@@ -518,6 +433,12 @@ export default function SequencesList() {
   return (
     <UnifiedIndexPage
       title="Séquences"
+      indexDefinition={sequencesIndex}
+      pageHeader={{ summary: resolveIndexSummary(sequencesIndex, {
+        total: sequences.length,
+        configured: sequences.filter((sequence) => !sequence.missing).length,
+        active: sequences.filter((sequence) => sequence.active !== false).length,
+      }) }}
       rows={filteredRows}
       columns={columns}
       rowKey={getSequenceKey}
@@ -537,22 +458,20 @@ export default function SequencesList() {
       }}
       searchValue={searchText}
       onSearchChange={setSearchText}
-      searchPlaceholder="Rechercher une séquence..."
+      searchPlaceholder={sequencesIndex.features.search.placeholder}
       filterChips={filterChips}
       onRemoveFilterChip={(chip) => {
         if (chip.id === 'document') setDocumentFilter('');
         if (chip.id === 'status') setStatusFilter('');
       }}
       renderFilters={renderFilters}
-      filterPanelWidth={330}
       selectable
       selectedRowKeys={selectedRowKeys}
       onSelectionChange={setSelectedRowKeys}
       selectionActions={selectionActions}
       renderSelectionSummary={(rows) => `${rows.length} séquence(s) sélectionnée(s)`}
       onRowOpen={openSequence}
-      defaultPageSize={15}
-      pageSizeOptions={[15, 25, 50]}
+      defaultPageSize={sequencesIndex.features.pagination.defaultPageSize}
       defaultVisibleColumnIds={columns.map((column) => column.id)}
       defaultSortColumn="document"
       defaultSortDirection="asc"

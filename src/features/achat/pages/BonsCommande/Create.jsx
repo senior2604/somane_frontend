@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { FiPlus, FiTrash2, FiCheck, FiPaperclip, FiUpload, FiCopy, FiRotateCcw, FiMoreVertical, FiSave, FiX } from 'react-icons/fi';
 import { apiClient } from '../../../../services/apiClient';
 import SomaneSelect from '../../../../components/SomaneSelect';
+import { appendEditableRowOnTab } from '../../../../utils/appendEditableRowOnTab';
 
 // ==========================================
 // COMPOSANT AUTOCOMPLETE RÉUTILISABLE
@@ -461,11 +462,8 @@ export default function BonsCommandeCreate() {
 
   // Gestion du Tab uniquement pour le dernier champ
   const handleLastFieldTab = (e, lineIndex) => {
-    if (e.key === 'Tab' && !e.shiftKey) {
-      const isLastLine = lineIndex === formData.lines.length - 1;
-      
-      if (isLastLine) {
-        e.preventDefault();
+    const isLastLine = lineIndex === formData.lines.length - 1;
+    if (appendEditableRowOnTab(e, { isLastRow: isLastLine })) {
         addLine();
         
         setTimeout(() => {
@@ -477,7 +475,6 @@ export default function BonsCommandeCreate() {
             inputsInNewRow[0].focus();
           }
         }, 10);
-      }
     }
   };
 

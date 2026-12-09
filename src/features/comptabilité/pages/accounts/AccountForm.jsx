@@ -6,6 +6,7 @@ import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import UnifiedFormPage from '../../../../components/UnifiedFormPage';
 import { ENDPOINTS } from '../../../../config/api';
 import axiosInstance from '../../../../config/axiosInstance';
+import { businessCacheKey, readFrameworkSelection, registerBusinessCacheClearer, writeFrameworkSelection } from '../../../../services/businessCacheScope';
 import useAccountStore from '../../../../stores/comptabilite/accountStore';
 import useFrameworkStore from '../../../../stores/comptabilite/frameworkStore';
 
@@ -13,6 +14,7 @@ const { TextArea } = Input;
 const FRAMEWORK_SESSION_KEY = 'account_list_selected_framework';
 const ACCOUNT_COLUMN_WIDTHS_KEY = 'accountFormColumnWidths';
 const requestCache = new Map();
+registerBusinessCacheClearer(() => requestCache.clear());
 const DEFAULT_ACCOUNT_COLUMN_WIDTHS = {
   type: 210,
   group: 220,
@@ -79,13 +81,14 @@ const formatDateTime = (value) => {
   return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString('fr-FR');
 };
 const cachedRequest = (key, loader) => {
-  if (!requestCache.has(key)) {
-    requestCache.set(key, Promise.resolve().then(loader).catch((error) => {
-      requestCache.delete(key);
+  const scopedKey = businessCacheKey(`account-form:${key}`);
+  if (!requestCache.has(scopedKey)) {
+    requestCache.set(scopedKey, Promise.resolve().then(loader).catch((error) => {
+      requestCache.delete(scopedKey);
       throw error;
     }));
   }
-  return requestCache.get(key);
+  return requestCache.get(scopedKey);
 };
 
 const RequiredLabel = ({ children, required = false }) => (
@@ -341,7 +344,7 @@ export default function AccountForm({ mode = 'create' }) {
   const [saving, setSaving] = useState(false);
   const [hasChanges, setHasChanges] = useState(false);
   const [account, setAccount] = useState(() => location.state?.accountRecord || null);
-  const [frameworkId, setFrameworkId] = useState(() => location.state?.frameworkId || sessionStorage.getItem(FRAMEWORK_SESSION_KEY) || '');
+  const [frameworkId, setFrameworkId] = useState(() => location.state?.frameworkId || readFrameworkSelection(FRAMEWORK_SESSION_KEY) || '');
   const [activeTab, setActiveTab] = useState('classification');
   const [actionsOpen, setActionsOpen] = useState(false);
   const [traceabilityOpen, setTraceabilityOpen] = useState(isShowMode);
@@ -433,7 +436,7 @@ export default function AccountForm({ mode = 'create' }) {
         setTaxes(normalizeList(taxResponse.data));
         setJournals(normalizeList(journalResponse.data));
         setFrameworkId(String(selectedId || ''));
-        if (selectedId) sessionStorage.setItem(FRAMEWORK_SESSION_KEY, String(selectedId));
+        if (selectedId) writeFrameworkSelection(FRAMEWORK_SESSION_KEY, selectedId, availableFrameworks);
 
         if (isShowMode) {
           if (!source) throw new Error('Compte introuvable');
@@ -460,9 +463,9 @@ export default function AccountForm({ mode = 'create' }) {
     setFrameworkId(String(value || ''));
     form.setFieldsValue({ type: null, group: null, parent: null });
     setHasChanges(true);
-    if (value) sessionStorage.setItem(FRAMEWORK_SESSION_KEY, String(value));
+    if (value) writeFrameworkSelection(FRAMEWORK_SESSION_KEY, value, frameworks);
     await loadFrameworkData(value);
-  }, [form, loadFrameworkData]);
+  }, [form, frameworks, loadFrameworkData]);
 
   useEffect(() => {
     localStorage.setItem(ACCOUNT_COLUMN_WIDTHS_KEY, JSON.stringify(columnWidths));
@@ -659,15 +662,15 @@ export default function AccountForm({ mode = 'create' }) {
             padding: 0 !important;
             box-shadow: 0 10px 24px rgba(15, 23, 42, 0.14) !important;
             scrollbar-width: thin;
-            scrollbar-color: #e2e8f0 transparent;
+            scrollbar-color: var(--somane-scrollbar-thumb) transparent;
           }
           .account-form-autocomplete-menu::-webkit-scrollbar,
           .account-form-select-dropdown .rc-virtual-list-holder::-webkit-scrollbar {
-            width: 3px;
+            width: var(--somane-scrollbar-size);
           }
           .account-form-autocomplete-menu::-webkit-scrollbar-thumb,
           .account-form-select-dropdown .rc-virtual-list-holder::-webkit-scrollbar-thumb {
-            background: #e2e8f0;
+            background: var(--somane-scrollbar-thumb);
           }
           .account-form-select-dropdown .ant-select-item {
             min-height: 26px;
@@ -720,18 +723,18 @@ export default function AccountForm({ mode = 'create' }) {
           }
           .account-fields-scroll {
             scrollbar-width: thin;
-            scrollbar-color: #e2e8f0 transparent;
+            scrollbar-color: var(--somane-scrollbar-thumb) transparent;
           }
           .account-fields-scroll::-webkit-scrollbar {
-            width: 1px;
-            height: 1px;
+            width: var(--somane-scrollbar-size);
+            height: var(--somane-scrollbar-size);
           }
           .account-fields-scroll::-webkit-scrollbar-track { background: transparent; }
           .account-fields-scroll::-webkit-scrollbar-thumb {
-            background: #e2e8f0;
+            background: var(--somane-scrollbar-thumb);
             border-radius: 999px;
           }
-          .account-fields-scroll::-webkit-scrollbar-thumb:hover { background: #cbd5e1; }
+          .account-fields-scroll::-webkit-scrollbar-thumb:hover { background: var(--somane-scrollbar-thumb-hover); }
           .account-form-notes textarea.ant-input {
             height: 150px !important;
             border: 0 !important;

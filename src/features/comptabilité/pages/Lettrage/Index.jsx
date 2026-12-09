@@ -8,6 +8,8 @@ import {
   FiStar,
 } from 'react-icons/fi';
 import UnifiedIndexPage from '../../../../components/UnifiedIndexPage';
+import { FilterClear, FilterOption, FilterOptions } from '../../../../components/shared/FilterPanel';
+import { formatDateShort } from '../../../../utils/format';
 import { useEntity } from '../../../../context/EntityContext';
 import { apiClient } from '../../services';
 import SomaneSelect from '../../../../components/SomaneSelect';
@@ -173,13 +175,6 @@ const asNumber = (value) => {
     : value;
   const number = Number(normalized || 0);
   return Number.isNaN(number) ? 0 : number;
-};
-
-const formatDate = (value) => {
-  if (!value || value === '0' || value === 0) return '';
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return '';
-  return parsed.toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric' });
 };
 
 const formatAmount = (value, currencyCode = '') => {
@@ -442,8 +437,8 @@ const getSelectionMode = (selection) => {
 };
 
 const getSearchText = (line) => [
-  formatDate(getLineDate(line)),
-  formatDate(getLineInvoiceDate(line)),
+  formatDateShort(getLineDate(line)),
+  formatDateShort(getLineInvoiceDate(line)),
   getJournalCode(line),
   getJournalName(line),
   getMoveName(line),
@@ -458,9 +453,9 @@ const getSearchText = (line) => [
 ].filter(Boolean).join(' ');
 
 const getColumnValue = (line, columnId) => {
-  if (columnId === 'invoiceDate') return formatDate(getLineInvoiceDate(line));
+  if (columnId === 'invoiceDate') return formatDateShort(getLineInvoiceDate(line));
   if (columnId === 'company') return line?.company_name || '';
-  if (columnId === 'date') return formatDate(getLineDate(line));
+  if (columnId === 'date') return formatDateShort(getLineDate(line));
   if (columnId === 'journal') return getJournalCode(line);
   if (columnId === 'move') return getMoveName(line);
   if (columnId === 'account') return [getAccountCode(line), getAccountName(line)].filter(Boolean).join(' ');
@@ -470,10 +465,10 @@ const getColumnValue = (line, columnId) => {
   if (columnId === 'label') return line?.name || '';
   if (columnId === 'taxes') return getTaxes(line);
   if (columnId === 'taxGrid') return getTaxGrid(line);
-  if (columnId === 'discountDate') return formatDate(line?.discount_date);
+  if (columnId === 'discountDate') return formatDateShort(line?.discount_date);
   if (columnId === 'discountAmount') return asNumber(line?.discount_amount_currency || line?.discount_balance || 0);
   if (columnId === 'withholding') return line?.withholding_tax_name || (asNumber(line?.withholding_amount) ? formatAmount(line?.withholding_amount, line?.currency_code) : '');
-  if (columnId === 'dueDate') return formatDate(line?.date_maturity || line?.move_invoice_date_due);
+  if (columnId === 'dueDate') return formatDateShort(line?.date_maturity || line?.move_invoice_date_due);
   if (columnId === 'debit') return asNumber(line?.debit);
   if (columnId === 'credit') return asNumber(line?.credit);
   if (columnId === 'balance') return getLineBalance(line);
@@ -570,13 +565,13 @@ const hasActiveDateFilters = (dateFilters) => (
 const formatDateFilterSummary = (type, dateFilter) => {
   if (!dateFilter.mode) return '';
   const typeLabel = DATE_FILTER_TYPES.find((item) => item.id === type)?.label || 'Date';
-  if (dateFilter.mode === 'day') return `${typeLabel} • ${formatDate(dateFilter.date) || 'Jour'}`;
+  if (dateFilter.mode === 'day') return `${typeLabel} • ${formatDateShort(dateFilter.date, '') || 'Jour'}`;
   if (dateFilter.mode === 'month') return `${typeLabel} • ${dateFilter.month || '--'}/${dateFilter.year || '----'}`;
   if (dateFilter.mode === 'quarter') return `${typeLabel} • T${dateFilter.quarter || '-'} ${dateFilter.year || '----'}`;
   if (dateFilter.mode === 'week') return `${typeLabel} • ${dateFilter.week || 'Semaine'}`;
   if (dateFilter.mode === 'year') return `${typeLabel} • Année ${dateFilter.year || '----'}`;
   if (dateFilter.mode === 'custom') {
-    return `${typeLabel} • Du ${formatDate(dateFilter.start) || '--'} au ${formatDate(dateFilter.end) || '--'}`;
+    return `${typeLabel} • Du ${formatDateShort(dateFilter.start, '') || '--'} au ${formatDateShort(dateFilter.end, '') || '--'}`;
   }
   return typeLabel;
 };
@@ -612,11 +607,11 @@ const buildGroupKey = (line, groupId) => {
     return { key: `move-${name}`, label: name, emptyLabel: 'Sans écriture' };
   }
   if (groupId === 'date') {
-    const date = formatDate(getLineDate(line)) || 'Sans date comptable';
+    const date = formatDateShort(getLineDate(line), '') || 'Sans date comptable';
     return { key: `date-${date}`, label: date, shortLabel: date, emptyLabel: 'Sans date comptable' };
   }
   if (groupId === 'invoiceDate') {
-    const date = formatDate(getLineInvoiceDate(line)) || 'Sans date de facturation';
+    const date = formatDateShort(getLineInvoiceDate(line), '') || 'Sans date de facturation';
     return { key: `invoice-date-${date}`, label: date, shortLabel: date, emptyLabel: 'Sans date de facturation' };
   }
   return { key: 'all', label: 'Toutes les ecritures', shortLabel: 'Toutes les ecritures', emptyLabel: 'Toutes les ecritures' };
@@ -1239,7 +1234,7 @@ function LettrageIndex() {
     <div className="somane-search-panel somane-search-panel--custom">
       <section className="somane-search-panel__section somane-search-panel__section--filters">
         <h2>Ajouter un filtre</h2>
-        <div className="somane-search-panel__options">
+        <FilterOptions>
           {[
             { id: 'unreconciled', label: 'Non lettré' },
             { id: 'partialReconciled', label: 'Lettrages partiels' },
@@ -1249,37 +1244,33 @@ function LettrageIndex() {
             { id: 'customer', label: 'Client' },
             { id: 'posted', label: 'Comptabilisé' },
           ].map((filter) => (
-            <button
+            <FilterOption
               key={filter.id}
-              type="button"
+              active={hasFilter(filter.id)}
               onClick={() => toggleFilter({ ...filter, type: 'filter' })}
-              className={`somane-search-panel__option ${hasFilter(filter.id) ? 'is-active' : ''}`}
             >
-              <span className="somane-search-panel__check">{hasFilter(filter.id) ? '✓' : ''}</span>
-              <span>{filter.label}</span>
-            </button>
+              {filter.label}
+            </FilterOption>
           ))}
-        </div>
+        </FilterOptions>
       </section>
 
       <section className="somane-search-panel__section">
         <h2>Regrouper par</h2>
-        <div className="somane-search-panel__options">
+        <FilterOptions>
           {[
             { id: 'move', label: 'Écriture comptable' },
             { id: 'account', label: 'Compte' },
             { id: 'partner', label: 'Partenaire' },
             { id: 'journal', label: 'Journal' },
           ].map((group) => (
-            <button
+            <FilterOption
               key={group.id}
-              type="button"
+              active={groupBy.includes(group.id)}
               onClick={() => toggleGroup(group.id)}
-              className={`somane-search-panel__option ${groupBy.includes(group.id) ? 'is-active' : ''}`}
             >
-              <span className="somane-search-panel__check">{groupBy.includes(group.id) ? '✓' : ''}</span>
-              <span>{group.label}</span>
-            </button>
+              {group.label}
+            </FilterOption>
           ))}
 
           {DATE_FILTER_TYPES.map((type) => {
@@ -1356,20 +1347,24 @@ function LettrageIndex() {
                       </div>
                     )}
                     {current.mode && (
-                      <button type="button" onClick={() => clearDateFilter(type.id)} className="somane-search-panel__clear m-0">Effacer ce filtre</button>
+                      <FilterClear
+                        className="m-0"
+                        onClick={() => clearDateFilter(type.id)}
+                      >
+                        Effacer ce filtre
+                      </FilterClear>
                     )}
                   </div>
                 )}
               </div>
             );
           })}
-        </div>
+        </FilterOptions>
       </section>
 
       {(activeFilters.length > 0 || search.trim() || hasActiveDateFilters(dateFilters) || groupBy.join('|') !== DEFAULT_GROUPS.join('|')) && (
         <div className="somane-search-panel__custom-actions">
-          <button
-            type="button"
+          <FilterClear
             onClick={() => {
               setActiveFilters([]);
               setGroupBy(DEFAULT_GROUPS);
@@ -1378,10 +1373,7 @@ function LettrageIndex() {
               setOpenDateFilters({ accounting: false, invoice: false });
               close();
             }}
-            className="somane-search-panel__clear m-0"
-          >
-            Effacer les filtres
-          </button>
+          />
         </div>
       )}
     </div>
@@ -1445,7 +1437,6 @@ function LettrageIndex() {
         onRemoveFilterChip={handleRemoveFilterChip}
         renderFilters={renderLettrageFilters}
         onFiltersOpen={() => setOpenDateFilters({ accounting: false, invoice: false })}
-        filterPanelWidth={720}
         filterPanelCustomContent
         primaryAction={{
           label: autoReconciling ? 'Lettrage automatique...' : 'Lettrage automatique',

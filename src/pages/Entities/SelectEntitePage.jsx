@@ -16,6 +16,8 @@ import { TbBuildingSkyscraper } from 'react-icons/tb';
 import Header from '../../components/Header';
 import EntityFormModal from '../../components/EntityFormModal';
 import { useEntity } from '../../context/EntityContext';
+import { clearSession } from '../../services/session';
+import { clearBusinessCaches } from '../../services/businessCacheScope';
 import SomaneSelect from '../../components/SomaneSelect';
 
 
@@ -91,7 +93,7 @@ function useEntities() {
       if (err.response?.status === 401) {
         setError('Session expirée. Redirection vers la page de connexion...');
         setTimeout(() => {
-          localStorage.clear();
+          clearSession();
           navigate('/login');
         }, 2000);
       } else if (err.response?.status === 404) {
@@ -110,6 +112,10 @@ function useEntities() {
   }, [fetchAll]);
 
  const selectEntite = useCallback((entite) => {
+    if (String(selectedEntite?.id ?? '') !== String(entite?.id ?? '')) {
+      // Clear before the new entity is persisted or navigated to.
+      clearBusinessCaches();
+    }
     setSelectedEntite(entite);
     selectEntity(entite); // ← AJOUT : synchronise le contexte partagé avec le header
 
@@ -125,7 +131,7 @@ function useEntities() {
     } catch { }
 
     setTimeout(() => navigate('/dashboard'), 800);
-  }, [navigate, selectEntity]); // ← ajouter selectEntity dans les dépendances
+  }, [navigate, selectEntity, selectedEntite?.id]);
   
   return {
     entites, pays, devises, langues,
@@ -587,8 +593,8 @@ export default function SelectEntitePage() {
 
   // ── Déconnexion ──
   const handleLogout = useCallback(() => {
-    localStorage.clear();
-    navigate('/login');
+    clearSession();
+    navigate('/login', { replace: true });
   }, [navigate]);
 
   // ── Callback de création réussie ──

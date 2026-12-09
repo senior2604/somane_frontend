@@ -22,6 +22,7 @@ import {
   FiX
 } from 'react-icons/fi';
 import { apiClient } from '../../../services/apiClient';
+import { getAccessToken } from '../../../services/session';
 
 const COLORS = ['#7c3aed', '#2563eb', '#10b981', '#f59e0b', '#ef4444', '#0f766e', '#db2777', '#334155'];
 
@@ -214,7 +215,7 @@ export default function FinancialReportsDashboard() {
   const [page, setPage] = useState(1);
 
   const loadReports = useCallback(async () => {
-    const token = localStorage.getItem('access_token');
+    const token = getAccessToken();
     if (!token) {
       setError("Vous n'etes pas connecte.");
       setLoading(false);

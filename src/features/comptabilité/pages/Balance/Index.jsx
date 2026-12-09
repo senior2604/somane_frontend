@@ -15,6 +15,7 @@ import {
 } from 'react-icons/fi';
 import { apiClient } from '../../../../services/apiClient';
 import { useEntity } from '../../../../context/EntityContext';
+import { formatDate } from '../../../../utils/format';
 import SomaneSelect from '../../../../components/SomaneSelect';
 
 const getYearStart = () => `${new Date().getFullYear()}-01-01`;
@@ -46,17 +47,6 @@ const creditPart = (value) => Math.max(-toNumber(value), 0);
 const formatAmount = (value) => {
   const rounded = Math.round(toNumber(value));
   return rounded.toLocaleString('fr-FR');
-};
-
-const formatDate = (value) => {
-  if (!value) return '-';
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return value;
-  return parsed.toLocaleDateString('fr-FR', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-  });
 };
 
 const getDebit = (account) => (
@@ -545,8 +535,8 @@ export default function BalanceGenerale() {
             </div>
 
             <div className="shrink-0 text-right text-xs text-gray-500">
-              <span className="block">Du {formatDate(filters.date_from)}</span>
-              <span className="block">au {formatDate(filters.date_to)}</span>
+              <span className="block">Du {formatDate(filters.date_from, '-')}</span>
+              <span className="block">au {formatDate(filters.date_to, '-')}</span>
             </div>
           </div>
         </div>
@@ -688,7 +678,7 @@ export default function BalanceGenerale() {
                                   <tbody>
                                     {account.lines.map((line, index) => (
                                       <tr key={line.id || index} className="border-b border-gray-100 hover:bg-gray-50">
-                                        <td className="px-3 py-2 text-gray-700">{formatDate(line.date)}</td>
+                                        <td className="px-3 py-2 text-gray-700">{formatDate(line.date, '-')}</td>
                                         <td className="px-3 py-2 font-medium text-gray-800">{line.move_name || '-'}</td>
                                         <td className="px-3 py-2 text-gray-700">{line.journal_code || '-'}</td>
                                         <td className="px-3 py-2 text-gray-700">{line.partner_name || '-'}</td>
@@ -760,7 +750,7 @@ export default function BalanceGenerale() {
           </span>
           <span className="flex items-center gap-2">
             <FiCalendar size={15} />
-            Periode {formatDate(filters.date_from)} - {formatDate(filters.date_to)}
+            Periode {formatDate(filters.date_from, '-')} - {formatDate(filters.date_to, '-')}
           </span>
           <span className="flex items-center gap-2">
             <button type="button" onClick={expandAll} className="text-purple-700 hover:text-purple-900">Ouvrir tous les details</button>

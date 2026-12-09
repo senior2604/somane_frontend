@@ -15,6 +15,7 @@ import {
 import UnifiedFormPage from '../../../../components/UnifiedFormPage';
 import { useEntity } from '../../../../context/EntityContext';
 import { apiClient } from '../../../../services/apiClient';
+import { businessCacheKey } from '../../../../services/businessCacheScope';
 import SomaneSelect from '../../../../components/SomaneSelect';
 
 const MESSAGE_DURATION = 15000;
@@ -56,7 +57,7 @@ const resolveId = (value) => {
 
 const readCache = (key, fallback = null) => {
   try {
-    const value = window.sessionStorage.getItem(key);
+    const value = window.sessionStorage.getItem(businessCacheKey(key));
     return value ? JSON.parse(value) : fallback;
   } catch (_error) {
     return fallback;
@@ -64,7 +65,7 @@ const readCache = (key, fallback = null) => {
 };
 
 const writeCache = (key, value) => {
-  try { window.sessionStorage.setItem(key, JSON.stringify(value)); } catch (_error) {}
+  try { window.sessionStorage.setItem(businessCacheKey(key), JSON.stringify(value)); } catch (_error) {}
 };
 
 const getErrorMessage = (error, fallback) => {

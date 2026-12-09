@@ -16,6 +16,7 @@ import {
 } from "react-icons/fi";
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { apiClient } from '../../../../services/apiClient';
+import { businessCacheKey, registerBusinessCacheClearer } from '../../../../services/businessCacheScope';
 import { useEntity } from '../../../../context/EntityContext';
 import UnifiedFormPage from '../../../../components/UnifiedFormPage';
 import SomaneSelect from '../../../../components/SomaneSelect';
@@ -433,6 +434,7 @@ const getBankLabel = (bank) => {
 };
 
 const JOURNAL_CONTEXT_DRAFT_KEY = 'somane_journal_context_draft';
+const journalContextDraftKey = () => businessCacheKey(JOURNAL_CONTEXT_DRAFT_KEY);
 
 const getJournalContextCreateRoute = (field) => ({
   account: '/comptabilite/accounts/new',
@@ -503,18 +505,25 @@ const JOURNAL_RECORD_CACHE_DURATION = 5 * 60 * 1000;
 const journalLookupCache = new Map();
 const journalLookupRequests = new Map();
 const journalRecordCache = new Map();
+registerBusinessCacheClearer(() => {
+  accountOptionsCache.clear();
+  accountOptionsRequests.clear();
+  journalLookupCache.clear();
+  journalLookupRequests.clear();
+  journalRecordCache.clear();
+});
 
 const getFreshCacheValue = (cache, key, duration) => {
-  const cached = cache.get(String(key));
+  const cached = cache.get(businessCacheKey(`journal:${key}`));
   if (!cached || Date.now() - cached.loadedAt >= duration) return null;
   return cached.value;
 };
 
 const fetchCachedJournalLookup = (key, loader) => {
-  const cacheKey = String(key);
+  const cacheKey = businessCacheKey(`journal:${key}`);
   const cachedValue = getFreshCacheValue(
     journalLookupCache,
-    cacheKey,
+    key,
     JOURNAL_LOOKUP_CACHE_DURATION,
   );
   if (cachedValue) return Promise.resolve(cachedValue);
@@ -534,7 +543,7 @@ const fetchCachedJournalLookup = (key, loader) => {
 
 const cacheJournalRecord = record => {
   if (!record?.id) return;
-  journalRecordCache.set(String(record.id), {
+  journalRecordCache.set(businessCacheKey(`journal:${record.id}`), {
     value: record,
     loadedAt: Date.now(),
   });
@@ -550,7 +559,7 @@ const runWhenBrowserIdle = task => new Promise((resolve, reject) => {
 });
 
 const fetchJournalAccountOptions = (companyId) => {
-  const cacheKey = String(companyId || 'global');
+  const cacheKey = businessCacheKey('journal-account-options', companyId);
   const cached = accountOptionsCache.get(cacheKey);
 
   if (cached && Date.now() - cached.loadedAt < ACCOUNT_OPTIONS_CACHE_DURATION) {
@@ -612,11 +621,11 @@ export default function JournalForm({ mode = 'create' }) {
   const { id } = useParams();
   const { activeEntity } = useEntity();
 
-  const companyCacheKey = String(activeEntity?.id || 'global');
+  const companyCacheKey = businessCacheKey('journal-account-options', activeEntity?.id);
   const cachedAccountOptions = accountOptionsCache.get(companyCacheKey)?.accounts || [];
   const cachedJournalTypes = getFreshCacheValue(
     journalLookupCache,
-    `${companyCacheKey}:types`,
+    `${activeEntity?.id || 'global'}:types`,
     JOURNAL_LOOKUP_CACHE_DURATION,
   ) || [];
 
@@ -1169,7 +1178,7 @@ export default function JournalForm({ mode = 'create' }) {
 
     if (!contextState) {
       try {
-        const saved = JSON.parse(sessionStorage.getItem(JOURNAL_CONTEXT_DRAFT_KEY) || 'null');
+        const saved = JSON.parse(sessionStorage.getItem(journalContextDraftKey()) || 'null');
         if (saved?.restoreJournalDraft?.journalId && String(saved.restoreJournalDraft.journalId) === String(currentJournalId)) {
           contextState = saved;
         }
@@ -1224,7 +1233,7 @@ export default function JournalForm({ mode = 'create' }) {
     setHasUnsavedChanges(true);
 
     try {
-      sessionStorage.removeItem(JOURNAL_CONTEXT_DRAFT_KEY);
+      sessionStorage.removeItem(journalContextDraftKey());
     } catch {}
   }, [id, location.state]);
 
@@ -1240,7 +1249,7 @@ export default function JournalForm({ mode = 'create' }) {
 
   const ensureAccountsLoaded = useCallback(async () => {
     if (!activeEntity?.id) return [];
-    const entityKey = String(activeEntity.id);
+    const entityKey = businessCacheKey('journal-account-options', activeEntity.id);
     const cachedAccounts = accountOptionsCache.get(entityKey)?.accounts || [];
     if (cachedAccounts.length) {
       setAccounts(cachedAccounts);
@@ -1272,7 +1281,7 @@ export default function JournalForm({ mode = 'create' }) {
       typesCacheKey,
       JOURNAL_LOOKUP_CACHE_DURATION,
     );
-    const availableCachedAccounts = accountOptionsCache.get(entityKey)?.accounts || [];
+    const availableCachedAccounts = accountOptionsCache.get(businessCacheKey('journal-account-options', activeEntity?.id))?.accounts || [];
 
     if (availableCachedTypes?.length) setJournalTypes(availableCachedTypes);
     if (availableCachedAccounts.length) setAccounts(availableCachedAccounts);
@@ -1392,7 +1401,7 @@ export default function JournalForm({ mode = 'create' }) {
 
     const returnState = buildContextReturnState(field, query, targetFields);
     try {
-      sessionStorage.setItem(JOURNAL_CONTEXT_DRAFT_KEY, JSON.stringify(returnState));
+      sessionStorage.setItem(journalContextDraftKey(), JSON.stringify(returnState));
     } catch (storageError) {
       console.warn('Impossible de sauvegarder le brouillon du journal', storageError);
     }

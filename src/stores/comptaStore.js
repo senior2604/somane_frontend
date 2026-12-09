@@ -1,6 +1,7 @@
 // src/stores/comptaStore.js
 import { create } from 'zustand';
 import axios from 'axios';
+import { registerBusinessCacheClearer } from '../services/businessCacheScope';
 
 const API_BASE = '/api/compta/'; // ajuste si besoin (ou '/api/compta/' si pas de v1)
 
@@ -61,7 +62,10 @@ const useComptaStore = create((set, get) => ({
     } catch (err) {
       throw err.response?.data || { message: 'Erreur modification' };
     }
-  }
+  },
+  reset: () => set({ frameworks: [], entities: [], currentFramework: null, loading: false, error: null })
 }));
+
+registerBusinessCacheClearer(() => useComptaStore.getState().reset());
 
 export default useComptaStore;

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import axios from 'axios';
+import axiosInstance from '../../config/axiosInstance';
 
 const SomaBrainPage = () => {
   const [selectedFile, setSelectedFile] = useState(null);
@@ -18,7 +18,8 @@ const SomaBrainPage = () => {
     formData.append('image', selectedFile);
 
     try {
-      const response = await axios.post('http://127.0.0.1:8000/api/somabrain/ocr/', formData, {
+      // URL relative : axiosInstance applique API_CONFIG.BASE_URL et le JWT.
+      const response = await axiosInstance.post('somabrain/ocr/', formData, {
         headers: {
           'Content-Type': 'multipart/form-data',
         },

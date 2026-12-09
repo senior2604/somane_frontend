@@ -10,12 +10,14 @@ import { ENDPOINTS } from '../../../../config/api';
 import axiosInstance from '../../../../config/axiosInstance';
 import useFrameworkStore from '../../../../stores/comptabilite/frameworkStore';
 import useTypeStore from '../../../../stores/comptabilite/typeStore';
+import { businessCacheKey, readFrameworkSelection, registerBusinessCacheClearer, writeFrameworkSelection } from '../../../../services/businessCacheScope';
 
 const { TextArea } = Input;
 const { confirm } = Modal;
 const FRAMEWORK_SESSION_KEY = 'type_list_selected_framework';
 const FORM_MEMORY_KEY = 'comptabilite:type:create:v2';
 const frameworkDataCache = new Map();
+registerBusinessCacheClearer(() => frameworkDataCache.clear());
 
 const normalizeApiList = (payload) => {
   const list = payload?.results || payload || [];
@@ -239,7 +241,7 @@ export default function TypeForm({ mode = 'create' }) {
       setParentTypes([]);
       return;
     }
-    const cacheKey = String(frameworkId);
+    const cacheKey = businessCacheKey(`type-form:framework:${frameworkId}`);
     if (!force && frameworkDataCache.has(cacheKey)) {
       const cached = frameworkDataCache.get(cacheKey);
       setGroups(cached.groups);
@@ -265,7 +267,7 @@ export default function TypeForm({ mode = 'create' }) {
     const frameworkId = relationId(record.framework) ?? record.framework_id;
     setTypeData(record);
     setSelectedFramework(frameworkId);
-    if (frameworkId) sessionStorage.setItem(FRAMEWORK_SESSION_KEY, String(frameworkId));
+    if (frameworkId) writeFrameworkSelection(FRAMEWORK_SESSION_KEY, frameworkId, frameworks);
     form.setFieldsValue({
       framework: frameworkId,
       code: record.code || '',
@@ -283,7 +285,7 @@ export default function TypeForm({ mode = 'create' }) {
     });
     setHasChanges(false);
     return frameworkId;
-  }, [form]);
+  }, [form, frameworks]);
 
   useEffect(() => {
     let active = true;
@@ -306,17 +308,26 @@ export default function TypeForm({ mode = 'create' }) {
       }
 
       try {
-        const frameworksPromise = frameworks.length ? Promise.resolve() : fetchFrameworks();
+        const frameworksPromise = frameworks.length ? Promise.resolve(frameworks) : fetchFrameworks();
         const recordPromise = isExisting ? fetchTypeById(id) : Promise.resolve(null);
-        const [, freshRecord] = await Promise.all([frameworksPromise, recordPromise]);
+        const [frameworkPayload, freshRecord] = await Promise.all([frameworksPromise, recordPromise]);
         if (!active) return;
+        const availableFrameworks = normalizeApiList(frameworkPayload);
 
         let frameworkId;
-        if (freshRecord) frameworkId = hydrate(freshRecord);
+        if (freshRecord) {
+          const recordFrameworkId = relationId(freshRecord.framework) ?? freshRecord.framework_id;
+          frameworkId = availableFrameworks.some((item) => String(item.id) === String(recordFrameworkId))
+            ? hydrate(freshRecord)
+            : null;
+        }
         else {
           const stateFramework = relationId(location.state?.frameworkId);
-          const storedFramework = sessionStorage.getItem(FRAMEWORK_SESSION_KEY);
-          frameworkId = stateFramework || (storedFramework ? Number(storedFramework) : null);
+          const storedFramework = readFrameworkSelection(FRAMEWORK_SESSION_KEY, availableFrameworks);
+          const requestedFramework = stateFramework || (storedFramework ? Number(storedFramework) : null);
+          frameworkId = availableFrameworks.some((item) => String(item.id) === String(requestedFramework))
+            ? requestedFramework
+            : availableFrameworks[0]?.id || null;
           if (frameworkId) {
             setSelectedFramework(frameworkId);
             form.setFieldValue('framework', frameworkId);
@@ -362,13 +373,13 @@ export default function TypeForm({ mode = 'create' }) {
       setParentTypes([]);
       return;
     }
-    sessionStorage.setItem(FRAMEWORK_SESSION_KEY, String(frameworkId));
+    writeFrameworkSelection(FRAMEWORK_SESSION_KEY, frameworkId, frameworks);
     try {
       await loadFrameworkData(frameworkId);
     } catch (error) {
       setFeedback({ type: 'error', message: errorMessage(error, 'Impossible de charger les groupes et les natures du plan.') });
     }
-  }, [form, loadFrameworkData]);
+  }, [form, frameworks, loadFrameworkData]);
 
   const save = useCallback(async () => {
     setSaving(true);

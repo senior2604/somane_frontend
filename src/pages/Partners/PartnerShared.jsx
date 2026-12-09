@@ -1,6 +1,6 @@
 // C:\python\django\somane_frontend\src\pages\Partners\PartnerShared.jsx
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import {
   FiAlertCircle,
   FiCheck,
@@ -11,13 +11,19 @@ import {
   FiMapPin,
   FiSearch,
 } from 'react-icons/fi';
-import { apiClient } from '../../services/apiClient';
 import { useUi } from '../../context/UiContext';
 import { useEntity } from '../../context/EntityContext';
 import { useLanguage } from '../../context/LanguageContext';
 import MetadataFieldInput from '../../components/MetadataFieldInput';
 import MetadataFieldDisplay from '../../components/MetadataFieldDisplay';
 import SomaneSelect from '../../components/SomaneSelect';
+import MetadataFormSections from '../../components/MetadataFormSections';
+import { getConfiguredModelView } from '../../services/metadataViews';
+import {
+  buildPartnerPayload,
+  partnersAdapter,
+  parsePartnerResponse,
+} from '../../entities/partners/partners.adapter';
 
 // ==========================================
 // COMPOSANT TOOLTIP
@@ -29,14 +35,7 @@ export const Tooltip = ({ children, text }) => (
   </span>
 );
 
-export const parseResponse = (response) => {
-  if (!response) return [];
-  if (Array.isArray(response)) return response;
-  if (Array.isArray(response?.data)) return response.data;
-  if (Array.isArray(response?.results)) return response.results;
-  if (Array.isArray(response?.partenaires)) return response.partenaires;
-  return [];
-};
+export const parseResponse = parsePartnerResponse;
 
 export const INITIAL_FORM = {
   nom: '',
@@ -75,108 +74,22 @@ export const PARTNER_TYPES = [
 // ==========================================
 
 function getPartnerFormSchema(configuration) {
-  if (typeof DOMParser === 'undefined') return null;
-
-  const actions = Object.values(configuration?.actions || {});
-  const candidates = [];
-
-  for (const action of actions) {
-    if (action.model !== 'core.Partenaire') continue;
-
-    const formRef = (action.views || []).find(
-      (item) => item.mode === 'form',
-    );
-
-    const view =
-      formRef && configuration?.views?.[String(formRef.view_id)];
-
-    if (view?.architecture) {
-      candidates.push({ action, view });
-    }
-  }
-
-  candidates.sort(
-    (left, right) =>
-      Number(right.view.key === 'somane_ui.clients_form') -
-      Number(left.view.key === 'somane_ui.clients_form'),
+  const view = getConfiguredModelView(
+    configuration,
+    'core.Partenaire',
+    'form',
+    { preferredViewKey: 'somane_ui.clients_form' },
   );
+  if (!view?.groups?.length) return null;
 
-  for (const { action, view } of candidates) {
-    const document = new DOMParser().parseFromString(
-      view.architecture,
-      'application/xml',
-    );
-
-    if (document.querySelector('parsererror')) continue;
-
-    const definitions = new Map(
-      (action.fields || []).map((field) => [field.name, field]),
-    );
-
-    const sections = Array.from(
-      document.querySelectorAll('form > group'),
-    )
-      .map((group, index) => ({
-        title: group.getAttribute('string') || `Informations ${index + 1}`,
-        fields: Array.from(
-          group.querySelectorAll(':scope > field'),
-        )
-          .map((node) => {
-            const name = node.getAttribute('name');
-            const definition = definitions.get(name);
-
-            if (!name || !definition) return null;
-
-            const rawLabel =
-              node.getAttribute('string') || definition.label || name;
-
-            const fallbackLabel = PARTNER_FIELD_LABELS[name];
-
-            return {
-              name,
-              label:
-                fallbackLabel ||
-                (!rawLabel ||
-                rawLabel.trim().toLowerCase() === name.toLowerCase()
-                  ? name
-                  : rawLabel),
-              type: definition.type || 'char',
-              widget: node.hasAttribute('widget')
-                ? node.getAttribute('widget')
-                : definition.display_widget || '',
-              display_widget: definition.display_widget || '',
-              state: definition.state || 'base',
-              relation: definition.relation || '',
-              size: definition.size || null,
-              defaultValue: definition.default_value ?? null,
-              selection: Array.isArray(definition.selection)
-                ? definition.selection
-                : [],
-              help:
-                node.getAttribute('help') ||
-                definition.help ||
-                PARTNER_FIELD_HELP[name] ||
-                '',
-              required: node.hasAttribute('required')
-                ? ['1', 'true'].includes(
-                    node.getAttribute('required').toLowerCase(),
-                  )
-                : Boolean(definition.required),
-              readonly: node.hasAttribute('readonly')
-                ? ['1', 'true'].includes(
-                    node.getAttribute('readonly').toLowerCase(),
-                  )
-                : Boolean(definition.readonly),
-            };
-          })
-          .filter(Boolean),
-      }))
-      .filter((section) => section.fields.length);
-
-    if (sections.length) return sections;
-  }
-
-  return null;
+  return view.groups.map((group) => ({
+    ...group,
+    fields: group.fields.map((field) => ({
+      ...field,
+      label: PARTNER_FIELD_LABELS[field.name] || field.label || field.name,
+      help: field.help || PARTNER_FIELD_HELP[field.name] || '',
+    })),
+  }));
 }
 
 // ==========================================
@@ -327,33 +240,11 @@ export function partnerToForm(partner) {
   };
 }
 
-export function buildPartnerPayload(formData) {
-  return {
-    nom: formData.nom?.trim() || '',
-    type_partenaire: formData.type_partenaire,
-    email: formData.email?.trim() || '',
-    telephone: formData.telephone?.trim() || '',
-    mobile: formData.mobile?.trim() || '',
-    adresse: formData.adresse?.trim() || '',
-    complement_adresse: formData.complement_adresse?.trim() || '',
-    statut: formData.statut,
-    is_company: formData.is_company,
-    pays: formData.pays ? parseInt(formData.pays, 10) : null,
-    region: formData.region ? parseInt(formData.region, 10) : null,
-    ville: formData.ville ? parseInt(formData.ville, 10) : null,
-    code_postal: formData.code_postal?.trim() || '',
-    site_web: formData.site_web?.trim() || '',
-    notes: formData.notes?.trim() || '',
-    numero_fiscal: formData.numero_fiscal?.trim() || '',
-    vat: formData.vat?.trim() || '',
-    registre_commerce: formData.registre_commerce?.trim() || '',
-    securite_sociale: formData.securite_sociale?.trim() || '',
-    ville_legacy: formData.ville_legacy?.trim() || null,
-    region_legacy: formData.region_legacy?.trim() || null,
-    custom_fields: Object.fromEntries(
-      Object.entries(formData).filter(([name]) => name.startsWith('x_')),
-    ),
-  };
+export { buildPartnerPayload };
+
+export async function createPartnerRecord(formData) {
+  const partner = await partnersAdapter.create(formData);
+  return { ...partner, nom: partner.nom || partner.name || formData.nom };
 }
 
 export function getPartnerName(partner) {
@@ -542,10 +433,9 @@ function useLocationData({ paysId, regionId }) {
   useEffect(() => {
     let mounted = true;
 
-    apiClient
-      .get('/pays/')
-      .then((response) => {
-        if (mounted) setPaysList(parseResponse(response));
+    partnersAdapter.listCountries()
+      .then((items) => {
+        if (mounted) setPaysList(items);
       })
       .catch(console.error);
 
@@ -563,10 +453,9 @@ function useLocationData({ paysId, regionId }) {
 
     let mounted = true;
 
-    apiClient
-      .get(`/subdivisions/?pays=${paysId}`)
-      .then((response) => {
-        if (mounted) setRegionsList(parseResponse(response));
+    partnersAdapter.listRegions(paysId)
+      .then((items) => {
+        if (mounted) setRegionsList(items);
       })
       .catch(console.error);
 
@@ -583,10 +472,9 @@ function useLocationData({ paysId, regionId }) {
 
     let mounted = true;
 
-    apiClient
-      .get(`/villes/?subdivision=${regionId}`)
-      .then((response) => {
-        if (mounted) setVillesList(parseResponse(response));
+    partnersAdapter.listCities(regionId)
+      .then((items) => {
+        if (mounted) setVillesList(items);
       })
       .catch(console.error);
 
@@ -1044,29 +932,14 @@ export function PartnerForm({
     };
 
     return (
-      <fieldset
+      <MetadataFormSections
+        groups={viewSections}
         disabled={readOnly}
-        className={`partner-form-fields w-full min-w-0 border-0 p-0 m-0 space-y-4 ${
-          readOnly ? 'pointer-events-none opacity-80' : ''
-        }`}
+        className={`partner-form-fields ${readOnly ? 'pointer-events-none opacity-80' : ''}`}
+        renderField={renderField}
       >
         <style>{PARTNER_FORM_LAYOUT_CSS}</style>
-
-        {viewSections.map((section) => (
-          <section
-            key={section.title}
-            className="border border-gray-300 p-3"
-          >
-            <h3 className="-m-3 mb-3 border-b border-gray-300 bg-gray-100 px-3 py-1.5 text-xs font-medium">
-              {t(section.title)}
-            </h3>
-
-            <div className="partner-field-layout">
-              {section.fields.map(renderField)}
-            </div>
-          </section>
-        ))}
-      </fieldset>
+      </MetadataFormSections>
     );
   }
 
@@ -1467,3 +1340,70 @@ export function PartnerForm({
     </fieldset>
   );
 }
+
+export const PartnerQuickCreateForm = forwardRef(function PartnerQuickCreateForm({ initialName = '' }, ref) {
+  const { configuration } = useUi();
+  const { activeEntity } = useEntity();
+  const requiredCustomFields = getRequiredPartnerCustomFields(configuration);
+  const fieldDefaults = getPartnerFieldDefaults(configuration);
+  const [formData, setFormData] = useState(() => ({
+    ...INITIAL_FORM,
+    ...fieldDefaults,
+    nom: initialName || fieldDefaults.nom || INITIAL_FORM.nom,
+  }));
+  const [fieldErrors, setFieldErrors] = useState({});
+  const dirtyRef = useRef(false);
+  const defaultsAppliedRef = useRef(false);
+
+  useEffect(() => {
+    const hasMetadata = Object.values(configuration?.actions || {}).some(
+      (action) => action.model === 'core.Partenaire' && Array.isArray(action.fields),
+    );
+    if (!hasMetadata || defaultsAppliedRef.current || dirtyRef.current) return;
+    defaultsAppliedRef.current = true;
+    setFormData((current) => ({
+      ...current,
+      ...fieldDefaults,
+      nom: current.nom || initialName || fieldDefaults.nom || '',
+    }));
+  }, [configuration, fieldDefaults, initialName]);
+
+  const updateForm = (updater) => {
+    dirtyRef.current = true;
+    setFormData((current) => (typeof updater === 'function' ? updater(current) : updater));
+  };
+
+  useImperativeHandle(ref, () => ({
+    async submit() {
+      const errors = validatePartnerForm(formData, requiredCustomFields);
+      setFieldErrors(errors);
+      if (Object.keys(errors).length) {
+        throw new Error('Vérifie les champs obligatoires signalés dans le formulaire.');
+      }
+      if (!activeEntity) throw new Error('Sélectionne une entité avant de créer le partenaire.');
+
+      try {
+        return await createPartnerRecord(formData);
+      } catch (error) {
+        const customErrors = error?.data?.custom_fields;
+        if (customErrors && typeof customErrors === 'object') {
+          setFieldErrors((current) => ({ ...current, ...customErrors }));
+          throw new Error('Vérifie les champs personnalisés signalés dans le formulaire.');
+        }
+        throw new Error(error?.data?.detail || error?.message || 'La création du partenaire a échoué.');
+      }
+    },
+  }), [activeEntity, formData, requiredCustomFields]);
+
+  return (
+    <div className="somane-partner-quick-create">
+      <PartnerForm
+        mode="main"
+        formData={formData}
+        setFormData={updateForm}
+        fieldErrors={fieldErrors}
+        setFieldErrors={setFieldErrors}
+      />
+    </div>
+  );
+});

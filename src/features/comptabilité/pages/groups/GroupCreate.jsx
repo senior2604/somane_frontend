@@ -8,6 +8,7 @@ import UnifiedFormPage from '../../../../components/UnifiedFormPage';
 import useFrameworkStore from '../../../../stores/comptabilite/frameworkStore';
 import useGroupStore from '../../../../stores/comptabilite/groupStore';
 import GroupFormFields from './components/GroupFormFields';
+import { readFrameworkSelection, writeFrameworkSelection } from '../../../../services/businessCacheScope';
 
 const FRAMEWORK_SESSION_KEY = 'group_list_selected_framework';
 const FORM_MEMORY_KEY = 'comptabilite:group:create:v2';
@@ -66,8 +67,12 @@ export default function GroupCreate() {
         if (!frameworks.length) await fetchFrameworks();
 
         const stateFramework = asId(location.state?.frameworkId);
-        const storedFramework = sessionStorage.getItem(FRAMEWORK_SESSION_KEY);
-        const frameworkId = stateFramework || (storedFramework ? Number(storedFramework) : null);
+        const availableFrameworks = useFrameworkStore.getState().frameworks || [];
+        const storedFramework = readFrameworkSelection(FRAMEWORK_SESSION_KEY, availableFrameworks);
+        const requestedFramework = stateFramework || (storedFramework ? Number(storedFramework) : null);
+        const frameworkId = availableFrameworks.some((item) => String(item.id) === String(requestedFramework))
+          ? requestedFramework
+          : availableFrameworks[0]?.id || null;
         const parentId = asId(location.state?.parentId);
 
         if (!active) return;
@@ -99,7 +104,7 @@ export default function GroupCreate() {
     setFeedback(null);
 
     if (!normalizedId) return;
-    sessionStorage.setItem(FRAMEWORK_SESSION_KEY, String(normalizedId));
+    writeFrameworkSelection(FRAMEWORK_SESSION_KEY, normalizedId, frameworks);
     try {
       await loadGroups(normalizedId);
     } catch (error) {

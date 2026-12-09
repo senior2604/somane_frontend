@@ -1,24 +1,26 @@
 // src/features/comptabilite/pages/emprunts/LoanList.jsx
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { FiAlertCircle, FiCheck, FiEye, FiPlus, FiRefreshCw, FiTrash2, FiX } from 'react-icons/fi';
 import { useLocation, useNavigate } from 'react-router-dom';
 
 import UnifiedIndexPage from '../../../../components/UnifiedIndexPage';
+import { loansIndex } from '../../../../entities/accounting/lot3Indexes';
+import { FilterField, FilterGrid, FilterPanel, FilterSelect } from '../../../../components/shared/FilterPanel';
 import StatusBadge from '../../../../components/StatusBadge';
 import axiosInstance from '../../../../config/axiosInstance';
+import { resolveResourceDataPlan, setResourceRows } from '../../../../services/resolveDataPlan';
 import { useUi } from '../../../../context/UiContext';
 import { applyConfiguredListColumns, getConfiguredModelView } from '../../../../services/metadataViews';
+import { formatDate } from '../../../../utils/format';
 import {
   getActionErrorMessage,
   getActiveEntityId,
-  normalizeApiList,
   normalizeText,
 } from '../payement/paymentShared.jsx';
-import SomaneSelect from '../../../../components/SomaneSelect';
 
 const API = { loans: 'compta/loans/' };
 const MEMORY_KEY = 'comptabilite:loans:index:v1';
-const CACHE_KEY = 'somane:loans:list-cache:v1';
 const debugLoanList = (message, details) => {
   if (typeof process !== 'undefined' && process.env?.NODE_ENV === 'production') return;
   if (details === undefined) console.log(`[Emprunts][Liste] ${message}`);
@@ -51,27 +53,6 @@ const PERIODICITIES = {
   annual: 'Année',
 };
 
-const readCache = () => {
-  try {
-    const parsed = JSON.parse(sessionStorage.getItem(CACHE_KEY) || 'null');
-    return Array.isArray(parsed?.rows) ? parsed.rows : [];
-  } catch {
-    return [];
-  }
-};
-
-const writeCache = (rows) => {
-  try {
-    sessionStorage.setItem(CACHE_KEY, JSON.stringify({ rows, savedAt: Date.now() }));
-  } catch {}
-};
-
-const formatDate = (value) => {
-  if (!value) return '-';
-  const date = new Date(`${String(value).slice(0, 10)}T00:00:00`);
-  return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleDateString('fr-FR');
-};
-
 const formatMoney = (value, currency = 'XOF') => (
   `${new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2 }).format(Number(value || 0))} ${currency || 'XOF'}`
 );
@@ -98,8 +79,15 @@ export default function LoanList() {
   const navigate = useNavigate();
   const location = useLocation();
   const entityId = getActiveEntityId();
-  const [loans, setLoans] = useState(readCache);
-  const loansRef = useRef(loans);
+  const dataParams = useMemo(() => ({
+    company: entityId || undefined,
+    company_id: entityId || undefined,
+    page_size: 1000,
+    ordering: '-created_at,-id',
+  }), [entityId]);
+  const loansQuery = useQuery(resolveResourceDataPlan('accounting.loans', { entityId, params: dataParams }));
+  const loans = loansQuery.data?.rows || [];
+  const setLoans = useCallback((updater) => setResourceRows('accounting.loans', updater, { entityId, params: dataParams }), [dataParams, entityId]);
   const [search, setSearch] = useState('');
   const [stateFilter, setStateFilter] = useState('all');
   const [partnerFilter, setPartnerFilter] = useState('all');
@@ -107,53 +95,30 @@ export default function LoanList() {
   const [visibleColumns, setVisibleColumns] = useState(DEFAULT_COLUMNS);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
-  const [loading, setLoading] = useState(false);
+  const loading = loansQuery.isLoading || (loansQuery.isFetching && !loans.length);
   const [actionLoading, setActionLoading] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [pendingAction, setPendingAction] = useState(null);
-
-  useEffect(() => {
-    loansRef.current = loans;
-  }, [loans]);
 
   const loadLoans = useCallback(async ({ silent = false } = {}) => {
     debugLoanList('Chargement de la liste demandé', {
       silent,
       entityId,
       currentPath: window.location.pathname,
-      cachedRows: loansRef.current.length,
+      cachedRows: loans.length,
     });
-    if (!silent && !loansRef.current.length) setLoading(true);
     setError('');
-    try {
-      const response = await axiosInstance.get(API.loans, {
-        params: {
-          company: entityId || undefined,
-          company_id: entityId || undefined,
-          page_size: 1000,
-          ordering: '-created_at,-id',
-        },
-      });
-      const rows = normalizeApiList(response.data);
-      debugLoanList('Réponse API de la liste reçue', {
-        status: response.status,
-        rows: rows.length,
-        firstRow: rows[0] || null,
-      });
-      setLoans(rows);
-      writeCache(rows);
-    } catch (requestError) {
+    const result = await loansQuery.refetch();
+    if (result.error) {
       debugLoanList('Erreur API pendant le chargement de la liste', {
-        message: getActionErrorMessage(requestError, 'Erreur inconnue'),
-        status: requestError?.response?.status,
-        response: requestError?.response?.data,
+        message: getActionErrorMessage(result.error, 'Erreur inconnue'),
+        status: result.error?.response?.status,
+        response: result.error?.response?.data,
       });
-      setError(getActionErrorMessage(requestError, 'Impossible de charger les emprunts.'));
-    } finally {
-      setLoading(false);
+      setError(getActionErrorMessage(result.error, 'Impossible de charger les emprunts.'));
     }
-  }, [entityId]);
+  }, [entityId, loans.length, loansQuery]);
 
   useEffect(() => {
     const returned = location.state?.createdRecord || location.state?.updatedRecord;
@@ -170,12 +135,10 @@ export default function LoanList() {
         const rows = exists
           ? current.map((row) => String(row.id || row.pk) === String(returnedId) ? returned : row)
           : [returned, ...current];
-        writeCache(rows);
         return rows;
       });
     }
-    loadLoans({ silent: loansRef.current.length > 0 });
-  }, [loadLoans, location.pathname, location.state]);
+  }, [location.pathname, location.state, loans.length, setLoans]);
 
   const partners = useMemo(() => {
     const map = new Map();
@@ -289,7 +252,6 @@ export default function LoanList() {
       const removed = new Set(deletable.map((loan) => String(loan.id)));
       setLoans((current) => {
         const rows = current.filter((loan) => !removed.has(String(loan.id)));
-        writeCache(rows);
         return rows;
       });
       setSelectedIds([]);
@@ -367,22 +329,22 @@ export default function LoanList() {
   }, [partnerFilter, partners, stateFilter]);
 
   const renderFilters = useCallback(() => (
-    <div className="grid grid-cols-1 gap-4 p-4 text-xs sm:grid-cols-2">
-      <div>
-        <label className="mb-1 block font-semibold text-gray-700">État</label>
-        <SomaneSelect value={stateFilter} onChange={(event) => { setStateFilter(event.target.value); setPage(1); }} className="h-9 w-full border border-gray-300 bg-white px-2 outline-none focus:border-purple-500">
+    <FilterPanel>
+      <FilterGrid>
+        <FilterField label="État">
+          <FilterSelect value={stateFilter} onChange={(event) => { setStateFilter(event.target.value); setPage(1); }}>
           <option value="all">Tous les états</option>
           {Object.entries(STATES).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-        </SomaneSelect>
-      </div>
-      <div>
-        <label className="mb-1 block font-semibold text-gray-700">Prêteur</label>
-        <SomaneSelect value={partnerFilter} onChange={(event) => { setPartnerFilter(event.target.value); setPage(1); }} className="h-9 w-full border border-gray-300 bg-white px-2 outline-none focus:border-purple-500">
+          </FilterSelect>
+        </FilterField>
+        <FilterField label="Prêteur">
+          <FilterSelect value={partnerFilter} onChange={(event) => { setPartnerFilter(event.target.value); setPage(1); }}>
           <option value="all">Tous les prêteurs</option>
           {partners.map((partner) => <option key={partner.id} value={partner.id}>{partner.label}</option>)}
-        </SomaneSelect>
-      </div>
-    </div>
+          </FilterSelect>
+        </FilterField>
+      </FilterGrid>
+    </FilterPanel>
   ), [partnerFilter, partners, stateFilter]);
 
   const selectionActions = useMemo(() => [
@@ -397,13 +359,20 @@ export default function LoanList() {
   return (
     <>
       <UnifiedIndexPage
+        indexDefinition={loansIndex}
         title="Emprunts"
+        pageHeader={{ summary: [
+          { id: 'total', label: 'Emprunts', value: loans.length },
+          { id: 'in-progress', label: 'En cours', value: loans.filter((loan) => normalizeLoanState(loan.state) === 'in_progress').length },
+          { id: 'draft', label: 'Brouillons', value: loans.filter((loan) => normalizeLoanState(loan.state) === 'draft').length },
+        ] }}
+        modelName="comptabilite.AccountLoan"
         memoryKey={MEMORY_KEY}
         rows={filteredRows}
         rowKey="id"
         columns={columns}
         loading={loading && !loans.length}
-        error={error}
+        error={error || (loansQuery.error ? getActionErrorMessage(loansQuery.error, 'Impossible de charger les emprunts.') : '')}
         success={success}
         messageDuration={15000}
         onDismissError={() => setError('')}
@@ -413,13 +382,18 @@ export default function LoanList() {
         onSearchChange={(value) => { setSearch(value); setPage(1); }}
         searchPlaceholder="Rechercher un emprunt..."
         filterChips={filterChips}
+        favoriteState={{ stateFilter, partnerFilter }}
+        onApplyFavoriteState={(favorite) => {
+          setStateFilter(favorite.stateFilter || 'all');
+          setPartnerFilter(favorite.partnerFilter || 'all');
+          setPage(1);
+        }}
         onRemoveFilterChip={(chip) => {
           if (chip.id === 'state') setStateFilter('all');
           if (chip.id === 'partner') setPartnerFilter('all');
           setPage(1);
         }}
         renderFilters={renderFilters}
-        filterPanelWidth={420}
         primaryAction={{ label: 'Nouvel emprunt', icon: <FiPlus size={14} />, onClick: () => navigate('/comptabilite/emprunts/create') }}
         selectedRowKeys={selectedIds}
         onSelectionChange={setSelectedIds}
