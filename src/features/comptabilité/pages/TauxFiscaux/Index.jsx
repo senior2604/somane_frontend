@@ -1,6 +1,7 @@
 // src/features/comptabilite/pages/TauxFiscaux/Index.jsx
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import {
   FiCheck,
@@ -12,13 +13,12 @@ import {
 import UnifiedIndexPage from '../../../../components/UnifiedIndexPage';
 import { taxRatesIndex } from '../../../../entities/accounting/lot2Indexes';
 import { useEntity } from '../../../../context/EntityContext';
-import useRouteBootstrap from '../../../../hooks/useRouteBootstrap';
 import { useUi } from '../../../../context/UiContext';
 import { apiClient } from '../../../../services/apiClient';
 import { applyConfiguredListColumns, getConfiguredModelView } from '../../../../services/metadataViews';
+import { resolveResourceDataPlan } from '../../../../services/resolveDataPlan';
 
 const TAXES_MEMORY_KEY = 'comptabilite:taux-fiscaux:index';
-const TAXES_CACHE_PREFIX = 'comptabilite:taux-fiscaux:cache:';
 const DEFAULT_VISIBLE_COLUMN_IDS = [
   'nom',
   'montant',
@@ -51,14 +51,6 @@ const SCOPE_LABELS = {
   consu: 'Biens consommables',
 };
 
-const asArray = (payload) => {
-  const value = payload?.data ?? payload;
-  if (Array.isArray(value)) return value;
-  if (Array.isArray(value?.results)) return value.results;
-  if (Array.isArray(value?.data)) return value.data;
-  return [];
-};
-
 const resolveId = (value) => {
   if (value === null || value === undefined || value === '') return null;
   if (typeof value === 'object') return value.id ?? null;
@@ -80,24 +72,6 @@ const countryLabel = (country) => (
   || country?.code
   || ''
 );
-
-const readCache = (companyId) => {
-  if (!companyId) return [];
-  try {
-    return asArray(JSON.parse(sessionStorage.getItem(`${TAXES_CACHE_PREFIX}${companyId}`) || '[]'));
-  } catch (_error) {
-    return [];
-  }
-};
-
-const writeCache = (companyId, rows) => {
-  if (!companyId) return;
-  try {
-    sessionStorage.setItem(`${TAXES_CACHE_PREFIX}${companyId}`, JSON.stringify(rows));
-  } catch (_error) {
-    // Le cache est une optimisation : son indisponibilite ne bloque pas la page.
-  }
-};
 
 const getErrorMessage = (error, fallback) => {
   const payload = error?.response?.data ?? error?.data;
@@ -149,7 +123,6 @@ function TypeBadge({ type }) {
 
 export default function TauxFiscauxIndex() {
   const navigate = useNavigate();
-  const { data: routeData, consume: consumeRouteData } = useRouteBootstrap(['taxes', 'countries']);
   const { activeEntity } = useEntity();
   const { configuration } = useUi();
   const configuredList = useMemo(
@@ -159,13 +132,13 @@ export default function TauxFiscauxIndex() {
     [configuration],
   );
   const companyId = activeEntity?.id;
-  const hasMatchingRouteData = routeData && String(routeData.companyId || '') === String(companyId || '');
-  const requestVersionRef = useRef(0);
-
-  const [taxes, setTaxes] = useState(() => hasMatchingRouteData ? routeData.taxes : readCache(activeEntity?.id));
-  const [countries, setCountries] = useState(() => Object.fromEntries((hasMatchingRouteData ? routeData.countries : []).map((country) => [String(country.id), country])));
-  const [loading, setLoading] = useState(() => !hasMatchingRouteData && readCache(activeEntity?.id).length === 0);
-  const [error, setError] = useState(() => routeData?.accountingDataError || '');
+  const taxParams = useMemo(() => ({ company: companyId || undefined, page_size: 500 }), [companyId]);
+  const taxesQuery = useQuery(resolveResourceDataPlan('accounting.taxes', { entityId: companyId, params: taxParams }));
+  const countriesQuery = useQuery(resolveResourceDataPlan('core.countries', { entityId: companyId, params: { page_size: 500 } }));
+  const taxes = taxesQuery.data?.rows || [];
+  const countries = useMemo(() => Object.fromEntries((countriesQuery.data?.rows || []).map((country) => [String(country.id), country])), [countriesQuery.data]);
+  const loading = taxesQuery.isLoading || (taxesQuery.isFetching && !taxes.length);
+  const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [search, setSearch] = useState('');
   const [selectedIds, setSelectedIds] = useState([]);
@@ -174,73 +147,16 @@ export default function TauxFiscauxIndex() {
   const [pageSize, setPageSize] = useState(25);
   const [visibleColumnIds, setVisibleColumnIds] = useState(DEFAULT_VISIBLE_COLUMN_IDS);
 
-  const loadCountries = useCallback(async () => {
-    try {
-      const response = await apiClient.get('/pays/', { params: { page_size: 500 } });
-      const map = {};
-      asArray(response).forEach((country) => {
-        map[String(country.id)] = country;
-      });
-      setCountries(map);
-    } catch (_error) {
-      // Le pays est informatif : son echec ne doit pas bloquer les taux.
-    }
-  }, []);
-
-  const loadTaxes = useCallback(async ({ force = false } = {}) => {
-    if (!companyId) {
-      setTaxes([]);
-      setLoading(false);
-      return;
-    }
-
-    const cachedRows = readCache(companyId);
-    if (cachedRows.length && !force) {
-      setTaxes(cachedRows);
-      setLoading(false);
-    } else if (!cachedRows.length) {
-      setLoading(true);
-    }
-
-    const requestVersion = requestVersionRef.current + 1;
-    requestVersionRef.current = requestVersion;
+  const loadTaxes = useCallback(async () => {
     setError('');
-
-    try {
-      const response = await apiClient.get('/compta/taxes/', {
-        params: { company: companyId, page_size: 500 },
-      });
-      if (requestVersion !== requestVersionRef.current) return;
-
-      const rows = asArray(response);
-      setTaxes(rows);
-      writeCache(companyId, rows);
-    } catch (requestError) {
-      if (requestVersion !== requestVersionRef.current) return;
-      if (!cachedRows.length) setTaxes([]);
-      setError(getErrorMessage(requestError, 'Impossible de charger les taux fiscaux.'));
-    } finally {
-      if (requestVersion === requestVersionRef.current) setLoading(false);
-    }
-  }, [companyId]);
+    const result = await taxesQuery.refetch();
+    if (result.error) setError(getErrorMessage(result.error, 'Impossible de charger les taux fiscaux.'));
+  }, [taxesQuery]);
 
   useEffect(() => {
     setSelectedIds([]);
     setCurrentPage(1);
-    if (hasMatchingRouteData && consumeRouteData()) {
-      setTaxes(routeData.taxes);
-      setCountries(Object.fromEntries(routeData.countries.map((country) => [String(country.id), country])));
-      setError(routeData.accountingDataError || '');
-      setLoading(false);
-      writeCache(companyId, routeData.taxes);
-      return;
-    }
-    const cachedRows = readCache(companyId);
-    setTaxes(cachedRows);
-    setLoading(Boolean(companyId) && cachedRows.length === 0);
-    loadTaxes();
-    loadCountries();
-  }, [companyId, loadCountries, loadTaxes, consumeRouteData, routeData, hasMatchingRouteData]);
+  }, [companyId]);
 
   const getCompanyLabel = useCallback((tax) => {
     if (tax.company && typeof tax.company === 'object') return entityLabel(tax.company);
@@ -652,7 +568,7 @@ export default function TauxFiscauxIndex() {
       rowKey="id"
       columns={columns}
       loading={loading && taxes.length === 0}
-      error={error}
+      error={error || taxesQuery.error?.message || countriesQuery.error?.message || ''}
       success={success}
       messageDuration={15000}
       onDismissError={() => setError('')}

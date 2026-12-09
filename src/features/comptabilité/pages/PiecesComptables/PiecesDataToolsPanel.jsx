@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { FiDownload, FiPrinter, FiUpload } from 'react-icons/fi';
+import { FiChevronLeft, FiChevronRight, FiDownload, FiPrinter, FiUpload } from 'react-icons/fi';
 import { useContextualPanel } from '../../../../context/ContextualPanelContext';
 import loadXlsx from '../../../../services/loadXlsx';
 import { piecesService } from '../../services';
+import { buildPrintPageCss, getPageDimensions } from './printPageSettings';
 
 const SETTINGS_KEY = 'somane:print-layout:v1';
 const IMPORT_FIELDS = ['date', 'journal_id', 'reference', 'partner_id', 'account_id', 'label', 'debit', 'credit'];
@@ -148,6 +149,7 @@ function InvoiceDocument({ record, entity, settings, preview = false }) {
 
   return (
     <article className={`somane-invoice-document somane-invoice-document--${settings.layout} somane-invoice-document--${settings.background}${isInvoice ? ' somane-invoice-document--commercial' : ' somane-invoice-document--accounting'}${preview ? ' somane-invoice-document--preview' : ''}`} style={{ '--somane-print-accent': settings.accent, '--somane-print-secondary': settings.secondary, '--somane-print-text': settings.textColor, '--somane-print-font': settings.font }}>
+      {settings.watermark && <div className="somane-invoice-document__watermark" aria-hidden="true">{settings.watermark}</div>}
       <header className="somane-invoice-document__masthead">
         <div className="somane-invoice-document__issuer">
           {logo && <img src={logo} alt={`Logo ${companyName}`} className="somane-invoice-document__logo" />}
@@ -249,13 +251,17 @@ function readSettings(entityId) {
       textColor: saved.textColor || '#263445',
       background: saved.background || 'white',
       font: saved.font || 'Lato, Arial, sans-serif',
+      paperFormat: saved.paperFormat || 'A4',
+      orientation: saved.orientation || 'portrait',
+      margins: saved.margins || 'normal',
       companyAddress: Object.prototype.hasOwnProperty.call(saved, 'companyAddress') ? saved.companyAddress : null,
       slogan: saved.slogan || '',
       footer: saved.footer || '',
       logo: saved.logo || '',
+      watermark: saved.watermark || '',
     };
   } catch {
-    return { layout: 'light', accent: '#243f91', accentCustomized: false, secondary: '#00a0c6', secondaryCustomized: false, textColor: '#263445', background: 'white', font: 'Lato, Arial, sans-serif', companyAddress: null, slogan: '', footer: '', logo: '' };
+    return { layout: 'light', accent: '#243f91', accentCustomized: false, secondary: '#00a0c6', secondaryCustomized: false, textColor: '#263445', background: 'white', font: 'Lato, Arial, sans-serif', paperFormat: 'A4', orientation: 'portrait', margins: 'normal', companyAddress: null, slogan: '', footer: '', logo: '', watermark: '' };
   }
 }
 
@@ -273,7 +279,7 @@ function PrintDocument({ rows, entity, settings }) {
   );
 }
 
-async function printDocumentFrame() {
+async function printDocumentFrame(settings) {
   const source = document.querySelector('.somane-print-root');
   if (!source) return;
   const frame = document.createElement('iframe');
@@ -298,15 +304,7 @@ async function printDocumentFrame() {
   });
   await Promise.all(stylesheetLoads);
   const printOverrides = printDocument.createElement('style');
-  printOverrides.textContent = `
-    @page { size: A4 portrait; margin: 12mm; }
-    html, body { width: auto !important; height: auto !important; min-height: 0 !important; margin: 0 !important; padding: 0 !important; overflow: visible !important; background: #fff !important; }
-    body > .somane-print-root { display: block !important; position: static !important; width: 100% !important; height: auto !important; max-height: none !important; overflow: visible !important; visibility: visible !important; }
-    .somane-print-root > .somane-invoice-document { display: flex !important; visibility: visible !important; width: 100% !important; min-width: 0 !important; min-height: 270mm !important; margin: 0 !important; background: #fff !important; box-shadow: none !important; break-after: page; page-break-after: always; }
-    .somane-print-root > .somane-invoice-document:last-child { break-after: auto; page-break-after: auto; }
-    .somane-invoice-document, .somane-invoice-document * { visibility: visible !important; }
-    .somane-print-root button, .somane-print-root input, .somane-print-root select, .somane-print-root textarea { display: none !important; }
-  `;
+  printOverrides.textContent = buildPrintPageCss(settings);
   printDocument.head.appendChild(printOverrides);
   const printRoot = source.cloneNode(true);
   printDocument.body.appendChild(printRoot);
@@ -331,6 +329,7 @@ export default function PiecesDataToolsPanel({ mode, rows = [], entity, onImport
   const [printReady, setPrintReady] = useState(false);
   const [documentRows, setDocumentRows] = useState(rows);
   const [documentsLoading, setDocumentsLoading] = useState(false);
+  const [previewIndex, setPreviewIndex] = useState(0);
 
   useEffect(() => {
     setSettings(readSettings(entityId));
@@ -360,6 +359,7 @@ export default function PiecesDataToolsPanel({ mode, rows = [], entity, onImport
   useEffect(() => {
     let active = true;
     setDocumentRows(rows);
+    setPreviewIndex(0);
     if (mode !== 'print' || !loadDocumentRows || !rows.length) return () => { active = false; };
     setDocumentsLoading(true);
     loadDocumentRows(rows)
@@ -373,7 +373,7 @@ export default function PiecesDataToolsPanel({ mode, rows = [], entity, onImport
     if (!printReady) return undefined;
     const timer = window.setTimeout(async () => {
       try {
-        await printDocumentFrame();
+        await printDocumentFrame(settings);
       } catch (error) {
         setValidation({ type: 'error', message: error?.message || 'Impossible d’ouvrir l’aperçu d’impression.' });
       } finally {
@@ -383,7 +383,7 @@ export default function PiecesDataToolsPanel({ mode, rows = [], entity, onImport
     return () => {
       window.clearTimeout(timer);
     };
-  }, [printReady]);
+  }, [printReady, settings]);
 
   const importCheck = useMemo(() => {
     if (!fileRows.length) return null;
@@ -564,6 +564,18 @@ export default function PiecesDataToolsPanel({ mode, rows = [], entity, onImport
           <select id="print-background" value={settings.background} onChange={(event) => updateSetting('background', event.target.value)}><option value="white">Vide</option><option value="soft">Clair</option></select>
         </div>
         <div className="somane-document-layout__field-row">
+          <label htmlFor="print-paper-format">Format</label>
+          <select id="print-paper-format" value={settings.paperFormat} onChange={(event) => updateSetting('paperFormat', event.target.value)}><option value="A4">A4</option><option value="A5">A5</option><option value="Letter">Letter</option></select>
+        </div>
+        <div className="somane-document-layout__field-row">
+          <label htmlFor="print-orientation">Orientation</label>
+          <select id="print-orientation" value={settings.orientation} onChange={(event) => updateSetting('orientation', event.target.value)}><option value="portrait">Portrait</option><option value="landscape">Paysage</option></select>
+        </div>
+        <div className="somane-document-layout__field-row">
+          <label htmlFor="print-margins">Marges</label>
+          <select id="print-margins" value={settings.margins} onChange={(event) => updateSetting('margins', event.target.value)}><option value="narrow">Étroites</option><option value="normal">Normales</option><option value="wide">Larges</option></select>
+        </div>
+        <div className="somane-document-layout__field-row">
           <label htmlFor="print-font">Texte</label>
           <select id="print-font" value={settings.font} onChange={(event) => updateSetting('font', event.target.value)}><option value="Lato, Arial, sans-serif">Lato</option><option value="Arial, Helvetica, sans-serif">Arial</option><option value="Georgia, serif">Georgia</option></select>
         </div>
@@ -589,14 +601,19 @@ export default function PiecesDataToolsPanel({ mode, rows = [], entity, onImport
         <label className="somane-document-layout__field-row" htmlFor="print-company-address"><span>Adresse</span><textarea id="print-company-address" rows="2" value={settings.companyAddress ?? getCompanyAddress(entity)} onChange={(event) => updateSetting('companyAddress', event.target.value)} placeholder="Adresse de l’entité" /></label>
         <label className="somane-document-layout__field-row" htmlFor="print-slogan"><span>Slogan</span><input id="print-slogan" value={settings.slogan} onChange={(event) => updateSetting('slogan', event.target.value)} placeholder="Par ex. Global Business Solutions" /></label>
         <label className="somane-document-layout__field-row" htmlFor="print-footer"><span>Pied de page</span><input id="print-footer" value={settings.footer} onChange={(event) => updateSetting('footer', event.target.value)} placeholder="E-mail, téléphone ou mention" /></label>
+        <label className="somane-document-layout__field-row" htmlFor="print-watermark"><span>Filigrane</span><input id="print-watermark" value={settings.watermark} onChange={(event) => updateSetting('watermark', event.target.value)} placeholder="Texte facultatif" /></label>
       </section>
       {validation && <div className={`somane-data-transfer__validation is-${validation.type}`} role={validation.type === 'error' ? 'alert' : 'status'}>{validation.message}</div>}
     </div>
     <div className="somane-document-layout__preview-shell" aria-label="Aperçu avant impression">
       {documentsLoading ? <div className="somane-invoice-document__loading" role="status">Préparation de l’aperçu…</div>
-        : documentRows[0] ? <InvoiceDocument record={documentRows[0]} entity={entity} settings={settings} preview />
+        : documentRows[previewIndex] ? <div className="somane-document-layout__paper" style={{ aspectRatio: `${getPageDimensions(settings).width} / ${getPageDimensions(settings).height}` }}><InvoiceDocument record={documentRows[previewIndex]} entity={entity} settings={settings} preview /></div>
           : <div className="somane-invoice-document__loading">Aucune pièce à imprimer.</div>}
-      {documentRows.length > 1 && <p className="somane-invoice-document__preview-count">Aperçu du premier document · {documentRows.length} documents seront imprimés</p>}
+      {documentRows.length > 1 && !documentsLoading && <div className="somane-invoice-document__preview-navigation">
+        <button type="button" className="somane-btn" aria-label="Pièce précédente" onClick={() => setPreviewIndex((index) => (index - 1 + documentRows.length) % documentRows.length)}><FiChevronLeft /></button>
+        <span>Aperçu de la pièce {previewIndex + 1} sur {documentRows.length}</span>
+        <button type="button" className="somane-btn" aria-label="Pièce suivante" onClick={() => setPreviewIndex((index) => (index + 1) % documentRows.length)}><FiChevronRight /></button>
+      </div>}
     </div>
     <footer className="somane-document-layout__footer">
       <button className="somane-btn somane-btn--primary" type="button" disabled={documentsLoading || !documentRows.length} onClick={() => setPrintReady(true)}><FiPrinter /> {documentsLoading ? 'Préparation…' : 'Continuer'}</button>

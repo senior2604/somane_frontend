@@ -1,18 +1,18 @@
 // src/features/comptabilite/pages/WithholdingTaxes/Index.jsx
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { FiCheck, FiCopy, FiPlus, FiTrash2, FiX } from 'react-icons/fi';
 import UnifiedIndexPage from '../../../../components/UnifiedIndexPage';
 import { withholdingTaxesIndex } from '../../../../entities/accounting/lot2Indexes';
 import { useUi } from '../../../../context/UiContext';
 import { useEntity } from '../../../../context/EntityContext';
-import useRouteBootstrap from '../../../../hooks/useRouteBootstrap';
 import { apiClient } from '../../../../services/apiClient';
 import { applyConfiguredListColumns, getConfiguredModelView } from '../../../../services/metadataViews';
+import { resolveResourceDataPlan, setResourceRows } from '../../../../services/resolveDataPlan';
 
 const MEMORY_KEY = 'comptabilite:retenues-source:index';
-const CACHE_PREFIX = 'comptabilite:retenues-source:cache:';
 const DEFAULT_COLUMNS = [
   'nom',
   'taux',
@@ -40,14 +40,6 @@ const ELIGIBILITY_LABELS = {
   on_payment: 'Sur paiement',
 };
 
-const asArray = (payload) => {
-  const value = payload?.data ?? payload;
-  if (Array.isArray(value)) return value;
-  if (Array.isArray(value?.results)) return value.results;
-  if (Array.isArray(value?.data)) return value.data;
-  return [];
-};
-
 const resolveId = (value) => {
   if (value === null || value === undefined || value === '') return null;
   return typeof value === 'object' ? value.id ?? null : value;
@@ -62,22 +54,6 @@ const getErrorMessage = (error, fallback) => {
     if (value) return String(value);
   }
   return error?.message || fallback;
-};
-
-const readCache = (key) => {
-  try {
-    return asArray(JSON.parse(sessionStorage.getItem(key) || '[]'));
-  } catch (_error) {
-    return [];
-  }
-};
-
-const writeCache = (key, rows) => {
-  try {
-    sessionStorage.setItem(key, JSON.stringify(rows));
-  } catch (_error) {
-    // Cache facultatif.
-  }
 };
 
 const formatNumber = (value) => {
@@ -112,7 +88,6 @@ function BooleanBadge({ value, yes, no, color = 'purple' }) {
 
 export default function WithholdingTaxesIndex() {
   const navigate = useNavigate();
-  const { data: routeData, consume: consumeRouteData } = useRouteBootstrap(['withholdingTaxes']);
   const { configuration } = useUi();
   const configuredList = useMemo(
     () => getConfiguredModelView(configuration, 'comptabilite.AccountWithholdingTax', 'list', {
@@ -122,13 +97,12 @@ export default function WithholdingTaxesIndex() {
   );
   const { activeEntity } = useEntity();
   const companyId = activeEntity?.id;
-  const cacheKey = `${CACHE_PREFIX}${companyId || 'none'}`;
-  const hasMatchingRouteData = routeData && String(routeData.companyId || '') === String(companyId || '');
-  const requestRef = useRef(0);
-
-  const [taxes, setTaxes] = useState(() => hasMatchingRouteData ? routeData.withholdingTaxes : readCache(cacheKey));
-  const [loading, setLoading] = useState(() => !hasMatchingRouteData && readCache(cacheKey).length === 0);
-  const [error, setError] = useState(() => routeData?.accountingDataError || '');
+  const dataParams = useMemo(() => ({ company_id: companyId || undefined, page_size: 500 }), [companyId]);
+  const taxesQuery = useQuery(resolveResourceDataPlan('accounting.withholding-taxes', { entityId: companyId, params: dataParams }));
+  const taxes = taxesQuery.data?.rows || [];
+  const setTaxes = useCallback((updater) => setResourceRows('accounting.withholding-taxes', updater, { entityId: companyId, params: dataParams }), [companyId, dataParams]);
+  const loading = taxesQuery.isLoading || (taxesQuery.isFetching && !taxes.length);
+  const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [search, setSearch] = useState('');
   const [filters, setFilters] = useState([]);
@@ -137,59 +111,16 @@ export default function WithholdingTaxesIndex() {
   const [pageSize, setPageSize] = useState(25);
   const [visibleColumns, setVisibleColumns] = useState(DEFAULT_COLUMNS);
 
-  const loadTaxes = useCallback(async ({ force = false } = {}) => {
-    if (!companyId) {
-      setTaxes([]);
-      setLoading(false);
-      return;
-    }
-
-    const cached = readCache(cacheKey);
-    if (cached.length && !force) {
-      setTaxes(cached);
-      setLoading(false);
-    } else if (!cached.length) {
-      setLoading(true);
-    }
-
-    const version = requestRef.current + 1;
-    requestRef.current = version;
+  const loadTaxes = useCallback(async () => {
     setError('');
-
-    try {
-      const response = await apiClient.get('/compta/withholding-taxes/', {
-        params: { company_id: companyId, page_size: 500 },
-      });
-      if (version !== requestRef.current) return;
-      const rows = asArray(response);
-      setTaxes(rows);
-      writeCache(cacheKey, rows);
-    } catch (requestError) {
-      if (version !== requestRef.current) return;
-      if (!cached.length) setTaxes([]);
-      setError(getErrorMessage(requestError, 'Impossible de charger les retenues à la source.'));
-    } finally {
-      if (version === requestRef.current) setLoading(false);
-    }
-  }, [cacheKey, companyId]);
+    const result = await taxesQuery.refetch();
+    if (result.error) setError(getErrorMessage(result.error, 'Impossible de charger les retenues à la source.'));
+  }, [taxesQuery]);
 
   useEffect(() => {
-    if (hasMatchingRouteData && consumeRouteData()) {
-      setTaxes(routeData.withholdingTaxes);
-      setSelectedIds([]);
-      setPage(1);
-      setError(routeData.accountingDataError || '');
-      setLoading(false);
-      writeCache(cacheKey, routeData.withholdingTaxes);
-      return;
-    }
-    const cached = readCache(cacheKey);
-    setTaxes(cached);
     setSelectedIds([]);
     setPage(1);
-    setLoading(Boolean(companyId) && cached.length === 0);
-    loadTaxes();
-  }, [cacheKey, companyId, loadTaxes, consumeRouteData, routeData, hasMatchingRouteData]);
+  }, [companyId]);
 
   const companyName = useCallback((tax) => (
     tax.company_name
@@ -526,7 +457,7 @@ export default function WithholdingTaxesIndex() {
       columns={columns}
       rowKey="id"
       loading={loading && taxes.length === 0}
-      error={!activeEntity ? 'Sélectionnez une entité pour afficher les retenues.' : error}
+      error={!activeEntity ? 'Sélectionnez une entité pour afficher les retenues.' : error || taxesQuery.error?.message || ''}
       success={success}
       messageDuration={15000}
       onDismissError={() => setError('')}

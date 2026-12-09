@@ -1,5 +1,6 @@
 // src/contexts/EntityContext.jsx
 import React, { createContext, useContext, useState, useEffect } from 'react';
+import { clearBusinessCaches } from '../services/businessCacheScope';
 
 const EntityContext = createContext();
 
@@ -35,8 +36,14 @@ export const EntityProvider = ({ children }) => {
 
   // Fonction pour changer d'entité
   const selectEntity = (entity) => {
+    if (String(activeEntity?.id ?? '') !== String(entity?.id ?? '')) clearBusinessCaches();
     setActiveEntity(entity);
     localStorage.setItem('currentEntite', JSON.stringify(entity));
+    if (entity?.id !== undefined && entity?.id !== null) {
+      localStorage.setItem('entiteActive', String(entity.id));
+    } else {
+      localStorage.removeItem('entiteActive');
+    }
     
     // Mettre à jour aussi l'utilisateur
     const user = JSON.parse(localStorage.getItem('user') || '{}');

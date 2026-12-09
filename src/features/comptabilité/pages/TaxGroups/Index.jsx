@@ -1,6 +1,7 @@
 // src/features/comptabilite/pages/TaxGroups/Index.jsx
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { FiCopy, FiPlus, FiTrash2 } from 'react-icons/fi';
 import UnifiedIndexPage from '../../../../components/UnifiedIndexPage';
@@ -13,13 +14,12 @@ import {
   FilterSection,
 } from '../../../../components/shared/FilterPanel';
 import { useEntity } from '../../../../context/EntityContext';
-import useRouteBootstrap from '../../../../hooks/useRouteBootstrap';
 import { useUi } from '../../../../context/UiContext';
 import { apiClient } from '../../../../services/apiClient';
 import { applyConfiguredListColumns, getConfiguredModelView } from '../../../../services/metadataViews';
+import { resolveResourceDataPlan, setResourceRows } from '../../../../services/resolveDataPlan';
 
 const MEMORY_KEY = 'comptabilite:groupes-taxes:index';
-const CACHE_PREFIX = 'comptabilite:groupes-taxes:cache:';
 const DEFAULT_COLUMNS = [
   'nom',
   'sequence',
@@ -29,14 +29,6 @@ const DEFAULT_COLUMNS = [
   'compte_acompte',
   'sous_total',
 ];
-
-const asArray = (payload) => {
-  const value = payload?.data ?? payload;
-  if (Array.isArray(value)) return value;
-  if (Array.isArray(value?.results)) return value.results;
-  if (Array.isArray(value?.data)) return value.data;
-  return [];
-};
 
 const resolveId = (value) => {
   if (value === null || value === undefined || value === '') return null;
@@ -65,25 +57,8 @@ const getErrorMessage = (error, fallback) => {
   return error?.message || fallback;
 };
 
-const readCache = (key) => {
-  try {
-    return asArray(JSON.parse(sessionStorage.getItem(key) || '[]'));
-  } catch (_error) {
-    return [];
-  }
-};
-
-const writeCache = (key, rows) => {
-  try {
-    sessionStorage.setItem(key, JSON.stringify(rows));
-  } catch (_error) {
-    // Le cache ne doit jamais bloquer l'interface.
-  }
-};
-
 export default function TaxGroupsIndex() {
   const navigate = useNavigate();
-  const { data: routeData, consume: consumeRouteData } = useRouteBootstrap(['taxGroups', 'countries']);
   const { activeEntity } = useEntity();
   const { configuration } = useUi();
   const configuredList = useMemo(
@@ -93,14 +68,14 @@ export default function TaxGroupsIndex() {
     [configuration],
   );
   const companyId = activeEntity?.id;
-  const cacheKey = `${CACHE_PREFIX}${companyId || 'global'}`;
-  const hasMatchingRouteData = routeData && String(routeData.companyId || '') === String(companyId || '');
-  const requestRef = useRef(0);
-
-  const [groups, setGroups] = useState(() => hasMatchingRouteData ? routeData.taxGroups : readCache(cacheKey));
-  const [countries, setCountries] = useState(() => Object.fromEntries((hasMatchingRouteData ? routeData.countries : []).map((country) => [String(country.id), country])));
-  const [loading, setLoading] = useState(() => !hasMatchingRouteData && readCache(cacheKey).length === 0);
-  const [error, setError] = useState(() => routeData?.accountingDataError || '');
+  const dataParams = useMemo(() => ({ company: companyId || undefined, page_size: 500 }), [companyId]);
+  const groupsQuery = useQuery(resolveResourceDataPlan('accounting.tax-groups', { entityId: companyId, params: dataParams }));
+  const countriesQuery = useQuery(resolveResourceDataPlan('core.countries', { entityId: companyId, params: { page_size: 500 } }));
+  const groups = groupsQuery.data?.rows || [];
+  const countries = useMemo(() => Object.fromEntries((countriesQuery.data?.rows || []).map((country) => [String(country.id), country])), [countriesQuery.data]);
+  const setGroups = useCallback((updater) => setResourceRows('accounting.tax-groups', updater, { entityId: companyId, params: dataParams }), [companyId, dataParams]);
+  const loading = groupsQuery.isLoading || (groupsQuery.isFetching && !groups.length);
+  const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [search, setSearch] = useState('');
   const [filters, setFilters] = useState([]);
@@ -109,72 +84,16 @@ export default function TaxGroupsIndex() {
   const [pageSize, setPageSize] = useState(25);
   const [visibleColumns, setVisibleColumns] = useState(DEFAULT_COLUMNS);
 
-  const loadCountries = useCallback(async () => {
-    try {
-      const response = await apiClient.get('/pays/', { params: { page_size: 500 } });
-      const map = {};
-      asArray(response).forEach((country) => { map[String(country.id)] = country; });
-      setCountries(map);
-    } catch (_error) {
-      // Le pays reste informatif.
-    }
-  }, []);
-
-  const loadGroups = useCallback(async ({ force = false } = {}) => {
-    if (!companyId) {
-      setGroups([]);
-      setLoading(false);
-      return;
-    }
-
-    const cached = readCache(cacheKey);
-    if (cached.length && !force) {
-      setGroups(cached);
-      setLoading(false);
-    } else if (!cached.length) {
-      setLoading(true);
-    }
-
-    const version = requestRef.current + 1;
-    requestRef.current = version;
+  const loadGroups = useCallback(async () => {
     setError('');
-
-    try {
-      const response = await apiClient.get('/compta/tax-groups/', {
-        params: { company: companyId, page_size: 500 },
-      });
-      if (version !== requestRef.current) return;
-      const rows = asArray(response);
-      setGroups(rows);
-      writeCache(cacheKey, rows);
-    } catch (requestError) {
-      if (version !== requestRef.current) return;
-      if (!cached.length) setGroups([]);
-      setError(getErrorMessage(requestError, 'Impossible de charger les groupes de taxes.'));
-    } finally {
-      if (version === requestRef.current) setLoading(false);
-    }
-  }, [cacheKey, companyId]);
+    const result = await groupsQuery.refetch();
+    if (result.error) setError(getErrorMessage(result.error, 'Impossible de charger les groupes de taxes.'));
+  }, [groupsQuery]);
 
   useEffect(() => {
-    if (hasMatchingRouteData && consumeRouteData()) {
-      setGroups(routeData.taxGroups);
-      setCountries(Object.fromEntries(routeData.countries.map((country) => [String(country.id), country])));
-      setSelectedIds([]);
-      setPage(1);
-      setError(routeData.accountingDataError || '');
-      setLoading(false);
-      writeCache(cacheKey, routeData.taxGroups);
-      return;
-    }
-    const cached = readCache(cacheKey);
-    setGroups(cached);
     setSelectedIds([]);
     setPage(1);
-    setLoading(Boolean(companyId) && cached.length === 0);
-    loadGroups();
-    loadCountries();
-  }, [cacheKey, companyId, loadCountries, loadGroups, consumeRouteData, routeData, hasMatchingRouteData]);
+  }, [companyId]);
 
   const getCountry = useCallback((group) => {
     if (group.country && typeof group.country === 'object') return group.country;
@@ -405,7 +324,7 @@ export default function TaxGroupsIndex() {
       columns={columns}
       rowKey="id"
       loading={loading && groups.length === 0}
-      error={!activeEntity ? 'Sélectionnez une entité pour afficher les groupes de taxes.' : error}
+      error={!activeEntity ? 'Sélectionnez une entité pour afficher les groupes de taxes.' : error || groupsQuery.error?.message || countriesQuery.error?.message || ''}
       success={success}
       messageDuration={15000}
       onDismissError={() => setError('')}

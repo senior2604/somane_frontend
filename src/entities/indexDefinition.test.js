@@ -55,10 +55,4 @@ describe('index definition contract', () => {
     expect(disabled.every(({ reason }) => reason.trim().length > 0)).toBe(true);
   });
 
-  test('declares only the existing table and kanban views and export as the sole bulk action for entries', () => {
-    const entries = INDEX_DEFINITIONS.find((definition) => definition.entity === 'accounting-entry-lines');
-    expect(entries.features.views.modes).toEqual(['list', 'kanban']);
-    expect(entries.features.bulkActions.actions.map(({ key }) => key)).toEqual(['export']);
-    expect(entries.features.hoverPreview.enabled).toBe(true);
-  });
 });

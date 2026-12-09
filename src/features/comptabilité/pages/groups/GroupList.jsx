@@ -16,6 +16,7 @@ import useGroupStore from '../../../../stores/comptabilite/groupStore';
 import useRouteBootstrap from '../../../../hooks/useRouteBootstrap';
 import { accountGroupsIndex } from '../../../../entities/accounting/referenceIndexes';
 import { resolveIndexSummary } from '../../../../entities/standardReferenceIndex';
+import { readFrameworkSelection, writeFrameworkSelection } from '../../../../services/businessCacheScope';
 
 const FRAMEWORK_SESSION_KEY = 'group_list_selected_framework';
 const MEMORY_KEY = 'comptabilite:groups:index:v2';
@@ -87,7 +88,7 @@ function GroupList() {
 
   const [frameworkId, setFrameworkId] = useState(() => (
     new URLSearchParams(location.search).get('framework')
-      || sessionStorage.getItem(FRAMEWORK_SESSION_KEY)
+      || readFrameworkSelection(FRAMEWORK_SESSION_KEY)
       || ''
   ));
   const [search, setSearch] = useState('');
@@ -124,7 +125,7 @@ function GroupList() {
     if (!frameworkId) return;
     try {
       setLocalError('');
-      await fetchGroups({ framework: frameworkId });
+      await fetchGroups({ framework: frameworkId, page_size: 500 });
     } catch (requestError) {
       setLocalError(errorMessage(requestError, 'Impossible de charger les classes comptables.'));
     }
@@ -132,7 +133,7 @@ function GroupList() {
 
   useEffect(() => {
     if (!frameworkId) return;
-    sessionStorage.setItem(FRAMEWORK_SESSION_KEY, String(frameworkId));
+    writeFrameworkSelection(FRAMEWORK_SESSION_KEY, frameworkId, frameworks);
     setSelectedIds([]);
     setExpandedIds(new Set());
     setPage(1);

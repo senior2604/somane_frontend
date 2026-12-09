@@ -6,6 +6,11 @@ import {
   getRefreshToken as readRefreshToken,
 } from './session';
 import { ApiError } from './ApiError';
+import {
+  clearBusinessCachesOnIdentityChange,
+  getCurrentEntityCacheId,
+  getCurrentUserCacheId,
+} from './businessCacheScope';
 
 class AuthService {
   constructor() {
@@ -496,6 +501,13 @@ class AuthService {
         throw new Error('Données utilisateur invalides');
       }
       
+      clearBusinessCachesOnIdentityChange(
+        { userId: getCurrentUserCacheId(), entityId: getCurrentEntityCacheId() },
+        {
+          userId: userData.id ?? userData.user_id ?? userData.username ?? userData.email ?? 'anonymous',
+          entityId: userData.entite_active ?? userData.company_id ?? getCurrentEntityCacheId(),
+        },
+      );
       const userJson = JSON.stringify(userData);
       localStorage.setItem(this.userKey, userJson);
       localStorage.setItem('user', userJson); // Compatibilité
@@ -555,6 +567,10 @@ getSecurity() {
   setActiveEntite(entiteId) {
     try {
       if (entiteId) {
+        clearBusinessCachesOnIdentityChange(
+          { userId: getCurrentUserCacheId(), entityId: getCurrentEntityCacheId() },
+          { userId: getCurrentUserCacheId(), entityId: entiteId },
+        );
         localStorage.setItem(this.entiteKey, String(entiteId));
         return true;
       }

@@ -1,5 +1,6 @@
 // src/features/comptabilite/pages/emprunts/LoanList.jsx
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { FiAlertCircle, FiCheck, FiEye, FiPlus, FiRefreshCw, FiTrash2, FiX } from 'react-icons/fi';
 import { useLocation, useNavigate } from 'react-router-dom';
 
@@ -8,19 +9,18 @@ import { loansIndex } from '../../../../entities/accounting/lot3Indexes';
 import { FilterField, FilterGrid, FilterPanel, FilterSelect } from '../../../../components/shared/FilterPanel';
 import StatusBadge from '../../../../components/StatusBadge';
 import axiosInstance from '../../../../config/axiosInstance';
+import { resolveResourceDataPlan, setResourceRows } from '../../../../services/resolveDataPlan';
 import { useUi } from '../../../../context/UiContext';
 import { applyConfiguredListColumns, getConfiguredModelView } from '../../../../services/metadataViews';
 import { formatDate } from '../../../../utils/format';
 import {
   getActionErrorMessage,
   getActiveEntityId,
-  normalizeApiList,
   normalizeText,
 } from '../payement/paymentShared.jsx';
 
 const API = { loans: 'compta/loans/' };
 const MEMORY_KEY = 'comptabilite:loans:index:v1';
-const CACHE_KEY = 'somane:loans:list-cache:v1';
 const debugLoanList = (message, details) => {
   if (typeof process !== 'undefined' && process.env?.NODE_ENV === 'production') return;
   if (details === undefined) console.log(`[Emprunts][Liste] ${message}`);
@@ -53,21 +53,6 @@ const PERIODICITIES = {
   annual: 'Année',
 };
 
-const readCache = () => {
-  try {
-    const parsed = JSON.parse(sessionStorage.getItem(CACHE_KEY) || 'null');
-    return Array.isArray(parsed?.rows) ? parsed.rows : [];
-  } catch {
-    return [];
-  }
-};
-
-const writeCache = (rows) => {
-  try {
-    sessionStorage.setItem(CACHE_KEY, JSON.stringify({ rows, savedAt: Date.now() }));
-  } catch {}
-};
-
 const formatMoney = (value, currency = 'XOF') => (
   `${new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2 }).format(Number(value || 0))} ${currency || 'XOF'}`
 );
@@ -94,8 +79,15 @@ export default function LoanList() {
   const navigate = useNavigate();
   const location = useLocation();
   const entityId = getActiveEntityId();
-  const [loans, setLoans] = useState(readCache);
-  const loansRef = useRef(loans);
+  const dataParams = useMemo(() => ({
+    company: entityId || undefined,
+    company_id: entityId || undefined,
+    page_size: 1000,
+    ordering: '-created_at,-id',
+  }), [entityId]);
+  const loansQuery = useQuery(resolveResourceDataPlan('accounting.loans', { entityId, params: dataParams }));
+  const loans = loansQuery.data?.rows || [];
+  const setLoans = useCallback((updater) => setResourceRows('accounting.loans', updater, { entityId, params: dataParams }), [dataParams, entityId]);
   const [search, setSearch] = useState('');
   const [stateFilter, setStateFilter] = useState('all');
   const [partnerFilter, setPartnerFilter] = useState('all');
@@ -103,53 +95,30 @@ export default function LoanList() {
   const [visibleColumns, setVisibleColumns] = useState(DEFAULT_COLUMNS);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
-  const [loading, setLoading] = useState(false);
+  const loading = loansQuery.isLoading || (loansQuery.isFetching && !loans.length);
   const [actionLoading, setActionLoading] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [pendingAction, setPendingAction] = useState(null);
-
-  useEffect(() => {
-    loansRef.current = loans;
-  }, [loans]);
 
   const loadLoans = useCallback(async ({ silent = false } = {}) => {
     debugLoanList('Chargement de la liste demandé', {
       silent,
       entityId,
       currentPath: window.location.pathname,
-      cachedRows: loansRef.current.length,
+      cachedRows: loans.length,
     });
-    if (!silent && !loansRef.current.length) setLoading(true);
     setError('');
-    try {
-      const response = await axiosInstance.get(API.loans, {
-        params: {
-          company: entityId || undefined,
-          company_id: entityId || undefined,
-          page_size: 1000,
-          ordering: '-created_at,-id',
-        },
-      });
-      const rows = normalizeApiList(response.data);
-      debugLoanList('Réponse API de la liste reçue', {
-        status: response.status,
-        rows: rows.length,
-        firstRow: rows[0] || null,
-      });
-      setLoans(rows);
-      writeCache(rows);
-    } catch (requestError) {
+    const result = await loansQuery.refetch();
+    if (result.error) {
       debugLoanList('Erreur API pendant le chargement de la liste', {
-        message: getActionErrorMessage(requestError, 'Erreur inconnue'),
-        status: requestError?.response?.status,
-        response: requestError?.response?.data,
+        message: getActionErrorMessage(result.error, 'Erreur inconnue'),
+        status: result.error?.response?.status,
+        response: result.error?.response?.data,
       });
-      setError(getActionErrorMessage(requestError, 'Impossible de charger les emprunts.'));
-    } finally {
-      setLoading(false);
+      setError(getActionErrorMessage(result.error, 'Impossible de charger les emprunts.'));
     }
-  }, [entityId]);
+  }, [entityId, loans.length, loansQuery]);
 
   useEffect(() => {
     const returned = location.state?.createdRecord || location.state?.updatedRecord;
@@ -166,12 +135,10 @@ export default function LoanList() {
         const rows = exists
           ? current.map((row) => String(row.id || row.pk) === String(returnedId) ? returned : row)
           : [returned, ...current];
-        writeCache(rows);
         return rows;
       });
     }
-    loadLoans({ silent: loansRef.current.length > 0 });
-  }, [loadLoans, location.pathname, location.state]);
+  }, [location.pathname, location.state, loans.length, setLoans]);
 
   const partners = useMemo(() => {
     const map = new Map();
@@ -285,7 +252,6 @@ export default function LoanList() {
       const removed = new Set(deletable.map((loan) => String(loan.id)));
       setLoans((current) => {
         const rows = current.filter((loan) => !removed.has(String(loan.id)));
-        writeCache(rows);
         return rows;
       });
       setSelectedIds([]);
@@ -406,7 +372,7 @@ export default function LoanList() {
         rowKey="id"
         columns={columns}
         loading={loading && !loans.length}
-        error={error}
+        error={error || (loansQuery.error ? getActionErrorMessage(loansQuery.error, 'Impossible de charger les emprunts.') : '')}
         success={success}
         messageDuration={15000}
         onDismissError={() => setError('')}

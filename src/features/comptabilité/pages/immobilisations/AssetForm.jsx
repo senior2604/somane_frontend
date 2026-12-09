@@ -10,6 +10,7 @@ import UnifiedFormPage from '../../../../components/UnifiedFormPage';
 import ColumnVisibilityMenu from '../../../../components/ColumnVisibilityMenu';
 import StatusTrack from '../../../../components/StatusTrack';
 import axiosInstance from '../../../../config/axiosInstance';
+import { businessCacheKey, registerBusinessCacheClearer } from '../../../../services/businessCacheScope';
 import { SearchSelect } from '../payement/paymentShared.jsx';
 import {
   API, ASSET_STATES, ASSET_TYPES, COMPUTATIONS, Field, METHODS,
@@ -177,13 +178,19 @@ const categoryDefaults = (current, category) => {
   return next;
 };
 
-let optionCache = null;
-let optionPromise = null;
+const optionCache = new Map();
+const optionRequests = new Map();
+registerBusinessCacheClearer(() => {
+  optionCache.clear();
+  optionRequests.clear();
+});
 
 const getOptions = async (entityId) => {
-  if (optionCache?.entityId === String(entityId) && Date.now() - optionCache.loadedAt < 30000) return optionCache.data;
-  if (!optionPromise) {
-    optionPromise = Promise.all([
+  const cacheKey = businessCacheKey('asset-form-options', entityId);
+  const cached = optionCache.get(cacheKey);
+  if (cached && Date.now() - cached.loadedAt < 30000) return cached.data;
+  if (!optionRequests.has(cacheKey)) {
+    const request = Promise.all([
       axiosInstance.get(API.categories, { params: { company_id: entityId, active: true, page_size: 1000 } }),
       axiosInstance.get(API.accounts, { params: { company: entityId, page_size: 10000 } }),
       axiosInstance.get(API.journals, { params: { company: entityId, company_id: entityId, page_size: 500 } }),
@@ -200,10 +207,16 @@ const getOptions = async (entityId) => {
       assets: normalizeApiList(assets.data),
       companyCurrencyId: relationId(entity.data?.devise) || relationId(entity.data?.devise_details),
       companyName: entity.data?.raison_sociale || entity.data?.name || entity.data?.nom || '',
-    })).finally(() => { optionPromise = null; });
+    }));
+    optionRequests.set(cacheKey, request);
   }
-  const data = await optionPromise;
-  optionCache = { entityId: String(entityId), data, loadedAt: Date.now() };
+  let data;
+  try {
+    data = await optionRequests.get(cacheKey);
+  } finally {
+    optionRequests.delete(cacheKey);
+  }
+  optionCache.set(cacheKey, { data, loadedAt: Date.now() });
   return data;
 };
 
@@ -230,7 +243,7 @@ export default function AssetForm({ mode = 'create' }) {
   const menuRef = useRef(null);
   const [form, setForm] = useState(() => categoryDefaults(normalizeRecord(restoredDraft?.form || duplicate || preload || {}), createdCategory));
   const [record, setRecord] = useState(preload || null);
-  const [options, setOptions] = useState(() => optionCache?.data || { categories: [], accounts: [], journals: [], currencies: [], users: [], assets: [], companyCurrencyId: '', companyName: '' });
+  const [options, setOptions] = useState(() => optionCache.get(businessCacheKey('asset-form-options', getActiveEntityId()))?.data || { categories: [], accounts: [], journals: [], currencies: [], users: [], assets: [], companyCurrencyId: '', companyName: '' });
   const [operations, setOperations] = useState(() => preload?.modifications || []);
   const [traceability, setTraceability] = useState(() => preload?.traceability || []);
   const [activeTab, setActiveTab] = useState(normalizeAssetTab(restoredDraft?.activeTab));
@@ -313,7 +326,10 @@ export default function AssetForm({ mode = 'create' }) {
         ? [...loadedOptions.categories.filter((item) => String(item.id) !== String(createdCategory.id)), createdCategory]
         : loadedOptions.categories;
       setOptions({ ...loadedOptions, categories });
-      if (createdCategory && optionCache?.entityId === String(entityId)) optionCache.data = { ...loadedOptions, categories };
+      const cacheKey = businessCacheKey('asset-form-options', entityId);
+      if (createdCategory && optionCache.has(cacheKey)) {
+        optionCache.set(cacheKey, { ...optionCache.get(cacheKey), data: { ...loadedOptions, categories } });
+      }
       if (!isShow) {
         const defaultCurrency = loadedOptions.currencies.find((item) => String(item.id) === String(loadedOptions.companyCurrencyId))
           || loadedOptions.currencies.find((item) => item.code === 'XOF')

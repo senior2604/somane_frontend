@@ -3,6 +3,8 @@
 import { create } from 'zustand';
 import axiosInstance from '../../config/axiosInstance';
 import { ENDPOINTS } from '../../config/api';
+import { registerBusinessCacheClearer } from '../../services/businessCacheScope';
+import { fetchResourceRows } from '../../services/resolveDataPlan';
 
 const useFrameworkStore = create((set, get) => ({
   frameworks: [],
@@ -29,21 +31,19 @@ const useFrameworkStore = create((set, get) => ({
   fetchFrameworks: async (params = {}) => {
     set({ loading: true, error: null });
     try {
-      const response = await axiosInstance.get(ENDPOINTS.COMPTA.FRAMEWORKS, { params });
-      
-      const data = response.data.results || response.data || [];
+      const data = await fetchResourceRows('accounting.frameworks', { params });
       
       set({
         frameworks: Array.isArray(data) ? data : [],
         pagination: {
           current: params.page || 1,
           pageSize: params.page_size || 10,
-          total: response.data.count || (Array.isArray(data) ? data.length : 0),
+          total: Array.isArray(data) ? data.length : 0,
         },
         loading: false,
       });
       
-      return response.data;
+      return { results: data, count: data.length };
     } catch (error) {
       console.error('Erreur fetch frameworks:', error);
       set({
@@ -155,5 +155,7 @@ const useFrameworkStore = create((set, get) => ({
     });
   },
 }));
+
+registerBusinessCacheClearer(() => useFrameworkStore.getState().reset());
 
 export default useFrameworkStore;

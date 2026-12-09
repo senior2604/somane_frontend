@@ -1,5 +1,6 @@
 // src/features/comptabilite/pages/frameworks/FrameworkList.jsx
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { FiEdit2, FiEye, FiPlus, FiTrash2 } from 'react-icons/fi';
 import UnifiedIndexPage from '../../../../components/UnifiedIndexPage';
@@ -13,9 +14,9 @@ import {
 import { useUi } from '../../../../context/UiContext';
 import { applyConfiguredListColumns, getConfiguredModelView } from '../../../../services/metadataViews';
 import useFrameworkStore from '../../../../stores/comptabilite/frameworkStore';
-import useRouteBootstrap from '../../../../hooks/useRouteBootstrap';
 import { frameworksIndex } from '../../../../entities/accounting/referenceIndexes';
 import { resolveIndexSummary } from '../../../../entities/standardReferenceIndex';
+import { resolveResourceDataPlan } from '../../../../services/resolveDataPlan';
 
 const MEMORY_KEY = 'comptabilite:frameworks:index:v2';
 const DEFAULT_COLUMNS = ['code', 'name', 'version', 'country', 'scope', 'length', 'status'];
@@ -45,7 +46,9 @@ const errorMessage = (error, fallback) => (
 
 function FrameworkList() {
   const navigate = useNavigate();
-  const { data: routeData, consume: consumeRouteData } = useRouteBootstrap(['frameworks']);
+  const frameworksQuery = useQuery(resolveResourceDataPlan('accounting.frameworks', {
+    params: { page_size: 500, ordering: 'code' },
+  }));
   const { configuration } = useUi();
   const configuredList = useMemo(
     () => getConfiguredModelView(configuration, 'comptabilite.FinanceAccountFramework', 'list', {
@@ -53,14 +56,8 @@ function FrameworkList() {
     }),
     [configuration],
   );
-  const {
-    frameworks = [],
-    loading,
-    error: storeError,
-    fetchFrameworks,
-    hydrateFrameworks,
-    deleteFramework,
-  } = useFrameworkStore();
+  const { deleteFramework } = useFrameworkStore();
+  const frameworks = frameworksQuery.data?.rows || [];
 
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('all');
@@ -77,23 +74,6 @@ function FrameworkList() {
       setPage(1);
     }
   }, []);
-
-  const loadData = useCallback(async () => {
-    try {
-      setLocalError('');
-      await fetchFrameworks({ page_size: 500, ordering: 'code' });
-    } catch (requestError) {
-      setLocalError(errorMessage(requestError, 'Impossible de charger les référentiels comptables.'));
-    }
-  }, [fetchFrameworks]);
-
-  useEffect(() => {
-    if (routeData) {
-      if (consumeRouteData()) hydrateFrameworks(routeData.frameworks);
-      return;
-    }
-    if (!frameworks.length) loadData();
-  }, [frameworks.length, loadData, routeData, consumeRouteData, hydrateFrameworks]);
 
   const filteredRows = useMemo(() => {
     const query = search.trim().toLocaleLowerCase('fr');
@@ -237,8 +217,8 @@ function FrameworkList() {
       rows={filteredRows}
       rowKey="id"
       columns={columns}
-      loading={loading && !frameworks.length}
-      error={localError || storeError || ''}
+      loading={frameworksQuery.isLoading && !frameworks.length}
+      error={localError || (frameworksQuery.error ? errorMessage(frameworksQuery.error, 'Impossible de charger les référentiels comptables.') : '')}
       success={success}
       messageDuration={15000}
       onDismissError={() => setLocalError('')}

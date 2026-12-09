@@ -20,6 +20,7 @@ import { appendEditableRowOnTab } from '../../../../utils/appendEditableRowOnTab
 import ColumnVisibilityMenu from '../../../../components/ColumnVisibilityMenu';
 import StatusTrack from '../../../../components/StatusTrack';
 import axiosInstance from '../../../../config/axiosInstance';
+import { businessCacheKey, registerBusinessCacheClearer } from '../../../../services/businessCacheScope';
 import {
   SearchSelect,
   getActionErrorMessage,
@@ -43,7 +44,6 @@ const API = {
 };
 
 const FORM_MEMORY_KEY = 'comptabilite:loan:create:v1';
-const DRAFT_SCHEDULE_STORAGE_PREFIX = 'comptabilite:loan:draft-schedule:';
 const PERIODICITIES = [
   { id: 'monthly', label: 'Mois' },
   { id: 'bimonthly', label: 'Deux mois' },
@@ -111,6 +111,12 @@ let optionCache = null;
 let optionPromise = null;
 let accountOptionCache = null;
 let accountOptionPromise = null;
+registerBusinessCacheClearer(() => {
+  optionCache = null;
+  optionPromise = null;
+  accountOptionCache = null;
+  accountOptionPromise = null;
+});
 
 const today = () => new Date().toISOString().slice(0, 10);
 const tempId = (prefix) => `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -120,7 +126,7 @@ const relationId = (value) => {
   return value;
 };
 const persisted = (row) => row?.id && !String(row.id).startsWith('tmp-');
-const draftScheduleKey = (loanId) => `${DRAFT_SCHEDULE_STORAGE_PREFIX}${loanId}`;
+const draftScheduleKey = (loanId) => businessCacheKey(`loan:draft-schedule:${loanId}`);
 const readDraftSchedule = (loanId) => {
   if (!loanId || typeof window === 'undefined') return null;
   try {
@@ -600,7 +606,7 @@ const AmountInput = ({ value, onChange, disabled = false, className = inputClass
 };
 
 const loadOptions = async (entityId) => {
-  const cacheKey = String(entityId || '');
+  const cacheKey = businessCacheKey('loan-form-options', entityId);
   if (optionCache?.entityId === cacheKey) return optionCache.data;
   if (optionPromise?.entityId === cacheKey) return optionPromise.promise;
   const promise = Promise.all([
@@ -635,7 +641,7 @@ const loadOptions = async (entityId) => {
 };
 
 const loadAccountOptions = async (entityId) => {
-  const cacheKey = String(entityId || '');
+  const cacheKey = businessCacheKey('loan-account-options', entityId);
   if (accountOptionCache?.entityId === cacheKey) return accountOptionCache.data;
   if (accountOptionPromise?.entityId === cacheKey) return accountOptionPromise.promise;
 

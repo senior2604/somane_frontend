@@ -1,7 +1,12 @@
 import { piecesService } from '../services';
+import { businessCacheKey, registerBusinessCacheClearer } from '../../../services/businessCacheScope';
 
 const accountNumberCache = new Map();
 const accountNumberRequests = new Map();
+registerBusinessCacheClearer(() => {
+  accountNumberCache.clear();
+  accountNumberRequests.clear();
+});
 
 function getAbortError(signal) {
   if (signal?.reason instanceof Error) return signal.reason;
@@ -89,13 +94,16 @@ function getAccountLinesResult(cached, excludedLineId) {
 
 export const piecesPreviewAdapter = Object.freeze({
   clear(entityId) {
-    const prefix = `${entityId || ''}:`;
+    const marker = `:${encodeURIComponent(String(entityId))}:`;
     for (const key of accountNumberCache.keys()) {
-      if (!entityId || key.startsWith(prefix)) accountNumberCache.delete(key);
+      if (!entityId || key.includes(marker)) accountNumberCache.delete(key);
+    }
+    for (const key of accountNumberRequests.keys()) {
+      if (!entityId || key.includes(marker)) accountNumberRequests.delete(key);
     }
   },
   async getAccountLines(piece, entityId, { signal, excludeLineId } = {}) {
-    const cacheKey = `${entityId || ''}:${piece?.id || ''}`;
+    const cacheKey = businessCacheKey(`piece-preview:${piece?.id || ''}`, entityId);
     if (accountNumberCache.has(cacheKey)) return getAccountLinesResult(accountNumberCache.get(cacheKey), excludeLineId);
     if (accountNumberRequests.has(cacheKey)) {
       const cached = await accountNumberRequests.get(cacheKey);

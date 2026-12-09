@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { FiEye, FiPlus, FiTrash2 } from 'react-icons/fi';
 import { useLocation, useNavigate } from 'react-router-dom';
 
@@ -6,6 +7,7 @@ import UnifiedIndexPage from '../../../../components/UnifiedIndexPage';
 import { assetCategoriesIndex } from '../../../../entities/accounting/lot3Indexes';
 import { FilterField, FilterGrid, FilterPanel, FilterSelect } from '../../../../components/shared/FilterPanel';
 import axiosInstance from '../../../../config/axiosInstance';
+import { resolveResourceDataPlan, setResourceRows } from '../../../../services/resolveDataPlan';
 import { useUi } from '../../../../context/UiContext';
 import { applyConfiguredListColumns, getConfiguredModelView } from '../../../../services/metadataViews';
 import {
@@ -14,21 +16,10 @@ import {
   PERIODS,
   getActionErrorMessage,
   getActiveEntityId,
-  normalizeApiList,
   normalizeText,
 } from './assetShared.jsx';
-import useRouteBootstrap from '../../../../hooks/useRouteBootstrap';
 
-const CACHE_KEY = 'somane:asset-categories:list-cache:v1';
 const DEFAULT_COLUMNS = ['code', 'name', 'method', 'duration', 'asset_account', 'journal', 'active'];
-
-const readCache = () => {
-  try {
-    const parsed = JSON.parse(sessionStorage.getItem(CACHE_KEY) || 'null');
-    return Array.isArray(parsed?.rows) ? parsed.rows : [];
-  } catch { return []; }
-};
-const writeCache = (rows) => { try { sessionStorage.setItem(CACHE_KEY, JSON.stringify({ rows, savedAt: Date.now() })); } catch {} };
 
 export default function AssetCategoryList() {
   const { configuration } = useUi();
@@ -38,10 +29,11 @@ export default function AssetCategoryList() {
 
   const navigate = useNavigate();
   const location = useLocation();
-  const { data: routeData, consume: consumeRouteData } = useRouteBootstrap(['assetCategories']);
   const entityId = getActiveEntityId();
-  const hasMatchingRouteData = routeData && String(routeData.companyId || '') === String(entityId || '');
-  const [rows, setRows] = useState(() => hasMatchingRouteData ? routeData.assetCategories : readCache());
+  const dataParams = useMemo(() => ({ company_id: entityId || undefined, page_size: 1000, ordering: 'code' }), [entityId]);
+  const categoriesQuery = useQuery(resolveResourceDataPlan('accounting.asset-categories', { entityId, params: dataParams }));
+  const rows = categoriesQuery.data?.rows || [];
+  const setRows = useCallback((updater) => setResourceRows('accounting.asset-categories', updater, { entityId, params: dataParams }), [dataParams, entityId]);
   const [search, setSearch] = useState('');
   const [activeFilter, setActiveFilter] = useState('all');
   const [methodFilter, setMethodFilter] = useState('all');
@@ -49,21 +41,9 @@ export default function AssetCategoryList() {
   const [visibleColumns, setVisibleColumns] = useState(DEFAULT_COLUMNS);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
-  const [loading, setLoading] = useState(() => !hasMatchingRouteData && !readCache().length);
+  const loading = categoriesQuery.isLoading || (categoriesQuery.isFetching && !rows.length);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
-
-  const loadRows = useCallback(async ({ silent = false } = {}) => {
-    if (!silent) setLoading(true);
-    try {
-      const response = await axiosInstance.get(API.categories, { params: { company_id: entityId || undefined, page_size: 1000, ordering: 'code' } });
-      const data = normalizeApiList(response.data);
-      setRows(data);
-      writeCache(data);
-    } catch (requestError) {
-      setError(getActionErrorMessage(requestError, "Impossible de charger les catégories d'immobilisations."));
-    } finally { setLoading(false); }
-  }, [entityId]);
 
   useEffect(() => {
     const returned = location.state?.createdRecord || location.state?.updatedRecord;
@@ -71,21 +51,10 @@ export default function AssetCategoryList() {
       setRows((current) => {
         const exists = current.some((row) => String(row.id) === String(returned.id));
         const next = exists ? current.map((row) => String(row.id) === String(returned.id) ? returned : row) : [returned, ...current];
-        writeCache(next);
         return next;
       });
     }
-    if (hasMatchingRouteData) {
-      if (consumeRouteData()) {
-        setRows(routeData.assetCategories);
-        writeCache(routeData.assetCategories);
-        setError(routeData.accountingDataError || '');
-        setLoading(false);
-      }
-      return;
-    }
-    loadRows({ silent: true });
-  }, [loadRows, location.state, consumeRouteData, routeData, hasMatchingRouteData]);
+  }, [location.state, setRows]);
 
   const filteredRows = useMemo(() => {
     const query = normalizeText(search);
@@ -110,7 +79,6 @@ export default function AssetCategoryList() {
       const removed = new Set(selectedRows.map((row) => String(row.id)));
       setRows((current) => {
         const next = current.filter((row) => !removed.has(String(row.id)));
-        writeCache(next);
         return next;
       });
       setSelectedIds([]);
@@ -174,7 +142,7 @@ export default function AssetCategoryList() {
       rowKey="id"
       columns={columns}
       loading={loading && !rows.length}
-      error={error}
+      error={error || (categoriesQuery.error ? getActionErrorMessage(categoriesQuery.error, "Impossible de charger les catégories d'immobilisations.") : '')}
       success={success}
       onDismissError={() => setError('')}
       onDismissSuccess={() => setSuccess('')}

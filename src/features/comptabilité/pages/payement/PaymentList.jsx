@@ -1,7 +1,8 @@
 // src/features/comptabilite/pages/payement/PaymentList.jsx
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { FiCheck, FiEye, FiPlus, FiX } from 'react-icons/fi';
-import { useLocation, useNavigate, useRouteLoaderData } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 
 import UnifiedIndexPage from '../../../../components/UnifiedIndexPage';
 import { paymentsIndex } from '../../../../entities/accounting/lot2Indexes';
@@ -17,16 +18,15 @@ import { applyConfiguredListColumns, getConfiguredModelView } from '../../../../
 import { formatDate } from '../../../../utils/format';
 import StatusBadge from '../../../../components/StatusBadge';
 import axiosInstance from '../../../../config/axiosInstance';
+import { resolveResourceDataPlan, setResourceRows } from '../../../../services/resolveDataPlan';
 import {
   getActionErrorMessage,
   getActiveEntityId,
-  normalizeApiList,
   normalizeText,
 } from './paymentShared.jsx';
 
 const API = { payments: 'compta/payments/' };
 const MEMORY_KEY = 'comptabilite:payments:index:v3';
-const CACHE_KEY = 'somane:payments:list-cache:v2';
 const DEFAULT_COLUMNS = [
   'date', 'number', 'type', 'partner', 'journal',
   'method', 'reference', 'amount', 'state',
@@ -41,21 +41,6 @@ const STATES = {
   posted: 'Validé',
   cancel: 'Annulé',
   cancelled: 'Annulé',
-};
-
-const readCache = () => {
-  try {
-    const parsed = JSON.parse(sessionStorage.getItem(CACHE_KEY) || 'null');
-    return Array.isArray(parsed?.rows) ? parsed.rows : [];
-  } catch {
-    return [];
-  }
-};
-
-const writeCache = (rows) => {
-  try {
-    sessionStorage.setItem(CACHE_KEY, JSON.stringify({ rows, savedAt: Date.now() }));
-  } catch {}
 };
 
 const paymentNumber = (payment) => (
@@ -99,7 +84,6 @@ const StateBadge = ({ state }) => {
 export default function PaymentList() {
   const navigate = useNavigate();
   const location = useLocation();
-  const routeData = useRouteLoaderData('app-root');
   const { configuration } = useUi();
   const configuredList = useMemo(
     () => getConfiguredModelView(configuration, 'comptabilite.AccountPayment', 'list', {
@@ -108,12 +92,10 @@ export default function PaymentList() {
     [configuration],
   );
   const entityId = getActiveEntityId();
-  const initialRoutePayments = routeData?.pathname === location.pathname
-    && String(routeData.companyId || '') === String(entityId || '')
-    && Array.isArray(routeData.paymentRows)
-    ? routeData.paymentRows
-    : null;
-  const [payments, setPayments] = useState(() => initialRoutePayments || readCache());
+  const dataParams = useMemo(() => ({ company: entityId || undefined, company_id: entityId || undefined, page_size: 1000, ordering: '-payment_date,-id' }), [entityId]);
+  const paymentsQuery = useQuery(resolveResourceDataPlan('accounting.payments', { entityId, params: dataParams }));
+  const payments = paymentsQuery.data?.rows || [];
+  const setPayments = useCallback((updater) => setResourceRows('accounting.payments', updater, { entityId, params: dataParams }), [dataParams, entityId]);
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState('all');
   const [stateFilter, setStateFilter] = useState('all');
@@ -121,44 +103,18 @@ export default function PaymentList() {
   const [visibleColumns, setVisibleColumns] = useState(DEFAULT_COLUMNS);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
-  const [loading, setLoading] = useState(false);
+  const loading = paymentsQuery.isLoading || (paymentsQuery.isFetching && !payments.length);
   const [actionLoading, setActionLoading] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
-  const loadPayments = useCallback(async ({ silent = false } = {}) => {
-    if (!silent && !payments.length) setLoading(true);
+  const loadPayments = useCallback(async () => {
     setError('');
-    try {
-      const response = await axiosInstance.get(API.payments, {
-        params: {
-          company: entityId || undefined,
-          company_id: entityId || undefined,
-          page_size: 1000,
-          ordering: '-payment_date,-id',
-        },
-      });
-      const rows = normalizeApiList(response.data);
-      setPayments(rows);
-      writeCache(rows);
-    } catch (requestError) {
-      setError(getActionErrorMessage(requestError, 'Impossible de charger les paiements.'));
-    } finally {
-      setLoading(false);
-    }
-  }, [entityId, payments.length]);
+    const result = await paymentsQuery.refetch();
+    if (result.error) setError(getActionErrorMessage(result.error, 'Impossible de charger les paiements.'));
+  }, [paymentsQuery]);
 
   useEffect(() => {
-    if (routeData?.pathname === location.pathname && String(routeData.companyId || '') === String(entityId || '')) {
-      if (Array.isArray(routeData.paymentRows)) {
-        setPayments(routeData.paymentRows);
-        writeCache(routeData.paymentRows);
-        setLoading(false);
-      }
-      if (routeData.paymentError) setError(routeData.paymentError);
-      return;
-    }
-
     const returned = location.state?.createdRecord || location.state?.updatedRecord;
     if (returned?.id) {
       setPayments((current) => {
@@ -166,12 +122,10 @@ export default function PaymentList() {
         const rows = exists
           ? current.map((row) => String(row.id) === String(returned.id) ? returned : row)
           : [returned, ...current];
-        writeCache(rows);
         return rows;
       });
     }
-    loadPayments({ silent: payments.length > 0 });
-  }, [entityId, loadPayments, location.pathname, location.state, payments.length, routeData]);
+  }, [location.state, setPayments]);
 
   const filteredRows = useMemo(() => {
     const query = normalizeText(search);
@@ -388,7 +342,7 @@ export default function PaymentList() {
       rowKey="id"
       columns={columns}
       loading={loading && !payments.length}
-      error={error}
+      error={error || (paymentsQuery.error ? getActionErrorMessage(paymentsQuery.error, 'Impossible de charger les paiements.') : '')}
       success={success}
       messageDuration={15000}
       onDismissError={() => setError('')}

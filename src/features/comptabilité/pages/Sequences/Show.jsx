@@ -15,6 +15,7 @@ import {
 import UnifiedFormPage from '../../../../components/UnifiedFormPage';
 import { useEntity } from '../../../../context/EntityContext';
 import { sequencesService } from '../../services';
+import { businessCacheKey, registerBusinessCacheClearer } from '../../../../services/businessCacheScope';
 
 const DOCUMENT_SEQUENCE_TYPES = [
   {
@@ -61,10 +62,12 @@ const DOCUMENT_SEQUENCE_TYPES = [
   },
 ];
 
-const DETAIL_CACHE_PREFIX = 'comptabilite:sequences:detail:v2';
-const LIST_CACHE_PREFIX = 'comptabilite:sequences:list:v2';
 const detailMemoryCache = new Map();
 const pendingDetailRequests = new Map();
+registerBusinessCacheClearer(() => {
+  detailMemoryCache.clear();
+  pendingDetailRequests.clear();
+});
 
 const normalizeText = (value) => String(value ?? '')
   .trim()
@@ -144,8 +147,8 @@ const writeJson = (key, value) => {
   }
 };
 
-const getDetailCacheKey = (entityId, id) => `${DETAIL_CACHE_PREFIX}:${entityId || 'global'}:${id || 'unknown'}`;
-const getListCacheKey = (entityId) => `${LIST_CACHE_PREFIX}:${entityId || 'global'}`;
+const getDetailCacheKey = (entityId, id) => businessCacheKey(`sequences:detail:${id || 'unknown'}`, entityId);
+const getListCacheKey = (entityId) => businessCacheKey('sequences:list', entityId);
 
 const readCachedSequence = (entityId, id) => {
   const detailKey = getDetailCacheKey(entityId, id);

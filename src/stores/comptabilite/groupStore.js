@@ -3,6 +3,8 @@
 import { create } from 'zustand';
 import axiosInstance from '../../config/axiosInstance';
 import { ENDPOINTS } from '../../config/api';
+import { registerBusinessCacheClearer } from '../../services/businessCacheScope';
+import { fetchResourceRows } from '../../services/resolveDataPlan';
 
 const useGroupStore = create((set, get) => ({
   // État
@@ -25,11 +27,12 @@ const useGroupStore = create((set, get) => ({
   fetchGroups: async (params = {}) => {
     set({ loading: true, error: null });
     try {
-      const response = await axiosInstance.get(ENDPOINTS.COMPTA.GROUPS, { params });
+      const groups = await fetchResourceRows('accounting.account-groups', { params });
       set({
-        groups: response.data.results || response.data,
+        groups,
         loading: false,
       });
+      return groups;
     } catch (error) {
       set({
         error: error.response?.data?.detail || 'Erreur lors du chargement des classes',
@@ -117,6 +120,12 @@ const useGroupStore = create((set, get) => ({
 
   setFilters: (filters) => set({ filters }),
   clearError: () => set({ error: null }),
+  reset: () => set({
+    groups: [], currentGroup: null, loading: false, error: null,
+    filters: { framework: null, parent: null },
+  }),
 }));
+
+registerBusinessCacheClearer(() => useGroupStore.getState().reset());
 
 export default useGroupStore;

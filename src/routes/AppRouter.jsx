@@ -1,8 +1,9 @@
 // src/routes/AppRouter.jsx
 import React, { Suspense } from 'react';
-import { createBrowserRouter, Navigate, Route, RouterProvider, Routes, useNavigation } from "react-router-dom";
+import { createBrowserRouter, Navigate, Route, RouterProvider, Routes, useNavigation, useRevalidator, useRouteLoaderData } from "react-router-dom";
 import ProtectedLayout from "../components/Layout/ProtectedLayout";
 import RequireAuth from "../components/RequireAuth";
+import ModuleSubscriptionGate from "../components/ModuleSubscriptionGate";
 import PermissionGate from "../components/PermissionGate";
 import ActivationPage from "../pages/Auth/ActivationPage";
 import ConfirmResetPage from "../pages/Auth/ConfirmResetPage";
@@ -214,6 +215,8 @@ import AppearancePreferencesPage from '../pages/Profile/AppearancePreferencesPag
 import HelpPage from '../pages/Help/HelpPage';
 import { loadAccountingNavigation } from '../features/comptabilité/pages/PiecesComptables/routeLoader';
 import GlobalLoadingIndicator from '../components/GlobalLoadingIndicator';
+import GlobalBlocker from '../components/GlobalBlocker';
+import NavigationLoadError from '../components/NavigationLoadError';
 // ========== COMPOSANTS UTILITAIRES ==========
 const LoadingFallback = () => (
   <div className="min-h-screen flex items-center justify-center bg-gray-50">
@@ -286,9 +289,19 @@ const RoutePage = ({ component, name }) => {
 // ========== ROUTER PRINCIPAL ==========
 function AppRoutes() {
   const navigation = useNavigation();
+  const revalidator = useRevalidator();
+  const rootLoaderData = useRouteLoaderData('app-root');
   return (
     <>
-      <GlobalLoadingIndicator navigationPending={navigation.state !== 'idle'} />
+      <GlobalLoadingIndicator navigationPending={navigation.state !== 'idle' || revalidator.state !== 'idle'} />
+      <GlobalBlocker />
+      {rootLoaderData?.navigationError && (
+        <NavigationLoadError
+          error={rootLoaderData.navigationError}
+          onRetry={() => revalidator.revalidate()}
+          retrying={revalidator.state !== 'idle'}
+        />
+      )}
       <Routes>
         {/* ROUTES PUBLIQUES */}
         {process.env.NODE_ENV === 'development' && (
@@ -365,9 +378,11 @@ function AppRoutes() {
         {/* COMPTABILITE */}
         <Route path="/comptabilite" element={
           <RequireAuth>
-            <Suspense fallback={<LoadingFallback />}>
-              <ComptabiliteLayout />
-            </Suspense>
+            <ModuleSubscriptionGate module="comptabilite">
+              <Suspense fallback={<LoadingFallback />}>
+                <ComptabiliteLayout />
+              </Suspense>
+            </ModuleSubscriptionGate>
           </RequireAuth>
         }>
           <Route index element={<Navigate to="dashboard" replace />} />
@@ -542,9 +557,11 @@ function AppRoutes() {
         {/* VENTES */}
         <Route path="/vente" element={
           <RequireAuth>
-            <Suspense fallback={<LoadingFallback />}>
-              <VenteLayout />
-            </Suspense>
+            <ModuleSubscriptionGate module="ventes">
+              <Suspense fallback={<LoadingFallback />}>
+                <VenteLayout />
+              </Suspense>
+            </ModuleSubscriptionGate>
           </RequireAuth>
         }>
           <Route index element={<Navigate to="dashboard" replace />} />
@@ -587,7 +604,13 @@ function AppRoutes() {
         </Route>
 
         {/* ACHATS */}
-        <Route path="/achats" element={<RequireAuth><AchatLayout /></RequireAuth>}>
+        <Route path="/achats" element={
+          <RequireAuth>
+            <ModuleSubscriptionGate module="achats">
+              <AchatLayout />
+            </ModuleSubscriptionGate>
+          </RequireAuth>
+      }>
           <Route index element={<Navigate to="dashboard" replace />} />
           <Route path="dashboard" element={<AchatDashboard />} />
           <Route path="bons-commande" element={<BonsCommandePage />} />
@@ -598,7 +621,13 @@ function AppRoutes() {
         </Route>
 
         {/* ETATS FINANCIERS */}
-        <Route element={<RequireAuth><FinancialReportsLayout /></RequireAuth>}>
+          <Route element={
+            <RequireAuth>
+              <ModuleSubscriptionGate module="financial_reports">
+                <FinancialReportsLayout />
+              </ModuleSubscriptionGate>
+            </RequireAuth>
+          }>
           <Route path="/financial-reports" element={<FinancialReportsList />} />
           <Route path="/financial-reports/:id" element={<ReportDetail />} />
           <Route path="/financial-reports/dashboard" element={<FinancialReportsDashboard />} />

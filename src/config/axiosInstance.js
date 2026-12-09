@@ -8,6 +8,7 @@ import {
   getRefreshToken,
   setSession,
 } from '../services/session';
+import { invalidateBusinessDataAfterMutation } from '../services/businessMutationInvalidation';
 
 const buildApiUrl = (endpoint) => {
   const baseUrl = String(API_CONFIG.BASE_URL || '').replace(/\/+$/, '');
@@ -56,7 +57,13 @@ axiosInstance.interceptors.request.use(
 
 // Intercepteur pour gerer le refresh token automatiquement
 axiosInstance.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    const method = String(response.config?.method || 'get').toLowerCase();
+    if (method !== 'get' && method !== 'head' && method !== 'options') {
+      void invalidateBusinessDataAfterMutation(response.config);
+    }
+    return response;
+  },
   async (error) => {
     const originalRequest = error.config;
 

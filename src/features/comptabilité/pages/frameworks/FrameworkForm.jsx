@@ -10,9 +10,11 @@ import axiosInstance from '../../../../config/axiosInstance';
 import { useUi } from '../../../../context/UiContext';
 import { getConfiguredModelView } from '../../../../services/metadataViews';
 import useFrameworkStore from '../../../../stores/comptabilite/frameworkStore';
+import { businessCacheKey, registerBusinessCacheClearer } from '../../../../services/businessCacheScope';
 
 const { TextArea } = Input;
 const requestCache = new Map();
+registerBusinessCacheClearer(() => requestCache.clear());
 
 const normalizeList = (payload) => {
   const list = payload?.results || payload || [];
@@ -62,13 +64,14 @@ const apiErrorMessage = (error, fallback) => {
 };
 
 const cachedRequest = (key, loader) => {
-  if (!requestCache.has(key)) {
-    requestCache.set(key, Promise.resolve().then(loader).catch((error) => {
-      requestCache.delete(key);
+  const scopedKey = businessCacheKey(`framework-form:${key}`);
+  if (!requestCache.has(scopedKey)) {
+    requestCache.set(scopedKey, Promise.resolve().then(loader).catch((error) => {
+      requestCache.delete(scopedKey);
       throw error;
     }));
   }
-  return requestCache.get(key);
+  return requestCache.get(scopedKey);
 };
 
 const FieldLine = ({ label, required = false, help = '', children }) => (

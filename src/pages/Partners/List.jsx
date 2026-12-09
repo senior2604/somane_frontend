@@ -1,7 +1,8 @@
 // C:\python\django\somane_frontend\src\pages\Partners\List.jsx
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import {
   FiEdit2,
   FiEye,
@@ -18,7 +19,7 @@ import { getConfiguredModelView } from '../../services/metadataViews';
 import MetadataFieldDisplay from '../../components/MetadataFieldDisplay';
 import EntityListPage from '../../components/entities/EntityListPage';
 import { partnersEntity } from '../../entities/partners/partners.entity';
-import { partnersAdapter } from '../../entities/partners/partners.adapter';
+import { partnersAdapter, partnersListQueryOptions } from '../../entities/partners/partners.adapter';
 import {
   FilterClear,
   FilterField,
@@ -30,11 +31,9 @@ import {
   PARTNER_TYPES,
   getPartnerName,
 } from './PartnerShared';
-import useRouteBootstrap from '../../hooks/useRouteBootstrap';
 
 export default function PartnersList() {
   const navigate = useNavigate();
-  const { data: routeData, consume: consumeRouteData } = useRouteBootstrap(['partners']);
   const { activeEntity } = useEntity();
   const { security, configuration } = useUi();
   const { t } = useLanguage();
@@ -93,49 +92,21 @@ export default function PartnersList() {
   const canWrite = can(security, 'core.Partenaire', 'write');
   const canDelete = can(security, 'core.Partenaire', 'delete');
 
-  const hasRouteData = Boolean(
-    routeData && String(routeData.companyId || '') === String(activeEntity?.id || ''),
-  );
-  const [partners, setPartners] = useState(() => hasRouteData ? routeData.partners : []);
-  const [loading, setLoading] = useState(() => !hasRouteData);
-  const [error, setError] = useState(() => routeData?.partnersError || null);
+  const query = useQuery({ ...partnersListQueryOptions(activeEntity?.id), enabled: Boolean(activeEntity?.id) });
+  const partners = query.data || [];
+  const loading = query.isFetching;
+  const [errorDismissed, setErrorDismissed] = useState(false);
+  const [mutationError, setMutationError] = useState(null);
+  const error = errorDismissed ? null : mutationError || query.error?.response?.data?.detail || query.error?.message || null;
   const [search, setSearch] = useState('');
   const [filterType, setFilterType] = useState('');
   const [filterStatus, setFilterStatus] = useState('');
 
   const fetchPartners = useCallback(async () => {
-    if (!activeEntity?.id) {
-      setPartners([]);
-      setLoading(false);
-      return;
-    }
-
-    setLoading(true);
-    setError(null);
-
-    try {
-      setPartners(await partnersAdapter.list({ entityId: activeEntity.id }));
-    } catch (err) {
-      setError(
-        err?.response?.data?.detail ||
-          err?.message ||
-          t('Impossible de charger les partenaires'),
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, [activeEntity, t]);
-
-  useEffect(() => {
-    if (hasRouteData && consumeRouteData()) {
-      setPartners(routeData.partners);
-      setError(routeData.partnersError || null);
-      setLoading(false);
-      return undefined;
-    }
-
-    fetchPartners();
-  }, [consumeRouteData, fetchPartners, hasRouteData, routeData]);
+    setErrorDismissed(false);
+    setMutationError(null);
+    await query.refetch();
+  }, [query.refetch]);
 
   const filteredPartners = useMemo(() => {
     const needle = search.trim().toLowerCase();
@@ -200,7 +171,7 @@ export default function PartnersList() {
         await partnersAdapter.remove(partner.id);
         await fetchPartners();
       } catch (err) {
-        setError(
+        setMutationError(
           err?.response?.data?.detail ||
             err?.message ||
             t('Suppression impossible'),
@@ -365,7 +336,7 @@ export default function PartnersList() {
       rowKey="id"
       loading={loading}
       error={error || ''}
-      onDismissError={() => setError(null)}
+      onDismissError={() => { setErrorDismissed(true); setMutationError(null); }}
       emptyText={t('Aucun partenaire trouvé')}
       searchValue={search}
       onSearchChange={setSearch}

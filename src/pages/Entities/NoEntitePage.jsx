@@ -5,6 +5,7 @@ import { FiHome, FiPlus, FiArrowLeft, FiInfo } from 'react-icons/fi';
 import { apiClient } from '../../services/apiClient';
 import Header from '../../components/Header';
 import EntityFormModal from '../../components/EntityFormModal';
+import { clearSession } from '../../services/session';
 
 // ===== CONSTANTES =====
 const DEFAULT_LANGUAGES = [
@@ -69,7 +70,7 @@ export default function NoEntitePage() {
 
   // ===== DÉCONNEXION PROPRE =====
   const handleLogout = () => {
-    localStorage.clear();
+    clearSession();
     navigate('/login', { replace: true });
   };
 

@@ -23,14 +23,13 @@ import UnifiedIndexPage from '../../../components/UnifiedIndexPage';
 import { dashboardService, journauxService } from '../services';
 import { formatDate } from '../../../utils/format';
 import SomaneSelect from '../../../components/SomaneSelect';
+import { businessCacheKey } from '../../../services/businessCacheScope';
 
 const COLORS = ['#7c3aed', '#14b8a6', '#2563eb', '#f59e0b', '#ef4444', '#0f766e', '#334155', '#db2777', '#10b981', '#8b5cf6'];
-const DASHBOARD_CACHE_PREFIX = 'somane:compta-dashboard';
-
 const readDashboardCache = (entityId) => {
   if (!entityId || typeof window === 'undefined') return null;
   try {
-    const cached = JSON.parse(window.sessionStorage.getItem(`${DASHBOARD_CACHE_PREFIX}:${entityId}`) || 'null');
+    const cached = JSON.parse(window.sessionStorage.getItem(businessCacheKey('compta-dashboard', entityId)) || 'null');
     return cached?.dashboard ? cached : null;
   } catch {
     return null;
@@ -40,7 +39,7 @@ const readDashboardCache = (entityId) => {
 const writeDashboardCache = (entityId, dashboard, journalCards) => {
   if (!entityId || !dashboard || typeof window === 'undefined') return;
   try {
-    window.sessionStorage.setItem(`${DASHBOARD_CACHE_PREFIX}:${entityId}`, JSON.stringify({
+    window.sessionStorage.setItem(businessCacheKey('compta-dashboard', entityId), JSON.stringify({
       dashboard,
       journalCards,
       savedAt: Date.now(),

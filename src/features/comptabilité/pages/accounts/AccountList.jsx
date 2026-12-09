@@ -1,6 +1,6 @@
 // src/features/comptabilite/pages/accounts/AccountList.jsx
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate, useRevalidator } from 'react-router-dom';
 import { FiDownload, FiEye, FiPlus, FiTrash2, FiUpload } from 'react-icons/fi';
 import UnifiedIndexPage from '../../../../components/UnifiedIndexPage';
 import Badge from '../../../../components/shared/Badge';
@@ -21,6 +21,8 @@ import useFrameworkStore from '../../../../stores/comptabilite/frameworkStore';
 import useRouteBootstrap from '../../../../hooks/useRouteBootstrap';
 import { accountsIndex } from '../../../../entities/accounting/referenceIndexes';
 import { resolveIndexSummary } from '../../../../entities/standardReferenceIndex';
+import { readFrameworkSelection, writeFrameworkSelection } from '../../../../services/businessCacheScope';
+import { fetchResourceRows } from '../../../../services/resolveDataPlan';
 
 const FRAMEWORK_SESSION_KEY = 'account_list_selected_framework';
 const MEMORY_KEY = 'comptabilite:accounts:index:v3';
@@ -41,6 +43,7 @@ const errorMessage = (error, fallback) => error?.response?.data?.detail || error
 
 export default function AccountList() {
   const navigate = useNavigate();
+  const revalidator = useRevalidator();
   const { data: routeData, consume: consumeRouteData } = useRouteBootstrap(['frameworks', 'accounts', 'accountTotal', 'types', 'groups', 'frameworkId']);
   const { configuration } = useUi();
   const configuredList = useMemo(
@@ -54,7 +57,7 @@ export default function AccountList() {
     accounts = [], loading, pagination = {}, fetchAccounts, deleteAccount, setPagination, hydrateAccounts,
   } = useAccountStore();
 
-  const [frameworkId, setFrameworkId] = useState(() => sessionStorage.getItem(FRAMEWORK_SESSION_KEY) || '');
+  const [frameworkId, setFrameworkId] = useState(() => readFrameworkSelection(FRAMEWORK_SESSION_KEY));
   const [search, setSearch] = useState('');
   const [typeId, setTypeId] = useState('');
   const [groupId, setGroupId] = useState('');
@@ -73,7 +76,7 @@ export default function AccountList() {
   const pageSize = Number(pagination.pageSize || 25);
   const total = Number(pagination.total || accounts.length);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (routeData) {
       if (consumeRouteData()) {
         const selectedFrameworkId = String(routeData.frameworkId || '');
@@ -99,7 +102,7 @@ export default function AccountList() {
 
   useEffect(() => {
     if (!frameworkId) return;
-    sessionStorage.setItem(FRAMEWORK_SESSION_KEY, frameworkId);
+    writeFrameworkSelection(FRAMEWORK_SESSION_KEY, frameworkId, frameworks);
     if (preparedFrameworkRef.current === String(frameworkId)) {
       preparedFrameworkRef.current = '';
       return;
@@ -122,11 +125,11 @@ export default function AccountList() {
   const loadFilterOptions = useCallback(async () => {
     if (!frameworkId || filtersLoadedFor === String(frameworkId)) return;
     const [typeResult, groupResult] = await Promise.allSettled([
-      axiosInstance.get(ENDPOINTS.COMPTA.TYPES, { params: { framework: frameworkId, page_size: 500 } }),
-      axiosInstance.get(ENDPOINTS.COMPTA.GROUPS, { params: { framework: frameworkId, page_size: 500 } }),
+      fetchResourceRows('accounting.account-types', { params: { framework: frameworkId, page_size: 500 } }),
+      fetchResourceRows('accounting.account-groups', { params: { framework: frameworkId, page_size: 500 } }),
     ]);
-    setTypes(typeResult.status === 'fulfilled' ? normalizeList(typeResult.value.data) : []);
-    setGroups(groupResult.status === 'fulfilled' ? normalizeList(groupResult.value.data) : []);
+    setTypes(typeResult.status === 'fulfilled' ? typeResult.value : []);
+    setGroups(groupResult.status === 'fulfilled' ? groupResult.value : []);
     setFiltersLoadedFor(String(frameworkId));
   }, [filtersLoadedFor, frameworkId]);
 
@@ -310,6 +313,7 @@ export default function AccountList() {
       columns={columns}
       loading={loading && !accounts.length}
       error={localError}
+      onRetry={() => revalidator.revalidate()}
       success={success}
       messageDuration={15000}
       onDismissError={() => setLocalError('')}

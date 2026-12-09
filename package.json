@@ -7,6 +7,7 @@
     "@emotion/styled": "^11.14.1",
     "@mui/icons-material": "^7.3.5",
     "@mui/material": "^7.3.5",
+    "@tanstack/react-query": "^5.108.4",
     "@testing-library/dom": "^10.4.1",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.0",
@@ -33,6 +34,8 @@
     "build": "react-scripts build",
     "test": "react-scripts test",
     "test:e2e": "playwright test",
+    "lint:data-boundary": "node scripts/check-business-data-boundary.cjs",
+    "test:data-boundary": "node scripts/check-business-data-boundary.test.cjs",
     "report:indexes": "node scripts/report-accounting-indexes.cjs",
     "eject": "react-scripts eject"
   },

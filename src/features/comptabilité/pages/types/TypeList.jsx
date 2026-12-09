@@ -1,5 +1,6 @@
 // src/features/comptabilite/pages/types/TypeList.jsx
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { FiEdit2, FiEye, FiPlus, FiTrash2 } from 'react-icons/fi';
 import UnifiedIndexPage from '../../../../components/UnifiedIndexPage';
@@ -15,9 +16,10 @@ import { useUi } from '../../../../context/UiContext';
 import { applyConfiguredListColumns, getConfiguredModelView } from '../../../../services/metadataViews';
 import useFrameworkStore from '../../../../stores/comptabilite/frameworkStore';
 import useTypeStore from '../../../../stores/comptabilite/typeStore';
-import useRouteBootstrap from '../../../../hooks/useRouteBootstrap';
 import { accountTypesIndex } from '../../../../entities/accounting/referenceIndexes';
 import { resolveIndexSummary } from '../../../../entities/standardReferenceIndex';
+import { readFrameworkSelection, writeFrameworkSelection } from '../../../../services/businessCacheScope';
+import { resolveResourceDataPlan } from '../../../../services/resolveDataPlan';
 
 const FRAMEWORK_SESSION_KEY = 'type_list_selected_framework';
 const MEMORY_KEY = 'comptabilite:types:index:v2';
@@ -29,7 +31,6 @@ const errorMessage = (error, fallback) => error?.response?.data?.detail || error
 
 export default function TypeList() {
   const navigate = useNavigate();
-  const { data: routeData, consume: consumeRouteData } = useRouteBootstrap(['frameworks', 'types', 'frameworkId']);
   const { configuration } = useUi();
   const configuredList = useMemo(
     () => getConfiguredModelView(configuration, 'comptabilite.AccountAccountType', 'list', {
@@ -37,11 +38,20 @@ export default function TypeList() {
     }),
     [configuration],
   );
-  const { types = [], loading, error: storeError, fetchTypes, deleteType, hydrateTypes } = useTypeStore();
-  const { frameworks = [], fetchFrameworks, hydrateFrameworks } = useFrameworkStore();
-  const preparedFrameworkRef = useRef('');
+  const { deleteType } = useTypeStore();
+  const frameworksQuery = useQuery(resolveResourceDataPlan('accounting.frameworks', {
+    params: { page_size: 500, ordering: 'code' },
+  }));
+  const frameworks = frameworksQuery.data?.rows || [];
 
-  const [frameworkId, setFrameworkId] = useState(() => sessionStorage.getItem(FRAMEWORK_SESSION_KEY) || '');
+  const [frameworkId, setFrameworkId] = useState(() => readFrameworkSelection(FRAMEWORK_SESSION_KEY));
+  const activeFrameworkId = frameworks.some((item) => String(item.id) === String(frameworkId))
+    ? String(frameworkId)
+    : String(frameworks[0]?.id || '');
+  const typesQuery = useQuery(resolveResourceDataPlan('accounting.account-types', {
+    params: { framework: activeFrameworkId, page_size: 500 },
+  }));
+  const types = activeFrameworkId ? typesQuery.data?.rows || [] : [];
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('all');
   const [balance, setBalance] = useState('all');
@@ -54,45 +64,10 @@ export default function TypeList() {
   const [success, setSuccess] = useState('');
 
   useEffect(() => {
-    if (routeData) {
-      if (consumeRouteData()) {
-        const selectedFrameworkId = String(routeData.frameworkId || '');
-        hydrateFrameworks(routeData.frameworks);
-        hydrateTypes(routeData.types);
-        setFrameworkId(selectedFrameworkId);
-        preparedFrameworkRef.current = selectedFrameworkId;
-        setLocalError(routeData.accountingDataError || '');
-      }
-      return;
-    }
-    if (!frameworks.length) fetchFrameworks({ page_size: 500 }).catch(() => {});
-  }, [fetchFrameworks, frameworks.length, routeData, consumeRouteData, hydrateFrameworks, hydrateTypes]);
-
-  useEffect(() => {
     if (!frameworks.length) return;
-    const exists = frameworks.some((framework) => String(framework.id) === String(frameworkId));
-    if (!exists) setFrameworkId(String(frameworks[0].id));
-  }, [frameworkId, frameworks]);
-
-  const loadData = useCallback(async () => {
-    if (!frameworkId) return;
-    try {
-      setLocalError('');
-      await fetchTypes({ framework: frameworkId });
-    } catch (requestError) {
-      setLocalError(errorMessage(requestError, 'Impossible de charger les natures de comptes.'));
-    }
-  }, [fetchTypes, frameworkId]);
-
-  useEffect(() => {
-    if (!frameworkId) return;
-    sessionStorage.setItem(FRAMEWORK_SESSION_KEY, String(frameworkId));
-    if (preparedFrameworkRef.current === String(frameworkId)) {
-      preparedFrameworkRef.current = '';
-      return;
-    }
-    loadData();
-  }, [frameworkId, loadData]);
+    if (String(frameworkId) !== activeFrameworkId) setFrameworkId(activeFrameworkId);
+    writeFrameworkSelection(FRAMEWORK_SESSION_KEY, activeFrameworkId, frameworks);
+  }, [activeFrameworkId, frameworkId, frameworks]);
 
   const filteredRows = useMemo(() => {
     const query = search.trim().toLocaleLowerCase('fr');
@@ -118,12 +93,12 @@ export default function TypeList() {
   }, [selectedIds, types]);
 
   const openType = useCallback((type) => {
-    navigate(`/comptabilite/types/${type.id}`, { state: { typeRecord: type, frameworkId } });
-  }, [frameworkId, navigate]);
+    navigate(`/comptabilite/types/${type.id}`, { state: { typeRecord: type, frameworkId: activeFrameworkId } });
+  }, [activeFrameworkId, navigate]);
 
   const editType = useCallback((type) => {
-    navigate(`/comptabilite/types/${type.id}/edit`, { state: { typeRecord: type, frameworkId } });
-  }, [frameworkId, navigate]);
+    navigate(`/comptabilite/types/${type.id}/edit`, { state: { typeRecord: type, frameworkId: activeFrameworkId } });
+  }, [activeFrameworkId, navigate]);
 
   const deleteSelected = useCallback(async () => {
     if (!selectedRows.length) return;
@@ -196,13 +171,13 @@ export default function TypeList() {
 
   const filterChips = useMemo(() => {
     const chips = [];
-    const framework = frameworks.find((item) => String(item.id) === String(frameworkId));
+    const framework = frameworks.find((item) => String(item.id) === activeFrameworkId);
     if (framework) chips.push({ id: 'framework', label: frameworkLabel(framework) });
     if (status !== 'all') chips.push({ id: 'status', label: status === 'active' ? 'Actifs' : 'Inactifs' });
     if (balance !== 'all') chips.push({ id: 'balance', label: balance === 'debit' ? 'Solde débiteur' : 'Solde créditeur' });
     if (reconciliation !== 'all') chips.push({ id: 'reconciliation', label: reconciliation === 'yes' ? 'Lettrables' : 'Non lettrables' });
     return chips;
-  }, [balance, frameworkId, frameworks, reconciliation, status]);
+  }, [activeFrameworkId, balance, frameworks, reconciliation, status]);
 
   const removeFilterChip = useCallback((chip) => {
     if (chip.id === 'status') setStatus('all');
@@ -216,7 +191,7 @@ export default function TypeList() {
       <FilterSection bordered={false}>
         <FilterField label="Référentiel comptable" span={2}>
           <FilterSelect
-            value={frameworkId}
+            value={activeFrameworkId}
             onChange={(event) => { setFrameworkId(event.target.value); setPage(1); }}
           >
             {frameworks.map((framework) => (
@@ -249,7 +224,7 @@ export default function TypeList() {
         </FilterField>
       </FilterGrid>
     </FilterPanel>
-  ), [balance, frameworkId, frameworks, reconciliation, status]);
+  ), [activeFrameworkId, balance, frameworks, reconciliation, status]);
 
   const selectionActions = useMemo(() => [
     { id: 'view', label: 'Voir', icon: <FiEye size={13} />, disabled: selectedRows.length !== 1, onClick: () => selectedRows[0] && openType(selectedRows[0]) },
@@ -271,20 +246,20 @@ export default function TypeList() {
       rows={filteredRows}
       rowKey="id"
       columns={columns}
-      loading={loading && !types.length}
-      error={localError || storeError || ''}
+      loading={(frameworksQuery.isLoading || typesQuery.isLoading) && !types.length}
+      error={localError || (frameworksQuery.error || typesQuery.error ? errorMessage(frameworksQuery.error || typesQuery.error, 'Impossible de charger les natures de comptes.') : '')}
       success={success}
       messageDuration={15000}
       onDismissError={() => setLocalError('')}
       onDismissSuccess={() => setSuccess('')}
-      emptyText={frameworkId ? 'Aucune nature de compte' : 'Sélectionnez un référentiel comptable'}
+      emptyText={activeFrameworkId ? 'Aucune nature de compte' : 'Sélectionnez un référentiel comptable'}
       searchValue={search}
       onSearchChange={(value) => { setSearch(value); setPage(1); }}
       searchPlaceholder={accountTypesIndex.features.search.placeholder}
       filterChips={filterChips}
       onRemoveFilterChip={removeFilterChip}
       renderFilters={renderFilters}
-      primaryAction={{ label: 'Nouvelle nature', icon: <FiPlus size={14} />, onClick: () => navigate('/comptabilite/types/new', { state: { frameworkId } }) }}
+      primaryAction={{ label: 'Nouvelle nature', icon: <FiPlus size={14} />, onClick: () => navigate('/comptabilite/types/new', { state: { frameworkId: activeFrameworkId } }) }}
       selectedRowKeys={selectedIds}
       onSelectionChange={setSelectedIds}
       selectionActions={selectionActions}

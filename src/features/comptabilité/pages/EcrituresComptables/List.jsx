@@ -1,6 +1,7 @@
 // src/features/comptabilité/pages/EcrituresComptables/List.jsx
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { useLocation, useNavigate, useRouteLoaderData } from 'react-router-dom';
 import {
   FiCheck,
@@ -17,13 +18,12 @@ import {
 } from '../../../../components/shared/FilterPanel';
 import { useEntity } from '../../../../context/EntityContext';
 import { formatDate } from '../../../../utils/format';
-import { apiClient } from '../../services';
 import { entryLinesEntity } from '../../../../entities/accounting/entryLines.entity';
 import { entryLinesIndex } from '../../../../entities/accounting/entryLines.index';
 import { piecesPreviewAdapter } from '../../adapters/piecesPreviewAdapter';
 import { exportRowsToCsv } from '../../../../utils/exportTableRows';
+import { resolveDataPlan } from '../../../../services/resolveDataPlan';
 
-const API = { moveLines: 'compta/move-lines/' };
 const MEMORY_KEY = 'comptabilite:ecritures:index:v1';
 const ACCOUNT_MOVE_LINE_MODEL = 'comptabilite.AccountMoveLine';
 const DEFAULT_COLUMNS = [
@@ -43,13 +43,11 @@ const ORDERING_FIELDS = {
   state: 'move__state',
 };
 
-const normalizeApiList = (data) => {
-  if (Array.isArray(data)) return data;
-  if (Array.isArray(data?.results)) return data.results;
-  if (Array.isArray(data?.data)) return data.data;
-  if (Array.isArray(data?.items)) return data.items;
-  return [];
-};
+const getSearchText = (line) => [
+  line?.date, getMoveName(line), getJournalCode(line), getJournalName(line),
+  getAccountCode(line), getAccountName(line), getPartnerName(line), line?.name,
+  getReconcileLabel(line), getStateLabel(getLineState(line)),
+].filter(Boolean).join(' ');
 
 const normalizeText = (value) => String(value || '')
   .trim()
@@ -171,104 +169,45 @@ const getReconcileClass = (line) => {
 
 const getLineId = (line) => line?.id || `${getMoveId(line) || 'move'}-${getAccountId(line) || 'account'}-${line?.date || ''}-${line?.name || ''}`;
 
-const getSearchText = (line) => [
-  line?.date, getMoveName(line), getJournalCode(line), getJournalName(line),
-  getAccountCode(line), getAccountName(line), getPartnerName(line), line?.name,
-  getReconcileLabel(line), getStateLabel(getLineState(line)),
-].filter(Boolean).join(' ');
-
-const getErrorMessage = (error, fallback) => {
-  const data = error?.response?.data;
-  if (typeof data?.detail === 'string') return data.detail;
-  if (typeof data === 'string' && data.trim()) return data;
-  return error?.message || fallback;
-};
-
 export default function EcrituresComptablesList() {
   const navigate = useNavigate();
   const location = useLocation();
   const routeData = useRouteLoaderData('app-root');
   const { activeEntity } = useEntity();
+  const rawConfig = routeData?.indexConfig;
   const moveIdFilter = useMemo(
     () => new URLSearchParams(location.search).get('move_id'),
     [location.search],
   );
-  const hasPreparedRouteData = routeData?.pathname === location.pathname
-    && String(routeData.companyId || '') === String(activeEntity?.id || '')
-    && String(routeData.moveIdFilter || '') === String(moveIdFilter || '')
-    && (Array.isArray(routeData.entryLines) || routeData.entryError);
-  const routeDataKey = hasPreparedRouteData
-    ? `${routeData.pathname}:${routeData.moveIdFilter || ''}`
-    : null;
-
-  const [lines, setLines] = useState(() => hasPreparedRouteData ? routeData.entryLines || [] : []);
-  const [loading, setLoading] = useState(() => !hasPreparedRouteData);
-  const [error, setError] = useState(() => hasPreparedRouteData ? routeData.entryError || '' : '');
   const [search, setSearch] = useState('');
   const [activeFilters, setActiveFilters] = useState([]);
   const [selectedIds, setSelectedIds] = useState([]);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(entryLinesIndex.features.pagination.defaultPageSize);
-  const [total, setTotal] = useState(() => hasPreparedRouteData ? Number(routeData.entryTotal || 0) : 0);
   const [visibleColumnIds, setVisibleColumnIds] = useState(DEFAULT_COLUMNS);
   const [sortColumn, setSortColumn] = useState(entryLinesIndex.features.sorting.defaultField);
   const [sortDirection, setSortDirection] = useState(entryLinesIndex.features.sorting.defaultDirection);
-  const requestIdRef = useRef(0);
-  const consumedRouteDataKeyRef = useRef(null);
-
-  const loadLines = useCallback(async () => {
-    const requestId = requestIdRef.current + 1;
-    requestIdRef.current = requestId;
-    setLoading(true);
-    setError('');
-    try {
-      const entityId = activeEntity?.id;
-      const stateFilter = activeFilters.find((filter) => filter.field === 'state')?.value;
-      const response = await apiClient.get(API.moveLines, {
-        params: {
-          company: entityId || undefined,
-          company_id: entityId || undefined,
-          move_id: moveIdFilter || undefined,
-          page,
-          page_size: pageSize,
-          search: search.trim() || undefined,
-          move__state: stateFilter || undefined,
-          ordering: sortColumn
-            ? `${sortDirection === 'desc' ? '-' : ''}${ORDERING_FIELDS[sortColumn] || 'date'}`
-            : undefined,
-        },
-      });
-      if (requestId !== requestIdRef.current) return;
-      const payload = response?.data ?? response;
-      const nextLines = normalizeApiList(payload);
-      setLines(nextLines);
-      setTotal(Number(payload?.count ?? payload?.total ?? nextLines.length));
-      setSelectedIds([]);
-    } catch (requestError) {
-      if (requestId !== requestIdRef.current) return;
-      setLines([]);
-      setTotal(0);
-      setError(getErrorMessage(requestError, entryLinesIndex.features.states.error));
-    } finally {
-      if (requestId === requestIdRef.current) setLoading(false);
-    }
-  }, [activeEntity?.id, activeFilters, moveIdFilter, page, pageSize, search, sortColumn, sortDirection]);
-
-  useEffect(() => {
-    if (hasPreparedRouteData && consumedRouteDataKeyRef.current !== routeDataKey) {
-      consumedRouteDataKeyRef.current = routeDataKey;
-      setLines(routeData.entryLines || []);
-      setTotal(Number(routeData.entryTotal || 0));
-      setError(routeData.entryError || '');
-      setLoading(false);
-      return undefined;
-    }
-
-    const delay = search.trim() ? 250 : 0;
-    const timer = window.setTimeout(() => { void loadLines(); }, delay);
-    return () => window.clearTimeout(timer);
-  }, [hasPreparedRouteData, loadLines, location.pathname, moveIdFilter, routeData, routeDataKey, search]);
-
+  const stateFilter = activeFilters.find((filter) => filter.field === 'state')?.value;
+  const requestParams = useMemo(() => ({
+    page,
+    page_size: pageSize,
+    search: search.trim() || undefined,
+    move_id: moveIdFilter || undefined,
+    move__state: stateFilter || undefined,
+    ordering: sortColumn ? `${sortDirection === 'desc' ? '-' : ''}${ORDERING_FIELDS[sortColumn] || 'date'}` : undefined,
+  }), [moveIdFilter, page, pageSize, search, sortColumn, sortDirection, stateFilter]);
+  const dataPlan = useMemo(() => rawConfig
+    ? resolveDataPlan(rawConfig, { entityId: activeEntity?.id, params: requestParams })
+    : { queryKey: ['missing-entry-index-config'], queryFn: async () => null, staleTime: 0 },
+  [activeEntity?.id, rawConfig, requestParams]);
+  const query = useQuery({ ...dataPlan, enabled: Boolean(rawConfig), placeholderData: (previous) => previous });
+  const lines = useMemo(() => query.data?.rows || [], [query.data?.rows]);
+  const total = Number(query.data?.total || 0);
+  const loading = Boolean(rawConfig) && query.isFetching;
+  const error = routeData?.indexConfigError || query.error?.message || '';
+  const [dismissedErrorKey, setDismissedErrorKey] = useState('');
+  const visibleError = dismissedErrorKey === dataPlan.resourceKey ? '' : error;
+  useEffect(() => { setSelectedIds([]); }, [dataPlan.resourceKey]);
   useEffect(() => { setPage(1); }, [search, activeFilters, moveIdFilter, pageSize]);
 
   const clearMoveFilter = useCallback(() => {
@@ -452,8 +391,8 @@ export default function EcrituresComptablesList() {
     columns={columns}
     rowKey={getLineId}
     loading={loading}
-    error={error}
-    onDismissError={() => setError('')}
+    error={visibleError}
+    onDismissError={() => setDismissedErrorKey(dataPlan.resourceKey || '')}
     emptyText={moveIdFilter ? 'Aucune écriture comptable pour cette pièce' : entryLinesIndex.features.states.empty}
     loadingText={entryLinesIndex.features.states.loading}
     searchValue={search}

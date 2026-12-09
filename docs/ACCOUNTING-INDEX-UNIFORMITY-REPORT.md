@@ -11,7 +11,7 @@ Le total 19/20 inclut les deux index pilotes Pièces et Écritures comptables, l
 | Index | Route | Définition |
 |---|---|---|
 | Pièces comptables | /comptabilite/pieces | `accounting.pieces` |
-| Écritures comptables | /comptabilite/ecritures | `accounting.entry-lines` |
+| Écritures comptables | /comptabilite/ecritures | `accounting.entry-lines.index (bootstrap backend)` |
 | Comptes / Plan comptable | /comptabilite/accounts (alias /plan-comptable) | `comptabilite.AccountAccount` |
 | Plans comptables | /comptabilite/plans | `comptabilite.AccountAccount.tree` |
 | Référentiels comptables | /comptabilite/frameworks | `comptabilite.FinanceAccountFramework` |
@@ -149,6 +149,55 @@ Les rectangles de l’en-tête, résumé, recherche, pagination, panneau de filt
 ## Conditions de paiement
 
 La page entre dans `standardReferenceIndex` sans perte métier : liste uniquement (un mode unique est valide), recherche, filtres Actives/Inactives/Sur facture, résumé, tri, pagination, regroupement, Favoris, création, actualisation et liens vers Paiements/Méthodes. Les cinq colonnes, dont Aperçu, restent présentes. Le panneau propriétaire, le menu de colonnes et la pagination dédiés ont été remplacés par les mécanismes partagés de `UnifiedIndexPage`. Les vues spécialisées, l’aperçu au survol et les actions de lot sont désactivés avec raison dans le manifeste.
+
+## Validation sur données réelles
+
+Playwright authentifié le 7 décembre 2026 contre l’API locale, sans interception des routes API. Le login E2E et la sélection d’entité ont réussi. L’audit stable couvre les 19 index `conforming` du manifeste comptable, plus `/partners` : 20 routes. Toutes affichent des lignes réelles, terminent sans état de chargement ni erreur console; les réponses API observées sont 200.
+
+| Index | Route | Lignes visibles |
+|---|---|---:|
+| Pièces | `/comptabilite/pieces` | 15 |
+| Écritures | `/comptabilite/ecritures` | 15 |
+| Comptes | `/comptabilite/accounts` | 25 |
+| Plans comptables | `/comptabilite/plans` | 50 |
+| Référentiels | `/comptabilite/frameworks` | 1 |
+| Groupes de comptes | `/comptabilite/groups` | 8 |
+| Types de comptes | `/comptabilite/types` | 25 |
+| Journaux | `/comptabilite/journaux` | 7 |
+| Séquences | `/comptabilite/sequences` | 6 |
+| Positions fiscales | `/comptabilite/positions-fiscales` | 1 |
+| Taux fiscaux | `/comptabilite/taux-fiscaux` | 2 |
+| Groupes de taxes | `/comptabilite/tax-groups` | 1 |
+| Retenues | `/comptabilite/withholding-taxes` | 1 |
+| Paiements | `/comptabilite/paiements` | 2 |
+| Méthodes de paiement | `/comptabilite/methodes-paiement` | 2 |
+| Conditions de paiement | `/comptabilite/conditions-paiement` | 1 |
+| Emprunts | `/comptabilite/emprunts` | 5 |
+| Immobilisations | `/comptabilite/immobilisations` | 1 |
+| Catégories d’immobilisations | `/comptabilite/categories-immobilisations` | 2 |
+| Partenaires (Core) | `/partners` | 11 |
+
+Les cartes réelles de Pièces et d’Écritures fonctionnent : la pièce survolée présente ses cinq lignes et leurs numéros de compte; l’aperçu d’une écriture montre les quatre contreparties, tandis que l’équilibre est calculé sur les cinq lignes de la pièce. Captures : `C:/Users/senio/Documents/Codex/e2e-real-accounting/card-piece.png` et `card-entry-lines.png`.
+
+Écart Partenaires : l’aperçu actuel ne présente pas l’adresse ni le RCCM, qui ne sont pas déclarés dans sa définition de carte. Le NIF est prévu, mais est vide sur l’enregistrement survolé. Aucun contenu n’a été ajouté à la page. Capture locale `card-partner.png` contient des données de partenaire et doit rester privée.
+
+Sur Taux fiscaux réels, le filtre Achat réduit la liste et son effacement la restaure; la recherche réduit les résultats et le regroupement s’active. La sauvegarde/restauration d’un favori avec regroupement n’a pas été attestée de manière fiable sur les données réelles. Le champ de recherche est volontairement représenté par la puce du favori actif; le test Playwright sur fixtures confirme que la recherche sauvegardée filtre toujours les lignes. Export CSV d’Écritures : sélection réelle exportée seule, ligne voisine non sélectionnée absente.
+
+Un défaut commun de hitbox empêchait le clic utilisateur sur le tri : la poignée de redimensionnement héritait de `width:100%` et `height:100%` de la règle générique des boutons enfants. Correction commune dans `src/styles/design-system.css`; le test du Lot 1 utilise maintenant de vrais clics navigateur. Tests ciblés Playwright : 9/9; tests unitaires `UnifiedIndexPage` : 4/4; build production réussi avec avertissements ESLint existants. Le serveur CRA existant ne répondait plus; le build statique isolé a été bloqué au login par CORS. La validation visuelle post-correctif et la reprise Playwright réelle après correctif restent donc non vérifiées.
+
+La sortie JSON sans corps de réponses ni données personnelles est dans `C:/Users/senio/Documents/Codex/e2e-real-accounting/index-audit-stable.json`; les captures d’index réelles correspondantes sont les fichiers `*-stable.png` du même dossier. Le diagnostic atteste 19 index du manifeste + Partenaires testé séparément; il ne suffit pas à déclarer « 16/20 conformes sur données réelles » avec comparaison visuelle exhaustive.
+
+## Proposition de préparation Core
+
+Aucun index Core n’est modifié dans cette passe. Ordre proposé, soumis à validation :
+
+1. Devises (`/currencies`) comme pilote du preset de référence, après caractérisation des opérations CRUD et actions existantes; conserver le contenu et les comportements métier.
+2. Pays (`/countries`) après séparation explicite de la liste des subdivisions; ne pas aplatir les relations parent/enfant dans le preset.
+3. Entités (`/entities`) après les listes simples : elles utilisent déjà `UnifiedIndexPage`, mais le changement d’entité et les permissions nécessitent des tests de caractérisation spécifiques.
+4. Partenaires : déjà sur le composant d’index commun; définir et vérifier les champs complémentaires réels de l’aperçu avant de le déclarer validé.
+5. Banques, banques partenaires, utilisateurs/sécurité, traductions, tâches et menus : hors premier lot générique, car ils comportent des relations, permissions, hiérarchies ou éditeurs spécialisés.
+
+Preset proposé : liste, recherche, filtres, favoris, regroupement seulement s’il ne casse pas une hiérarchie, tri, pagination, résumé et états communs. Les actions restent typées par entité; l’aperçu est désactivé avec raison tant que son caractère complémentaire n’est pas démontré. Ne pas forcer les autres index dans ce preset.
 
 ## Vérifications différées
 

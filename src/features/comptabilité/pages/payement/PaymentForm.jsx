@@ -17,6 +17,7 @@ import {
   FiX,
 } from 'react-icons/fi';
 import axiosInstance from '../../../../config/axiosInstance';
+import { businessCacheKey, registerBusinessCacheClearer } from '../../../../services/businessCacheScope';
 import UnifiedFormPage from '../../../../components/UnifiedFormPage';
 import ColumnVisibilityMenu from '../../../../components/ColumnVisibilityMenu';
 import StatusTrack from '../../../../components/StatusTrack';
@@ -58,6 +59,10 @@ const PAYMENT_COLUMN_WIDTHS_STORAGE_KEY = 'paymentAccountingColumnWidths';
 const PAYMENT_LINE_META_PREFIX = '__SOMANE_PAYMENT_LINE__:';
 let paymentOptionsCache = null;
 let paymentOptionsPromise = null;
+registerBusinessCacheClearer(() => {
+  paymentOptionsCache = null;
+  paymentOptionsPromise = null;
+});
 const PAYMENT_ACTIONS_COLUMN_WIDTH = 42;
 const DEFAULT_PAYMENT_COLUMN_WIDTHS = PAYMENT_TABLE_COLUMNS.reduce(
   (widths, column) => ({ ...widths, [column.key]: column.width }),
@@ -456,7 +461,7 @@ const PaymentProcess = ({ state }) => {
 };
 
 const loadPaymentOptions = async (entityId) => {
-  const cacheKey = String(entityId || '');
+  const cacheKey = businessCacheKey('payment-form-options', entityId);
   if (paymentOptionsCache?.entityId === cacheKey) return paymentOptionsCache.data;
   if (paymentOptionsPromise?.entityId === cacheKey) return paymentOptionsPromise.promise;
 
@@ -531,7 +536,7 @@ export default function PaymentForm({ mode = 'create' }) {
     };
   });
   const [options, setOptions] = useState(() => (
-    paymentOptionsCache?.entityId === String(activeEntity?.id || '')
+    paymentOptionsCache?.entityId === businessCacheKey('payment-form-options', activeEntity?.id)
       ? paymentOptionsCache.data
       : { journals: [], partners: [], currencies: [], methodLines: [] }
   ));

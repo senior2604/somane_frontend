@@ -1,12 +1,12 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { FiPlus, FiRefreshCw } from 'react-icons/fi';
 import { useNavigate } from 'react-router-dom';
 import UnifiedIndexPage from '../../../../components/UnifiedIndexPage';
 import { FilterClear, FilterOption, FilterOptions, FilterPanel, FilterSection } from '../../../../components/shared/FilterPanel';
 import { paymentTermsIndex } from '../../../../entities/accounting/lot2Indexes';
-import useRouteBootstrap from '../../../../hooks/useRouteBootstrap';
-import axiosInstance from '../../../../config/axiosInstance';
-import { getActiveEntityId, normalizeApiList, normalizeText } from './paymentShared.jsx';
+import { getActiveEntityId, normalizeText } from './paymentShared.jsx';
+import { resolveResourceDataPlan } from '../../../../services/resolveDataPlan';
 
 const API_TERMS = 'compta/payment-terms/';
 const MEMORY_KEY = 'comptabilite:conditions-paiement:index';
@@ -18,10 +18,16 @@ const FILTER_OPTIONS = [
 
 export default function PaymentTerms() {
   const navigate = useNavigate();
-  const { data: routeData, consume: consumeRouteData } = useRouteBootstrap(['paymentTerms']);
-  const routeCompanyMatches = routeData && String(routeData.companyId || '') === String(getActiveEntityId() || '');
-  const [terms, setTerms] = useState(() => (routeCompanyMatches ? routeData.paymentTerms : []));
-  const [loading, setLoading] = useState(() => !routeCompanyMatches);
+  const entityId = getActiveEntityId();
+  const dataParams = useMemo(() => ({
+    company: entityId || undefined,
+    company_id: entityId || undefined,
+    page_size: 1000,
+    ordering: 'sequence,name',
+  }), [entityId]);
+  const termsQuery = useQuery(resolveResourceDataPlan('accounting.payment-terms', { entityId, params: dataParams }));
+  const terms = termsQuery.data?.rows || [];
+  const loading = termsQuery.isLoading || (termsQuery.isFetching && !terms.length);
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
   const [filters, setFilters] = useState([]);
@@ -29,39 +35,10 @@ export default function PaymentTerms() {
   const [pageSize, setPageSize] = useState(50);
 
   const loadData = useCallback(async () => {
-    setLoading(true);
     setError('');
-    const entityId = getActiveEntityId();
-    const attempts = [
-      { company: entityId || undefined, page_size: 1000, ordering: 'sequence,name' },
-      { company_id: entityId || undefined, page_size: 1000, ordering: 'sequence,name' },
-      { entity_id: entityId || undefined, page_size: 1000, ordering: 'sequence,name' },
-      { page_size: 1000, ordering: 'sequence,name' },
-    ];
-    for (const params of attempts) {
-      try {
-        const response = await axiosInstance.get(API_TERMS, { params });
-        setTerms(normalizeApiList(response.data));
-        setLoading(false);
-        return;
-      } catch (requestError) {
-        setError(requestError?.message || 'Impossible de charger les conditions de paiement.');
-      }
-    }
-    setTerms([]);
-    setLoading(false);
-  }, []);
-
-  useEffect(() => {
-    if (routeCompanyMatches) {
-      if (consumeRouteData()) {
-        setTerms(routeData.paymentTerms);
-        setLoading(false);
-      }
-      return;
-    }
-    loadData();
-  }, [consumeRouteData, loadData, routeCompanyMatches, routeData]);
+    const result = await termsQuery.refetch();
+    if (result.error) setError(result.error.message || 'Impossible de charger les conditions de paiement.');
+  }, [termsQuery]);
 
   const addFilter = useCallback((id) => {
     setFilters((current) => (current.includes(id) ? current : [...current, id]));
@@ -143,7 +120,7 @@ export default function PaymentTerms() {
       rowKey="id"
       columns={columns}
       loading={loading}
-      error={error}
+      error={error || termsQuery.error?.message || ''}
       onDismissError={() => setError('')}
       emptyText="Aucune condition de paiement"
       searchValue={search}

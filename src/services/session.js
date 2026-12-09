@@ -1,3 +1,10 @@
+import {
+  clearBusinessCaches,
+  clearBusinessCachesOnIdentityChange,
+  getCurrentEntityCacheId,
+  getCurrentUserCacheId,
+} from './businessCacheScope';
+
 /**
  * Source de vérité unique pour la session utilisateur.
  *
@@ -34,7 +41,6 @@ function getStorage(kind) {
     return null;
   }
 }
-
 function firstValidValue(storages, keys, minLength = 1) {
   for (const storage of storages) {
     if (!storage) continue;
@@ -52,7 +58,6 @@ function firstValidValue(storages, keys, minLength = 1) {
   }
   return null;
 }
-
 /** Retourne le JWT d'accès, quelle que soit l'ancienne clé utilisée. */
 export function getAccessToken() {
   // Un JWT fait toujours plus de 10 caractères : cela évite de considérer
@@ -103,6 +108,14 @@ export function setSession({ access, refresh, user, security, entity } = {}) {
   if (!local) return false;
 
   try {
+    if (user !== undefined && user !== null) {
+      const previous = { userId: getCurrentUserCacheId(), entityId: getCurrentEntityCacheId() };
+      const incomingUserId = user.id ?? user.user_id ?? user.username ?? user.email ?? 'anonymous';
+      clearBusinessCachesOnIdentityChange(previous, {
+        userId: incomingUserId,
+        entityId: entity ?? user.entite_active ?? user.company_id ?? previous.entityId,
+      });
+    }
     if (typeof access === 'string' && access.trim()) {
       const token = access.trim();
       local.setItem(SESSION_KEYS.access, token);
@@ -172,6 +185,8 @@ export function clearSession() {
       }
     });
   }
+
+  clearBusinessCaches();
 
   clearAuthCookies();
 

@@ -3,6 +3,8 @@
 import { create } from 'zustand';
 import axiosInstance from '../../config/axiosInstance';
 import { ENDPOINTS } from '../../config/api';
+import { registerBusinessCacheClearer } from '../../services/businessCacheScope';
+import { fetchResourceRows } from '../../services/resolveDataPlan';
 
 const useTypeStore = create((set, get) => ({
   // État
@@ -21,11 +23,12 @@ const useTypeStore = create((set, get) => ({
   fetchTypes: async (params = {}) => {
     set({ loading: true, error: null });
     try {
-      const response = await axiosInstance.get(ENDPOINTS.COMPTA.TYPES, { params });
+      const data = await fetchResourceRows('accounting.account-types', { params });
       set({
-        types: response.data.results || response.data,
+        types: data,
         loading: false,
       });
+      return data;
     } catch (error) {
       set({
         error: error.response?.data?.detail || 'Erreur lors du chargement des natures de comptes',
@@ -112,6 +115,9 @@ const useTypeStore = create((set, get) => ({
   },
 
   clearError: () => set({ error: null }),
+  reset: () => set({ types: [], currentType: null, loading: false, error: null }),
 }));
+
+registerBusinessCacheClearer(() => useTypeStore.getState().reset());
 
 export default useTypeStore;

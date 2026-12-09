@@ -1,15 +1,17 @@
 // src/features/comptabilite/pages/plans-comptables/PlanList.jsx
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
+import { useLocation, useNavigate, useRouteLoaderData } from 'react-router-dom';
 import { FiChevronDown, FiChevronRight, FiFolder, FiPlus } from 'react-icons/fi';
 import UnifiedIndexPage from '../../../../components/UnifiedIndexPage';
 import { ENDPOINTS } from '../../../../config/api';
 import axiosInstance from '../../../../config/axiosInstance';
-import useFrameworkStore from '../../../../stores/comptabilite/frameworkStore';
 import { formatDate } from '../../../../utils/format';
 import SomaneSelect from '../../../../components/SomaneSelect';
 import { chartOfAccountsIndex } from '../../../../entities/accounting/referenceIndexes';
 import { resolveIndexSummary } from '../../../../entities/standardReferenceIndex';
+import { readFrameworkSelection, writeFrameworkSelection, getCurrentEntityCacheId } from '../../../../services/businessCacheScope';
+import { resolveResourceDataPlan, updateResourceData } from '../../../../services/resolveDataPlan';
 
 const FRAMEWORK_SESSION_KEY = 'plan_list_selected_framework';
 const MEMORY_KEY = 'comptabilite:plan:index:v3';
@@ -50,13 +52,6 @@ const COLUMNS = [
   { id: 'write_uid_name', label: 'Modifié par', minWidth: 120 },
   { id: 'write_date', label: 'Date de modification', minWidth: 135 },
 ];
-
-const normalizeList = (payload) => {
-  const data = payload?.data ?? payload;
-  if (Array.isArray(data)) return data;
-  if (Array.isArray(data?.results)) return data.results;
-  return [];
-};
 
 const relationId = (value) => {
   if (!value) return null;
@@ -179,11 +174,21 @@ const errorMessage = (error, fallback) => error?.response?.data?.detail || error
 
 function PlanList() {
   const navigate = useNavigate();
-  const { frameworks = [], fetchFrameworks, loading: frameworksLoading } = useFrameworkStore();
-  const [frameworkId, setFrameworkId] = useState(() => sessionStorage.getItem(FRAMEWORK_SESSION_KEY) || '');
-  const [groups, setGroups] = useState([]);
-  const [accounts, setAccounts] = useState([]);
-  const [loading, setLoading] = useState(false);
+  const location = useLocation();
+  const routeData = useRouteLoaderData('app-root');
+  const entityId = getCurrentEntityCacheId();
+  const frameworksPlan = useMemo(() => resolveResourceDataPlan('accounting.frameworks', {
+    entityId,
+    params: { page_size: 500 },
+  }), [entityId]);
+  const frameworksQuery = useQuery(frameworksPlan);
+  const frameworks = frameworksQuery.data?.rows || [];
+  const frameworksLoading = frameworksQuery.isLoading;
+  const [frameworkId, setFrameworkId] = useState(() => (
+    routeData?.pathname === location.pathname && routeData.frameworkId
+      ? String(routeData.frameworkId)
+      : readFrameworkSelection(FRAMEWORK_SESSION_KEY)
+  ));
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [search, setSearch] = useState('');
@@ -199,53 +204,32 @@ function PlanList() {
   const [pageSize, setPageSize] = useState(50);
 
   useEffect(() => {
-    if (!frameworks.length) fetchFrameworks({ page_size: 500 }).catch(() => {});
-  }, [fetchFrameworks, frameworks.length]);
-
-  useEffect(() => {
     if (!frameworks.length) return;
     const exists = frameworks.some((framework) => String(framework.id) === String(frameworkId));
     if (!exists) setFrameworkId(String(frameworks[0].id));
   }, [frameworkId, frameworks]);
 
-  const loadPlan = useCallback(async () => {
-    if (!frameworkId) return;
-    setLoading(true);
-    setError('');
-    try {
-      const lightEndpoint = `${ENDPOINTS.COMPTA.ACCOUNTS}plan-light/`;
-      const response = await axiosInstance.get(lightEndpoint, { params: { framework: frameworkId }, timeout: 30000 });
-      const nextGroups = normalizeList(response.data?.groups || []);
-      const nextAccounts = normalizeList(response.data?.accounts || []);
-      setGroups(nextGroups);
-      setAccounts(nextAccounts.sort(sortByCode));
-      setExpanded(Object.fromEntries(nextGroups.map((group) => [String(group.id), true])));
-    } catch (lightError) {
-      try {
-        const [groupsResponse, accountsResponse] = await Promise.all([
-          axiosInstance.get(ENDPOINTS.COMPTA.GROUPS, { params: { framework: frameworkId, page_size: 5000, ordering: 'code' } }),
-          axiosInstance.get(ENDPOINTS.COMPTA.ACCOUNTS, { params: { framework: frameworkId, page_size: 5000, ordering: 'code' }, timeout: 60000 }),
-        ]);
-        const nextGroups = normalizeList(groupsResponse);
-        setGroups(nextGroups);
-        setAccounts(normalizeList(accountsResponse).sort(sortByCode));
-        setExpanded(Object.fromEntries(nextGroups.map((group) => [String(group.id), true])));
-      } catch (requestError) {
-        setError(errorMessage(requestError, 'Impossible de charger le plan comptable.'));
-      }
-    } finally {
-      setLoading(false);
-    }
-  }, [frameworkId]);
+  const planParams = useMemo(() => ({ framework: frameworkId || undefined }), [frameworkId]);
+  const planOptions = useMemo(() => resolveResourceDataPlan('accounting.chart-of-accounts-plan', {
+    entityId,
+    params: planParams,
+  }), [entityId, planParams]);
+  const planQuery = useQuery({ ...planOptions, enabled: Boolean(frameworkId) });
+  const groups = planQuery.data?.summary?.groups || [];
+  const accounts = planQuery.data?.summary?.accounts || [];
+  const loading = planQuery.isLoading || (planQuery.isFetching && !planQuery.data);
+
+  useEffect(() => {
+    if (groups.length) setExpanded(Object.fromEntries(groups.map((group) => [String(group.id), true])));
+  }, [groups]);
 
   useEffect(() => {
     if (!frameworkId) return;
-    sessionStorage.setItem(FRAMEWORK_SESSION_KEY, String(frameworkId));
+    writeFrameworkSelection(FRAMEWORK_SESSION_KEY, frameworkId, frameworks);
     setPage(1);
     setClassPrefixes([]);
     setQuickPrefix('');
-    loadPlan();
-  }, [frameworkId, loadPlan]);
+  }, [frameworkId, frameworks]);
 
   useEffect(() => {
     const handleTyping = (event) => {
@@ -298,17 +282,24 @@ function PlanList() {
     const nextValue = !account.reconcile;
     const previous = accounts;
     setSavingAccountId(account.id);
-    setAccounts((current) => current.map((item) => String(item.id) === String(account.id) ? { ...item, reconcile: nextValue } : item));
+    updateResourceData('accounting.chart-of-accounts-plan', (current) => {
+      const nextAccounts = (current.summary?.accounts || []).map((item) => String(item.id) === String(account.id) ? { ...item, reconcile: nextValue } : item);
+      return { ...current, rows: nextAccounts, summary: { ...current.summary, accounts: nextAccounts } };
+    }, { entityId, params: planParams });
     try {
       await axiosInstance.patch(`${ENDPOINTS.COMPTA.ACCOUNTS}${account.id}/`, { reconcile: nextValue });
       setSuccess('Lettrage du compte mis à jour.');
     } catch (requestError) {
-      setAccounts(previous);
+      updateResourceData('accounting.chart-of-accounts-plan', (current) => ({
+        ...current,
+        rows: previous,
+        summary: { ...current.summary, accounts: previous },
+      }), { entityId, params: planParams });
       setError(errorMessage(requestError, 'Impossible de modifier le lettrage du compte.'));
     } finally {
       setSavingAccountId(null);
     }
-  }, [accounts, savingAccountId]);
+  }, [accounts, entityId, planParams, savingAccountId]);
 
   const filterChips = useMemo(() => {
     const chips = [];
@@ -437,7 +428,7 @@ function PlanList() {
       rowKey="id"
       columns={COLUMNS}
       loading={(loading || frameworksLoading) && !filteredRows.length}
-      error={error}
+      error={error || (planQuery.error ? errorMessage(planQuery.error, 'Impossible de charger le plan comptable.') : '')}
       success={success}
       messageDuration={15000}
       onDismissError={() => setError('')}

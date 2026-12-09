@@ -21,6 +21,7 @@ import {
 } from 'react-icons/fi';
 import { useEntity } from '../../../../context/EntityContext';
 import { apiClient } from '../../../../services/apiClient';
+import { businessCacheKey } from '../../../../services/businessCacheScope';
 import UnifiedFormPage from '../../../../components/UnifiedFormPage';
 import SomaneSelect from '../../../../components/SomaneSelect';
 
@@ -123,7 +124,7 @@ const entityLabel = (entity) => (
 
 const readCache = (key, fallback = null) => {
   try {
-    const value = window.sessionStorage.getItem(key);
+    const value = window.sessionStorage.getItem(businessCacheKey(key));
     return value ? JSON.parse(value) : fallback;
   } catch {
     return fallback;
@@ -132,7 +133,7 @@ const readCache = (key, fallback = null) => {
 
 const writeCache = (key, value) => {
   try {
-    window.sessionStorage.setItem(key, JSON.stringify(value));
+    window.sessionStorage.setItem(businessCacheKey(key), JSON.stringify(value));
   } catch {}
 };
 

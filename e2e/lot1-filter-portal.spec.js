@@ -224,11 +224,11 @@ test.describe('Lot 1 - comportement des filtres', () => {
         await expect(sortButtons).toHaveCount(0);
       } else {
         const firstSortButton = sortButtons.first();
-        await firstSortButton.evaluate((button) => button.click());
+        await firstSortButton.click();
         const header = firstSortButton.locator('xpath=ancestor::th');
         const firstSort = await header.getAttribute('aria-sort');
         expect(['ascending', 'descending']).toContain(firstSort);
-        await firstSortButton.evaluate((button) => button.click());
+        await firstSortButton.click();
         await expect(header).not.toHaveAttribute('aria-sort', firstSort);
       }
 
@@ -324,6 +324,42 @@ test('un favori restaure le filtre métier et le regroupement', async ({ page })
   await page.getByRole('button', { name: 'Kanban' }).click();
   await expect(page.locator('.somane-kanban__heading').filter({ hasText: 'Bénin' })).toBeVisible();
   await expect(page.locator('.somane-kanban__heading').filter({ hasText: 'Togo' })).toHaveCount(0);
+});
+
+test('un favori restaure aussi sa recherche même si celle-ci est représentée par sa puce', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('access_token', 'playwright-favorite-search-test-token');
+    localStorage.setItem('user_data', JSON.stringify({ id: 1, username: 'e2e', company_id: 1 }));
+    localStorage.setItem('currentEntite', JSON.stringify({ id: 1, raison_sociale: 'Entité E2E', currency_detail: { code: 'XOF' } }));
+    localStorage.setItem('entiteActive', '1');
+  });
+  await page.route('**/*', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith('/compta/frameworks/')) {
+      await route.fulfill({ json: { count: frameworksFixture.length, results: frameworksFixture } });
+    } else if (url.pathname.includes('/api/')) {
+      await route.fulfill({ json: { count: 0, results: [] } });
+    } else {
+      await route.continue();
+    }
+  });
+
+  await page.goto('/comptabilite/frameworks');
+  await expect(page.getByText('Référentiel SYS')).toBeVisible();
+  const search = page.locator('.somane-list-search__input');
+  await search.fill('Togo');
+  await expect(page.getByText('Référentiel OHADA')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Ouvrir les filtres' }).click();
+  await page.getByRole('textbox', { name: 'Nom du favori de recherche' }).fill('Recherche Togo');
+  await page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Recherche Togo', exact: true })).toBeVisible();
+
+  await search.fill('');
+  await expect(page.getByText('Référentiel OHADA')).toBeVisible();
+  await page.getByRole('button', { name: 'Recherche Togo', exact: true }).click();
+  await expect(page.locator('.somane-list-search__favorite-chip')).toContainText('Recherche Togo');
+  await expect(page.getByText('Référentiel SYS')).toBeVisible();
+  await expect(page.getByText('Référentiel OHADA')).toHaveCount(0);
 });
 
 test('un filtre Select dans le panneau commun applique son choix sans fermer le panneau', async ({ page }) => {

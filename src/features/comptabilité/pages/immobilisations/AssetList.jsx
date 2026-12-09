@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { FiCheck, FiEye, FiFolder, FiPause, FiPlus, FiTrash2, FiX } from 'react-icons/fi';
 import { useLocation, useNavigate } from 'react-router-dom';
 
@@ -6,6 +7,7 @@ import UnifiedIndexPage from '../../../../components/UnifiedIndexPage';
 import { assetsIndex } from '../../../../entities/accounting/lot3Indexes';
 import { FilterField, FilterGrid, FilterPanel, FilterSelect } from '../../../../components/shared/FilterPanel';
 import axiosInstance from '../../../../config/axiosInstance';
+import { resolveResourceDataPlan, setResourceRows } from '../../../../services/resolveDataPlan';
 import { useUi } from '../../../../context/UiContext';
 import { applyConfiguredListColumns, getConfiguredModelView } from '../../../../services/metadataViews';
 import {
@@ -18,28 +20,12 @@ import {
   formatMoney,
   getActionErrorMessage,
   getActiveEntityId,
-  normalizeApiList,
   normalizeText,
   relationId,
 } from './assetShared.jsx';
-import useRouteBootstrap from '../../../../hooks/useRouteBootstrap';
 
 const MEMORY_KEY = 'comptabilite:assets:index:v1';
-const CACHE_KEY = 'somane:assets:list-cache:v1';
 const DEFAULT_COLUMNS = ['code', 'name', 'category', 'original_value', 'book_value', 'acquisition_date', 'method', 'state'];
-
-const readCache = () => {
-  try {
-    const parsed = JSON.parse(sessionStorage.getItem(CACHE_KEY) || 'null');
-    return Array.isArray(parsed?.rows) ? parsed.rows : [];
-  } catch {
-    return [];
-  }
-};
-
-const writeCache = (rows) => {
-  try { sessionStorage.setItem(CACHE_KEY, JSON.stringify({ rows, savedAt: Date.now() })); } catch {}
-};
 
 const categoryName = (asset) => asset.category_name || asset.category_id_label || asset.category?.name || '-';
 const currencyCode = (asset) => asset.currency_code || asset.currency_id_label || asset.currency?.code || 'XOF';
@@ -52,11 +38,12 @@ export default function AssetList() {
 
   const navigate = useNavigate();
   const location = useLocation();
-  const { data: routeData, consume: consumeRouteData } = useRouteBootstrap(['assets']);
   const entityId = getActiveEntityId();
   const parentFilterId = new URLSearchParams(location.search).get('parent_id') || '';
-  const hasMatchingRouteData = routeData && String(routeData.companyId || '') === String(entityId || '');
-  const [assets, setAssets] = useState(() => hasMatchingRouteData ? routeData.assets : readCache());
+  const dataParams = useMemo(() => ({ company_id: entityId || undefined, parent_id: parentFilterId || undefined, page_size: 1000, ordering: '-acquisition_date,-id' }), [entityId, parentFilterId]);
+  const assetsQuery = useQuery(resolveResourceDataPlan('accounting.assets', { entityId, params: dataParams }));
+  const assets = assetsQuery.data?.rows || [];
+  const setAssets = useCallback((updater) => setResourceRows('accounting.assets', updater, { entityId, params: dataParams }), [dataParams, entityId]);
   const [search, setSearch] = useState('');
   const [stateFilter, setStateFilter] = useState('all');
   const [categoryFilter, setCategoryFilter] = useState('all');
@@ -65,27 +52,16 @@ export default function AssetList() {
   const [visibleColumns, setVisibleColumns] = useState(DEFAULT_COLUMNS);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
-  const [loading, setLoading] = useState(() => !hasMatchingRouteData && !readCache().length);
+  const loading = assetsQuery.isLoading || (assetsQuery.isFetching && !assets.length);
   const [actionLoading, setActionLoading] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
-  const loadAssets = useCallback(async ({ silent = false } = {}) => {
-    if (!silent) setLoading(true);
+  const loadAssets = useCallback(async () => {
     setError('');
-    try {
-      const response = await axiosInstance.get(API.assets, {
-        params: { company_id: entityId || undefined, parent_id: parentFilterId || undefined, page_size: 1000, ordering: '-acquisition_date,-id' },
-      });
-      const rows = normalizeApiList(response.data);
-      setAssets(rows);
-      if (!parentFilterId) writeCache(rows);
-    } catch (requestError) {
-      setError(getActionErrorMessage(requestError, 'Impossible de charger les immobilisations.'));
-    } finally {
-      setLoading(false);
-    }
-  }, [entityId, parentFilterId]);
+    const result = await assetsQuery.refetch();
+    if (result.error) setError(getActionErrorMessage(result.error, 'Impossible de charger les immobilisations.'));
+  }, [assetsQuery]);
 
   useEffect(() => {
     const returned = location.state?.createdRecord || location.state?.updatedRecord;
@@ -94,21 +70,10 @@ export default function AssetList() {
       setAssets((current) => {
         const exists = current.some((row) => String(row.id) === String(returnedId));
         const rows = exists ? current.map((row) => String(row.id) === String(returnedId) ? returned : row) : [returned, ...current];
-        if (!parentFilterId) writeCache(rows);
         return rows;
       });
     }
-    if (hasMatchingRouteData) {
-      if (consumeRouteData()) {
-        setAssets(routeData.assets);
-        if (!parentFilterId) writeCache(routeData.assets);
-        setError(routeData.accountingDataError || '');
-        setLoading(false);
-      }
-      return;
-    }
-    loadAssets({ silent: true });
-  }, [loadAssets, location.state, parentFilterId, consumeRouteData, routeData, hasMatchingRouteData]);
+  }, [location.state, parentFilterId, setAssets]);
 
   const categories = useMemo(() => {
     const values = new Map();
@@ -170,7 +135,6 @@ export default function AssetList() {
       const removed = new Set(targets.map((asset) => String(asset.id)));
       setAssets((current) => {
         const rows = current.filter((asset) => !removed.has(String(asset.id)));
-        writeCache(rows);
         return rows;
       });
       setSelectedIds([]);
@@ -251,7 +215,7 @@ export default function AssetList() {
       rowKey="id"
       columns={columns}
       loading={loading && !assets.length}
-      error={error}
+      error={error || (assetsQuery.error ? getActionErrorMessage(assetsQuery.error, 'Impossible de charger les immobilisations.') : '')}
       success={success}
       messageDuration={15000}
       onDismissError={() => setError('')}

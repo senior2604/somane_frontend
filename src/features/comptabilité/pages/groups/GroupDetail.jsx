@@ -8,6 +8,8 @@ import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import UnifiedFormPage from '../../../../components/UnifiedFormPage';
 import Badge from '../../../../components/shared/Badge';
 import useGroupStore from '../../../../stores/comptabilite/groupStore';
+import useFrameworkStore from '../../../../stores/comptabilite/frameworkStore';
+import { writeFrameworkSelection } from '../../../../services/businessCacheScope';
 
 const { confirm } = Modal;
 
@@ -67,7 +69,7 @@ export default function GroupDetail() {
         setGroup(freshGroup);
         const frameworkId = relationId(freshGroup.framework);
         if (frameworkId) {
-          sessionStorage.setItem('group_list_selected_framework', String(frameworkId));
+          writeFrameworkSelection('group_list_selected_framework', frameworkId, useFrameworkStore.getState().frameworks || []);
           fetchGroups({ framework: frameworkId }).catch(() => {});
         }
       } catch (error) {

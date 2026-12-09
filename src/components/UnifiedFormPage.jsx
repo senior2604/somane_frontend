@@ -6,6 +6,7 @@ import React, {
   useState,
 } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { businessCacheKey, businessContextStorageKey } from '../services/businessCacheScope';
 import { useLanguage } from '../context/LanguageContext';
 import { isCorePage } from '../services/pageModule';
 import { useNotifications } from '../context/NotificationContext';
@@ -25,6 +26,7 @@ const HISTORY_KEY = 'somane:navigation:history';
 const CURRENT_PAGE_KEY = 'somane:navigation:current-page';
 const PREVIOUS_PAGE_KEY = 'somane:navigation:previous-page';
 const HISTORY_CHANGED_EVENT = 'somane:navigation-history-changed';
+const scopedNavigationKey = (key) => businessContextStorageKey('somane:navigation', key);
 const FORM_MEMORY_PREFIX = 'somane:unified-form';
 const debugUnifiedForm = (message, details) => {
   if (typeof process !== 'undefined' && process.env?.NODE_ENV === 'production') return;
@@ -92,7 +94,7 @@ const normalizeHistoryPage = (page) => {
 
 const readHistory = () => {
   if (typeof window === 'undefined') return [];
-  const history = safeParse(window.sessionStorage.getItem(HISTORY_KEY), []);
+  const history = safeParse(window.sessionStorage.getItem(scopedNavigationKey(HISTORY_KEY)), []);
   return Array.isArray(history)
     ? history.filter(page => page?.path && page?.label).map(normalizeHistoryPage)
     : [];
@@ -103,10 +105,10 @@ const writeCurrentPage = (page) => {
 
   try {
     const history = readHistory();
-    const currentPage = safeParse(window.sessionStorage.getItem(CURRENT_PAGE_KEY));
+    const currentPage = safeParse(window.sessionStorage.getItem(scopedNavigationKey(CURRENT_PAGE_KEY)));
 
     if (currentPage?.path && currentPage.path !== page.path) {
-      window.sessionStorage.setItem(PREVIOUS_PAGE_KEY, JSON.stringify(currentPage));
+      window.sessionStorage.setItem(scopedNavigationKey(PREVIOUS_PAGE_KEY), JSON.stringify(currentPage));
     }
 
     if (history[history.length - 1]?.path === page.path) {
@@ -115,8 +117,8 @@ const writeCurrentPage = (page) => {
       history.push(page);
     }
 
-    window.sessionStorage.setItem(HISTORY_KEY, JSON.stringify(history.slice(-20)));
-    window.sessionStorage.setItem(CURRENT_PAGE_KEY, JSON.stringify(page));
+    window.sessionStorage.setItem(scopedNavigationKey(HISTORY_KEY), JSON.stringify(history.slice(-20)));
+    window.sessionStorage.setItem(scopedNavigationKey(CURRENT_PAGE_KEY), JSON.stringify(page));
     window.dispatchEvent(new CustomEvent(HISTORY_CHANGED_EVENT));
   } catch {}
 };
@@ -275,7 +277,8 @@ export default function UnifiedFormPage({
 
   useEffect(() => {
     if (!rememberForm || !resolvedMemoryKey || restoredRef.current) return;
-    const saved = safeParse(window.sessionStorage.getItem(resolvedMemoryKey));
+    const scopedMemoryKey = businessCacheKey(`form-memory:${resolvedMemoryKey}`);
+    const saved = safeParse(window.sessionStorage.getItem(scopedMemoryKey));
     if (saved?.state && typeof onRestoreMemoryState === 'function') {
       onRestoreMemoryState(saved.state);
     }
@@ -284,10 +287,11 @@ export default function UnifiedFormPage({
 
   useEffect(() => {
     if (!rememberForm || !resolvedMemoryKey || !restoredRef.current) return undefined;
+    const scopedMemoryKey = businessCacheKey(`form-memory:${resolvedMemoryKey}`);
     window.clearTimeout(saveTimerRef.current);
     saveTimerRef.current = window.setTimeout(() => {
       try {
-        window.sessionStorage.setItem(resolvedMemoryKey, JSON.stringify({
+        window.sessionStorage.setItem(scopedMemoryKey, JSON.stringify({
           state: memoryState,
           savedAt: Date.now(),
         }));
@@ -389,7 +393,7 @@ export default function UnifiedFormPage({
     }
 
     try {
-      window.sessionStorage.removeItem(resolvedMemoryKey);
+      window.sessionStorage.removeItem(businessCacheKey(`form-memory:${resolvedMemoryKey}`));
     } catch {}
 
     onAfterSave?.(savedRecord);

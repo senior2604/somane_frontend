@@ -20,6 +20,8 @@ import { copyTextToClipboard } from '../../../../utils/copyTextToClipboard';
 import { appendEditableRowOnTab } from '../../../../utils/appendEditableRowOnTab';
 import { PartnerQuickCreateForm } from '../../../../pages/Partners/PartnerShared';
 import PiecesDataToolsPanel from './PiecesDataToolsPanel';
+import { businessCacheKey, registerBusinessCacheClearer } from '../../../../services/businessCacheScope';
+import { accountBelongsToEntity } from './pieceFormOptions';
 
 // =============================================================================
 // IMPORT DU HELPER POUR LA LOGIQUE DYNAMIQUE
@@ -372,6 +374,10 @@ const DEFAULT_LINE_COLUMN_WIDTHS = {
 // entity instead of again on every Create/Show navigation.
 const PIECE_REFERENCE_CACHE = new Map();
 const PIECE_REFERENCE_REQUESTS = new Map();
+registerBusinessCacheClearer(() => {
+  PIECE_REFERENCE_CACHE.clear();
+  PIECE_REFERENCE_REQUESTS.clear();
+});
 
 // =============================================================================
 // COMPOSANT PRINCIPAL
@@ -574,21 +580,16 @@ export default function PieceForm({ mode = 'create' }) {
 
   const loadOptions = useCallback(async () => {
     if (!activeEntity) return;
-    const entityKey = String(activeEntity.id);
+    const entityKey = businessCacheKey('piece-form-options', activeEntity.id);
     const normalize = (data) => {
       if (!data) return [];
       if (Array.isArray(data)) return data;
       if (Array.isArray(data.results)) return data.results;
       return [];
     };
-    const normalizeAccounts = (data) => normalize(data).filter(acc => {
-      const accountCompanyId = acc.company && typeof acc.company === 'object'
-        ? acc.company.id
-        : acc.company;
-      return accountCompanyId === null
-        || accountCompanyId === undefined
-        || String(accountCompanyId) === entityKey;
-    });
+    const normalizeAccounts = (data) => normalize(data).filter((account) => (
+      accountBelongsToEntity(account, activeEntity.id)
+    ));
     const applyCoreOptions = (core) => {
       if (!core || optionsEntityRef.current !== entityKey) return;
       setJournals(core.journals);
@@ -691,7 +692,7 @@ export default function PieceForm({ mode = 'create' }) {
 
   useEffect(() => {
     if (!activeEntity) return;
-    const entityKey = String(activeEntity.id);
+    const entityKey = businessCacheKey('piece-form-options', activeEntity.id);
     if (optionsEntityRef.current === entityKey) return;
     optionsEntityRef.current = entityKey;
     void loadOptions();
@@ -1063,7 +1064,7 @@ export default function PieceForm({ mode = 'create' }) {
     if (!route) return;
     const returnState = buildContextReturnState(field, query, lineId);
     try {
-      sessionStorage.setItem(PIECE_CONTEXT_DRAFT_KEY, JSON.stringify(returnState));
+      sessionStorage.setItem(businessCacheKey(PIECE_CONTEXT_DRAFT_KEY), JSON.stringify(returnState));
     } catch (storageError) {
       console.warn('Impossible de sauvegarder le brouillon de la pièce', storageError);
     }
@@ -1071,7 +1072,7 @@ export default function PieceForm({ mode = 'create' }) {
   }, [buildContextReturnState, navigate]);
 
   const fetchTaxRepartitions = useCallback(async (taxId) => {
-    const cacheKey = `tax-v2-${taxId}`;
+    const cacheKey = businessCacheKey(`piece-tax-repartition:${taxId}`, activeEntity?.id);
     if (taxRepartitionsCache[cacheKey]) return taxRepartitionsCache[cacheKey];
     try {
       // Cette requete doit etre faite directement: certaines anciennes versions
@@ -1634,7 +1635,7 @@ export default function PieceForm({ mode = 'create' }) {
   useEffect(() => {
     let savedContext = null;
     try {
-      const rawSavedContext = sessionStorage.getItem(PIECE_CONTEXT_DRAFT_KEY);
+      const rawSavedContext = sessionStorage.getItem(businessCacheKey(PIECE_CONTEXT_DRAFT_KEY));
       savedContext = rawSavedContext ? JSON.parse(rawSavedContext) : null;
     } catch {
       savedContext = null;
@@ -1711,7 +1712,7 @@ export default function PieceForm({ mode = 'create' }) {
         if (restoreDraft.pieceId) setPieceId(restoreDraft.pieceId);
         markAsModified();
         setSuccess('Element cree et ajoute a la piece.');
-        try { sessionStorage.removeItem(PIECE_CONTEXT_DRAFT_KEY); } catch {}
+        try { sessionStorage.removeItem(businessCacheKey(PIECE_CONTEXT_DRAFT_KEY)); } catch {}
         navigate(`${location.pathname}${location.search || ''}`, { replace: true, state: {} });
       };
       applyJournalToRestoredDraft();
@@ -1726,7 +1727,7 @@ export default function PieceForm({ mode = 'create' }) {
     if (createdRecord && returnField) {
       applyReturnedContextRecord(returnField, createdRecord, returnLineId, state.returnQuery || state.suggestedValue || '');
       setSuccess('Element cree et ajoute a la piece.');
-      try { sessionStorage.removeItem(PIECE_CONTEXT_DRAFT_KEY); } catch {}
+      try { sessionStorage.removeItem(businessCacheKey(PIECE_CONTEXT_DRAFT_KEY)); } catch {}
     }
     navigate(`${location.pathname}${location.search || ''}`, { replace: true, state: {} });
   }, [
@@ -2112,27 +2113,6 @@ export default function PieceForm({ mode = 'create' }) {
     };
   }, [formData, activeEntity, accounts]);
 
-  const debugAccountingPayload = useCallback((apiData, action) => {
-    if (typeof console === 'undefined') return;
-    const lines = apiData?.lines_write || [];
-    console.group(`[Piece comptable] Payload avant ${action}`);
-    console.table(lines.map((line, index) => ({
-      ligne: index + 1,
-      compte: line.account_id,
-      libelle: line.name,
-      debit: line.debit,
-      credit: line.credit,
-      taxe: line.tax_ids?.join(',') || null,
-      is_tax_line: line.is_tax_line,
-      is_partner_counterpart: line.is_partner_counterpart,
-      is_withholding_counterpart: line.is_withholding_counterpart,
-      withholding_tax_id: line.withholding_tax_id,
-      withholding_amount: line.withholding_amount,
-    })));
-    console.log('Payload complet:', apiData);
-    console.groupEnd();
-  }, []);
-
   useEffect(() => {
     const handleBeforeUnload = (e) => { if (hasUnsavedChanges) { e.preventDefault(); e.returnValue = ''; } };
     window.addEventListener('beforeunload', handleBeforeUnload);
@@ -2152,7 +2132,6 @@ export default function PieceForm({ mode = 'create' }) {
     setLoading(true); if (!silent) setError(null);
     try {
       const apiData = prepareDataForApi(); apiData.name = finalName;
-      debugAccountingPayload(apiData, pieceId ? 'modification' : 'creation');
       let result = pieceId ? await piecesService.update(pieceId, apiData, activeEntity.id) : await piecesService.create(apiData, activeEntity.id);
       if (!result?.id) throw new Error('La création de la pièce a échoué');
       setPieceId(result.id);
@@ -2196,7 +2175,6 @@ export default function PieceForm({ mode = 'create' }) {
       if (isPosting) {
         const apiData = { ...prepareDataForApi(), state: 'draft' };
         if (/^BRO-/i.test(String(apiData.name || ''))) apiData.name = '';
-        debugAccountingPayload(apiData, 'sauvegarde avant comptabilisation');
 
         const saved = pieceId
           ? await piecesService.update(pieceId, apiData, activeEntity.id)

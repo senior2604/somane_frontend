@@ -12,6 +12,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { useNotifications } from '../context/NotificationContext';
 import { useOptionalUi } from '../context/UiContext';
 import { useOptionalEntity } from '../context/EntityContext';
+import { businessCacheKey, businessContextStorageKey } from '../services/businessCacheScope';
 import MetadataFieldDisplay from './MetadataFieldDisplay';
 import DataToolsDropdown from './DataToolsDropdown';
 import { resolveIndexViewConfiguration } from '../services/indexViewRegistry';
@@ -43,6 +44,7 @@ const NAVIGATION_CURRENT_PAGE_KEY = 'somane:navigation:current-page';
 const NAVIGATION_PREVIOUS_PAGE_KEY = 'somane:navigation:previous-page';
 const NAVIGATION_HISTORY_KEY = 'somane:navigation:history';
 const NAVIGATION_CHANGED_EVENT = 'somane:navigation-history-changed';
+const scopedNavigationKey = (key) => businessContextStorageKey('somane:navigation', key);
 const DEFAULT_COLUMN_WIDTH = 120;
 const MIN_COLUMN_WIDTH = 56;
 const SELECT_COLUMN_WIDTH = 44;
@@ -181,13 +183,13 @@ const readStoredPage = (key) => {
 const writeLastPage = (page) => {
   if (typeof window === 'undefined' || !page?.path || !page?.label) return;
   try {
-    const currentPage = readStoredPage(NAVIGATION_CURRENT_PAGE_KEY)
-      || readStoredPage(NAVIGATION_PAGE_KEY);
+    const currentPage = readStoredPage(scopedNavigationKey(NAVIGATION_CURRENT_PAGE_KEY))
+      || readStoredPage(businessContextStorageKey('somane:navigation', NAVIGATION_PAGE_KEY));
     if (currentPage?.path && currentPage.path !== page.path) {
-      window.sessionStorage.setItem(NAVIGATION_PREVIOUS_PAGE_KEY, JSON.stringify(currentPage));
+      window.sessionStorage.setItem(scopedNavigationKey(NAVIGATION_PREVIOUS_PAGE_KEY), JSON.stringify(currentPage));
     }
     const storedHistory = JSON.parse(
-      window.sessionStorage.getItem(NAVIGATION_HISTORY_KEY) || '[]',
+      window.sessionStorage.getItem(scopedNavigationKey(NAVIGATION_HISTORY_KEY)) || '[]',
     );
     const history = Array.isArray(storedHistory) ? storedHistory : [];
     if (history[history.length - 1]?.path === page.path) {
@@ -195,15 +197,15 @@ const writeLastPage = (page) => {
     } else {
       history.push(page);
     }
-    window.sessionStorage.setItem(NAVIGATION_HISTORY_KEY, JSON.stringify(history.slice(-20)));
-    window.sessionStorage.setItem(NAVIGATION_CURRENT_PAGE_KEY, JSON.stringify(page));
-    window.sessionStorage.setItem(NAVIGATION_PAGE_KEY, JSON.stringify(page));
+    window.sessionStorage.setItem(scopedNavigationKey(NAVIGATION_HISTORY_KEY), JSON.stringify(history.slice(-20)));
+    window.sessionStorage.setItem(scopedNavigationKey(NAVIGATION_CURRENT_PAGE_KEY), JSON.stringify(page));
+    window.sessionStorage.setItem(businessContextStorageKey('somane:navigation', NAVIGATION_PAGE_KEY), JSON.stringify(page));
     window.dispatchEvent(new CustomEvent(NAVIGATION_CHANGED_EVENT));
   } catch {}
 };
 
 const readPreviousPages = (currentPath) => {
-  const storedHistory = readStoredPage(NAVIGATION_HISTORY_KEY);
+  const storedHistory = readStoredPage(scopedNavigationKey(NAVIGATION_HISTORY_KEY));
   const history = (Array.isArray(storedHistory) ? storedHistory : [])
     .filter((page) => page?.path && page?.label);
 
@@ -454,9 +456,12 @@ export default function UnifiedIndexPage({
   dismissErrorRef.current = onDismissError;
   dismissSuccessRef.current = onDismissSuccess;
 
-  const resolvedMemoryKey = useMemo(() => (
+  const resolvedFavoriteKey = useMemo(() => (
     memoryKey || `${location.pathname}${location.search}`
   ), [location.pathname, location.search, memoryKey]);
+  const resolvedMemoryKey = useMemo(() => (
+    businessCacheKey(`unified-index:${resolvedFavoriteKey}`, activeEntity?.id ?? undefined)
+  ), [activeEntity?.id, resolvedFavoriteKey]);
   const initialMemoryRef = useRef(readMemory(resolvedMemoryKey));
   const initialMemory = initialMemoryRef.current || {};
 
@@ -503,7 +508,7 @@ export default function UnifiedIndexPage({
   const [groupBy, setGroupBy] = useState(() => (
     Array.isArray(initialMemory.groupBy) ? initialMemory.groupBy : []
   ));
-  const [searchFavorites, setSearchFavorites] = useState(() => readSearchFavorites(resolvedMemoryKey));
+  const [searchFavorites, setSearchFavorites] = useState(() => readSearchFavorites(resolvedFavoriteKey));
   const [activeFavoriteId, setActiveFavoriteId] = useState(initialMemory.searchFavoriteId || '');
   const [favoriteRestoreState, setFavoriteRestoreState] = useState(initialMemory.favoriteRestoreState || null);
   const [newFavoriteName, setNewFavoriteName] = useState('');
@@ -525,8 +530,8 @@ export default function UnifiedIndexPage({
   const lastSuccessRef = useRef('');
 
   useEffect(() => {
-    setSearchFavorites(readSearchFavorites(resolvedMemoryKey));
-  }, [resolvedMemoryKey]);
+    setSearchFavorites(readSearchFavorites(resolvedFavoriteKey));
+  }, [resolvedFavoriteKey]);
 
   useEffect(() => {
     if (!error) { lastErrorRef.current = ''; return; }
@@ -876,7 +881,7 @@ export default function UnifiedIndexPage({
     };
     const nextFavorites = [favorite, ...searchFavorites];
     setSearchFavorites(nextFavorites);
-    writeSearchFavorites(resolvedMemoryKey, nextFavorites);
+    writeSearchFavorites(resolvedFavoriteKey, nextFavorites);
     setNewFavoriteName('');
   };
 
@@ -918,7 +923,7 @@ export default function UnifiedIndexPage({
     if (favoriteId === activeFavoriteId) removeAppliedSearchFavorite();
     const nextFavorites = searchFavorites.filter((favorite) => favorite.id !== favoriteId);
     setSearchFavorites(nextFavorites);
-    writeSearchFavorites(resolvedMemoryKey, nextFavorites);
+    writeSearchFavorites(resolvedFavoriteKey, nextFavorites);
   };
 
   const changeViewMode = (nextMode) => {

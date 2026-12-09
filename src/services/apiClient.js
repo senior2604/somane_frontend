@@ -4,6 +4,7 @@ import { authService } from './authService';
 import { ApiError } from './ApiError';
 import { getActiveEntity } from './entityUtils';
 import { beginGlobalLoading } from './globalLoadingService';
+import { invalidateBusinessDataAfterMutation } from './businessMutationInvalidation';
 
 class ApiClient {
   constructor() {
@@ -29,6 +30,8 @@ class ApiClient {
       'taux-change/',
       'groupes/',
       'modules/',
+      'modules/',
+      'module-subscriptions/',
       'permissions/',
       'api/schema/',
       'swagger/',
@@ -347,6 +350,9 @@ class ApiClient {
 
       if (response.status === 204) {
         console.log(`✅ 204 No Content pour ${endpoint}`);
+        if (String(config.method || 'GET').toUpperCase() !== 'GET') {
+          void invalidateBusinessDataAfterMutation(config);
+        }
         return null;
       }
 
@@ -354,6 +360,9 @@ class ApiClient {
         const data = await response.json();
         console.log(`✅ Réponse JSON reçue pour ${endpoint}:`, 
           Array.isArray(data) ? `${data.length} items` : 'Objet reçu');
+        if (String(config.method || 'GET').toUpperCase() !== 'GET') {
+          void invalidateBusinessDataAfterMutation(config);
+        }
         return data;
       } catch (e) {
         console.error(`❌ Erreur parsing JSON sur ${endpoint}:`, e);

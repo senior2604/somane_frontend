@@ -14,6 +14,7 @@ import {
 import UnifiedFormPage from '../../../../components/UnifiedFormPage';
 import { useEntity } from '../../../../context/EntityContext';
 import { apiClient } from '../../../../services/apiClient';
+import { businessCacheKey } from '../../../../services/businessCacheScope';
 
 const MESSAGE_DURATION = 15000;
 const RECORD_CACHE_PREFIX = 'comptabilite:groupes-taxes:record:';
@@ -72,7 +73,7 @@ const countryLabel = (country) => {
 
 const readCache = (key, fallback) => {
   try {
-    const stored = sessionStorage.getItem(key);
+    const stored = sessionStorage.getItem(businessCacheKey(key));
     return stored ? JSON.parse(stored) : fallback;
   } catch {
     return fallback;
@@ -81,7 +82,7 @@ const readCache = (key, fallback) => {
 
 const writeCache = (key, value) => {
   try {
-    sessionStorage.setItem(key, JSON.stringify(value));
+    sessionStorage.setItem(businessCacheKey(key), JSON.stringify(value));
   } catch {}
 };
 
@@ -477,7 +478,7 @@ export default function TaxGroupForm({ mode = 'create' }) {
     if (!recordId || !window.confirm(`Supprimer le groupe « ${form.name} » ?`)) return;
     try {
       await apiClient.delete(`/compta/tax-groups/${recordId}/`);
-      sessionStorage.removeItem(`${RECORD_CACHE_PREFIX}${recordId}`);
+      sessionStorage.removeItem(businessCacheKey(`${RECORD_CACHE_PREFIX}${recordId}`));
       navigate('/comptabilite/tax-groups', { replace: true });
     } catch (error) {
       setFeedback({ type: 'error', message: getErrorMessage(error, 'Impossible de supprimer ce groupe de taxes.') });

@@ -28,12 +28,14 @@ import { PiecesCalendarView, PiecesGanttView, PiecesPivotView, PiecesVolumeChart
 import { piecesEntity } from '../../../../entities/accounting/pieces.entity';
 import { piecesIndex } from '../../../../entities/accounting/pieces.index';
 import { piecesPreviewAdapter } from '../../adapters/piecesPreviewAdapter';
+import { businessCacheKey, registerBusinessCacheClearer } from '../../../../services/businessCacheScope';
+import useRouteBootstrap from '../../../../hooks/useRouteBootstrap';
+import { loadPiecesIndexBootstrap, readPiecesIndexBootstrap, PIECES_INDEX_PAGE_SIZE } from './piecesIndexData';
 
 const PIECES_MEMORY_KEY = 'comptabilite:pieces:index:v2';
-const PIECES_DATA_CACHE_PREFIX = 'comptabilite:pieces:data:v2';
 // La première réponse doit rester légère : la page affiche 15 lignes par défaut.
 // Les pages suivantes sont récupérées discrètement après le premier rendu.
-const PIECES_PAGE_SIZE = 25;
+const PIECES_PAGE_SIZE = PIECES_INDEX_PAGE_SIZE;
 const PIECES_PAGE_CONCURRENCY = 2;
 const PIECES_FILTER_LABEL = Object.fromEntries(
   piecesIndex.features.filters.items.map(({ key, label }) => [key, label]),
@@ -52,6 +54,14 @@ const piecesDataMemoryCache = new Map();
 const piecesPageRequestCache = new Map();
 const piecePreviewCache = new Map();
 const piecePreviewRequestCache = new Map();
+registerBusinessCacheClearer(() => {
+  piecesDataMemoryCache.clear();
+  piecesPageRequestCache.clear();
+  piecePreviewCache.clear();
+  piecePreviewRequestCache.clear();
+  referentialCache.clear();
+  referentialValueCache.clear();
+});
 
 const waitForBrowserIdle = () => new Promise((resolve) => {
   if (typeof window === 'undefined') {
@@ -67,11 +77,11 @@ const waitForBrowserIdle = () => new Promise((resolve) => {
   window.requestAnimationFrame(() => window.setTimeout(resolve, 0));
 });
 
-const getPiecesDataCacheKey = (entityId) => `${PIECES_DATA_CACHE_PREFIX}:${entityId}`;
+const getPiecesDataCacheKey = (entityId) => businessCacheKey('pieces:list', entityId);
 
 const readPiecesDataCache = (entityId) => {
   if (!entityId) return null;
-  const cacheKey = String(entityId);
+  const cacheKey = businessCacheKey('pieces:list', entityId);
   if (piecesDataMemoryCache.has(cacheKey)) return piecesDataMemoryCache.get(cacheKey);
   if (typeof window === 'undefined') return null;
 
@@ -109,7 +119,7 @@ const writePiecesDataCache = (entityId, pieces) => {
     pieces: pieces.map(compactPieceForCache),
     updatedAt: Date.now(),
   };
-  piecesDataMemoryCache.set(String(entityId), cached);
+  piecesDataMemoryCache.set(businessCacheKey('pieces:list', entityId), cached);
   if (typeof window === 'undefined') return;
 
   try {
@@ -182,6 +192,7 @@ const getColumnTextValue = (value) => {
 
 const normalizeApiList = (response) => {
   if (Array.isArray(response)) return response;
+  if (Array.isArray(response?.rows)) return response.rows;
   if (Array.isArray(response?.results)) return response.results;
   if (Array.isArray(response?.data)) return response.data;
   if (Array.isArray(response?.data?.results)) return response.data.results;
@@ -191,7 +202,7 @@ const normalizeApiList = (response) => {
 const normalizeApiPage = (response) => {
   const payload = response?.data && !Array.isArray(response.data) ? response.data : response;
   const results = normalizeApiList(response);
-  const rawCount = payload?.count ?? response?.count;
+  const rawCount = payload?.count ?? payload?.total ?? response?.count ?? response?.total;
   const count = Number.isFinite(Number(rawCount)) ? Number(rawCount) : results.length;
   return {
     results,
@@ -201,7 +212,7 @@ const normalizeApiPage = (response) => {
 };
 
 const requestPiecesPage = (entityId, page, force = false) => {
-  const requestKey = `${entityId}:${page}`;
+  const requestKey = businessCacheKey(`pieces:page:${page}`, entityId);
   if (!force && piecesPageRequestCache.has(requestKey)) {
     return piecesPageRequestCache.get(requestKey);
   }
@@ -588,7 +599,7 @@ const getEntityCurrencyCode = (entity, entityId) => {
     || (entity?.currency && typeof entity.currency === 'object' ? entity.currency : null);
   const currencyId = entityCurrency?.id ?? entity?.devise ?? entity?.currency;
   const cachedCurrency = currencyId
-    ? referentialValueCache.get(String(entityId))?.currenciesMap?.[String(currencyId)]
+    ? referentialValueCache.get(businessCacheKey('pieces:referentials', entityId))?.currenciesMap?.[String(currencyId)]
     : null;
   return entityCurrency?.code
     || entityCurrency?.symbole
@@ -617,7 +628,7 @@ const buildReferentialData = (partnersResponse, journalsResponse, currenciesResp
 };
 
 const getReferentialData = (entityId) => {
-  const cacheKey = String(entityId);
+  const cacheKey = businessCacheKey('pieces:referentials', entityId);
   if (referentialCache.has(cacheKey)) return referentialCache.get(cacheKey);
 
   const request = Promise.all([
@@ -678,6 +689,7 @@ const enrichPieces = (rawPieces, referentials = {}) => rawPieces.map((piece) => 
 
 export default function PiecesComptablesList() {
   const navigate = useNavigate();
+  const { data: routeFailure } = useRouteBootstrap(['piecesIndexError']);
   const { openContextualPanel } = useContextualPanel();
   const { activeEntity } = useEntity();
   const { configuration, loading: uiConfigurationLoading } = useUi();
@@ -700,12 +712,22 @@ export default function PiecesComptablesList() {
   const entityId = activeEntity?.id;
   const loadRequestRef = useRef(0);
   const [initialCachedData] = useState(() => readPiecesDataCache(entityId));
+  const [initialQueryData] = useState(() => readPiecesIndexBootstrap(entityId));
+  const initialQueryReferentials = useMemo(() => (initialQueryData ? buildReferentialData(
+    initialQueryData.partners.rows,
+    initialQueryData.journals.rows,
+    initialQueryData.currencies.rows,
+    initialQueryData.taxes.rows,
+  ) : null), [initialQueryData]);
+  const initialQueryPieces = useMemo(() => initialQueryData
+    ? enrichPieces(initialQueryData.page.rows, initialQueryReferentials)
+    : null, [initialQueryData, initialQueryReferentials]);
 
   const [pieces, setPieces] = useState(() => (
-    initialCachedData?.pieces || []
+    initialCachedData?.pieces || initialQueryPieces || []
   ));
-  const [loading, setLoading] = useState(() => Boolean(entityId && !initialCachedData));
-  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(() => Boolean(entityId && !initialCachedData && !initialQueryPieces));
+  const [error, setError] = useState(() => routeFailure?.piecesIndexError || '');
   const [success, setSuccess] = useState('');
   const [actionLoading, setActionLoading] = useState('');
   const [search, setSearch] = useState('');
@@ -716,12 +738,12 @@ export default function PiecesComptablesList() {
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage, setItemsPerPage] = useState(piecesIndex.features.pagination.defaultPageSize);
   const [visibleColumnIds, setVisibleColumnIds] = useState(DEFAULT_VISIBLE_COLUMN_IDS);
-  const [partnerOptions, setPartnerOptions] = useState([]);
-  const [journalOptions, setJournalOptions] = useState([]);
+  const [partnerOptions, setPartnerOptions] = useState(() => initialQueryReferentials?.partners || []);
+  const [journalOptions, setJournalOptions] = useState(() => initialQueryReferentials?.journals || []);
 
   const loadPiecePreview = useCallback(async (piece) => {
     if (Array.isArray(piece.lines) && piece.lines.length) return piece;
-    const cacheKey = `${entityId}:${piece.id}`;
+    const cacheKey = businessCacheKey(`pieces:preview:${piece.id}`, entityId);
     if (piecePreviewCache.has(cacheKey)) return piecePreviewCache.get(cacheKey);
     if (piecePreviewRequestCache.has(cacheKey)) return piecePreviewRequestCache.get(cacheKey);
 
@@ -773,8 +795,20 @@ export default function PiecesComptablesList() {
     }
 
     const cachedData = readPiecesDataCache(entityId);
+    const sharedBootstrap = readPiecesIndexBootstrap(entityId);
     if (cachedData) {
       setPieces(cachedData.pieces);
+      setLoading(false);
+    } else if (sharedBootstrap) {
+      const referentials = buildReferentialData(
+        sharedBootstrap.partners.rows,
+        sharedBootstrap.journals.rows,
+        sharedBootstrap.currencies.rows,
+        sharedBootstrap.taxes.rows,
+      );
+      setPieces(enrichPieces(sharedBootstrap.page.rows, referentials));
+      setPartnerOptions(referentials.partners);
+      setJournalOptions(referentials.journals);
       setLoading(false);
     } else {
       setPieces([]);
@@ -785,11 +819,20 @@ export default function PiecesComptablesList() {
     try {
       setError('');
 
-      const piecesResponse = await requestPiecesPage(entityId, 1, force);
+      const bootstrap = await loadPiecesIndexBootstrap(entityId);
       if (loadRequestRef.current !== requestId) return;
 
-      const firstPage = normalizeApiPage(piecesResponse);
-      const knownReferentials = referentialValueCache.get(String(entityId)) || {};
+      const firstPage = normalizeApiPage(bootstrap.page);
+      const knownReferentials = buildReferentialData(
+        bootstrap.partners.rows,
+        bootstrap.journals.rows,
+        bootstrap.currencies.rows,
+        bootstrap.taxes.rows,
+      );
+      const referentialCacheKey = businessCacheKey('pieces:referentials', entityId);
+      referentialValueCache.set(referentialCacheKey, knownReferentials);
+      setPartnerOptions(knownReferentials.partners);
+      setJournalOptions(knownReferentials.journals);
       const firstPieces = enrichPieces(firstPage.results, knownReferentials);
       setPieces(firstPieces);
       writePiecesDataCache(entityId, firstPieces);
@@ -800,10 +843,6 @@ export default function PiecesComptablesList() {
       // urgentes ne ralentissent donc plus l'arrivée de la liste à l'écran.
       await waitForBrowserIdle();
       if (loadRequestRef.current !== requestId) return;
-
-      const referentialsRequest = getReferentialData(entityId)
-        .then((data) => ({ data, error: null }))
-        .catch((referentialError) => ({ data: null, error: referentialError }));
 
       const effectivePageSize = firstPage.results.length || PIECES_PAGE_SIZE;
       const pageCount = firstPage.hasPagination
@@ -821,18 +860,9 @@ export default function PiecesComptablesList() {
       setPieces(piecesWithKnownReferentials);
       writePiecesDataCache(entityId, piecesWithKnownReferentials);
 
-      const referentialResult = await referentialsRequest;
-      if (loadRequestRef.current !== requestId) return;
-
-      if (referentialResult.data) {
-        const enrichedPieces = enrichPieces(rawPieces, referentialResult.data);
-        setPieces(enrichedPieces);
-        writePiecesDataCache(entityId, enrichedPieces);
-        setPartnerOptions(referentialResult.data.partners);
-        setJournalOptions(referentialResult.data.journals);
-      } else {
-        console.warn('Référentiels chargés partiellement:', referentialResult.error);
-      }
+      const enrichedPieces = enrichPieces(rawPieces, knownReferentials);
+      setPieces(enrichedPieces);
+      writePiecesDataCache(entityId, enrichedPieces);
     } catch (loadError) {
       if (loadRequestRef.current !== requestId) return;
       console.error('Erreur chargement pièces:', loadError);
@@ -846,11 +876,12 @@ export default function PiecesComptablesList() {
   }, [entityId]);
 
   useEffect(() => {
+    if (routeFailure?.piecesIndexError) return undefined;
     loadData();
     return () => {
       loadRequestRef.current += 1;
     };
-  }, [loadData]);
+  }, [loadData, routeFailure]);
 
   const toggleFilter = useCallback((filter) => {
     setActiveFilters((previous) => {
@@ -887,6 +918,9 @@ export default function PiecesComptablesList() {
       });
     });
   }, [activeFilters, dateDisplayMode, deferredSearch, pieces]);
+  const printRows = selectedPieceIds.length
+    ? filteredPieces.filter((piece) => selectedPieceIds.includes(piece.id))
+    : filteredPieces;
 
   const pageSummary = useMemo(() => {
     const systemCurrency = getEntityCurrencyCode(activeEntity, entityId);
@@ -1471,7 +1505,7 @@ export default function PiecesComptablesList() {
                     title: 'Mise en page du document',
                     description: 'Aperçu et réglages du document imprimable',
                     size: 'lg',
-                    content: <PiecesDataToolsPanel mode="print" rows={filteredPieces} entity={activeEntity} loadDocumentRows={loadPrintRows} />,
+                    content: <PiecesDataToolsPanel mode="print" rows={printRows} entity={activeEntity} loadDocumentRows={loadPrintRows} />,
                   }),
                 },
                 export: {
@@ -1527,6 +1561,7 @@ export default function PiecesComptablesList() {
       rowKey="id"
       loading={loading}
       error={error}
+      onRetry={() => loadData(true)}
       success={success}
       onDismissError={() => setError('')}
       onDismissSuccess={() => setSuccess('')}

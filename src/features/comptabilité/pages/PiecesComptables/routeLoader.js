@@ -1,7 +1,16 @@
 import { apiClient, piecesService } from '../../services';
 import { getActiveEntity } from '../../../../services/entityUtils';
-import axiosInstance from '../../../../config/axiosInstance';
 import { loadRouteData, registerRouteLoader } from '../../../../services/navigationRouteLoaders';
+import { businessCacheKey, readFrameworkSelection, registerBusinessCacheClearer } from '../../../../services/businessCacheScope';
+import { queryClient } from '../../../../services/queryClient';
+import { bootstrapQueryOptions } from '../../../../services/bootstrapQuery';
+import { readEntryLinesIndexConfig } from '../../../../entities/accounting/backendIndexConfig';
+import { resolveDataPlan, resolveResourceDataPlan } from '../../../../services/resolveDataPlan';
+import { partnersListQueryOptions } from '../../../../entities/partners/partners.adapter';
+import { loadPiecesIndexBootstrap } from './piecesIndexData';
+import { loadAccountsIndexBootstrap } from '../accounts/accountsIndexData';
+import { NavigationTimeoutError, runWithNavigationTimeout } from '../../../../services/navigationTimeout';
+import { redirect } from 'react-router-dom';
 
 /**
  * Chargement initial des destinations comptables enregistrées.
@@ -14,10 +23,6 @@ import { loadRouteData, registerRouteLoader } from '../../../../services/navigat
  */
 
 const pieceRouteData = new Map();
-const paymentRouteData = new Map();
-const entryRouteData = new Map();
-const PAYMENT_CACHE_TTL = 30000;
-const ENTRY_CACHE_TTL = 30000;
 
 const readActiveEntityId = () => {
   const raw = localStorage.getItem('entiteActive');
@@ -29,29 +34,30 @@ const readActiveEntityId = () => {
   }
 };
 
-const paymentCacheKey = (entityId) => String(entityId || 'all');
-const entryCacheKey = (entityId, moveId) => `${entityId || 'all'}:${moveId || 'all'}`;
-
-const readPaymentCache = (entityId) => {
-  const cached = paymentRouteData.get(paymentCacheKey(entityId));
-  if (!cached || Date.now() - cached.savedAt > PAYMENT_CACHE_TTL) return null;
-  return cached;
-};
-
-const fetchPaymentRows = async (entityId, signal) => {
-  const response = await axiosInstance.get('compta/payments/', {
+const fetchPaymentRows = async (entityId) => {
+  const result = await queryClient.ensureQueryData(resolveResourceDataPlan('accounting.payments', {
+    entityId,
     params: {
       company: entityId || undefined,
       company_id: entityId || undefined,
       page_size: 1000,
       ordering: '-payment_date,-id',
     },
-    signal,
-  });
-  return Array.isArray(response.data) ? response.data : (response.data?.results || []);
+  }));
+  return result.rows;
 };
 
-const getPieceCacheKey = (entityId, pieceId) => `${entityId}:${pieceId}`;
+const getPieceCacheKey = (entityId, pieceId) => businessCacheKey(`route:piece:${pieceId}`, entityId);
+registerBusinessCacheClearer(() => {
+  pieceRouteData.clear();
+});
+
+const isUnauthorized = (error) => Number(error?.response?.status || error?.status || error?.cause?.status || 0) === 401;
+const navigationErrorStatus = (error) => Number(error?.response?.status || error?.status || error?.cause?.status || 0) || undefined;
+
+const rethrowNavigationFailure = (error, request) => {
+  if (request?.signal?.aborted || isUnauthorized(error)) throw error;
+};
 
 const loadPieceRouteData = async (pieceId) => {
   const entity = getActiveEntity();
@@ -65,7 +71,8 @@ const loadPieceRouteData = async (pieceId) => {
     const data = await piecesService.getById(pieceId, entityId);
     pieceRouteData.set(key, { data });
   } catch (error) {
-    pieceRouteData.set(key, { error });
+    pieceRouteData.delete(key);
+    throw error;
   }
 };
 
@@ -79,56 +86,12 @@ export async function loadAccountingRoute(pathname) {
 
   if (/^\/comptabilite\/paiements\/?$/.test(pathname)) {
     const entityId = readActiveEntityId();
-    if (readPaymentCache(entityId)) return;
     try {
       const paymentRows = await fetchPaymentRows(entityId);
-      paymentRouteData.set(paymentCacheKey(entityId), { paymentRows, savedAt: Date.now() });
+      return { companyId: entityId || '', paymentRows };
     } catch (error) {
-      paymentRouteData.set(paymentCacheKey(entityId), {
-        paymentError: error?.message || 'Impossible de charger les paiements.',
-        savedAt: Date.now(),
-      });
+      return { companyId: entityId || '', paymentError: error?.message || 'Impossible de charger les paiements.', navigationStatus: navigationErrorStatus(error) };
     }
-  }
-}
-
-/** Prépare la première page d'écritures avant de valider la navigation. */
-async function loadEntriesRoute(pathname, { request } = {}) {
-  if (!/^\/comptabilite\/ecritures\/?$/.test(pathname)) return;
-
-  const entity = getActiveEntity();
-  const entityId = entity?.id ?? entity;
-  const url = request?.url ? new URL(request.url) : new URL(window.location.href);
-  const moveId = url.searchParams.get('move_id') || '';
-  const key = entryCacheKey(entityId, moveId);
-  const cached = entryRouteData.get(key);
-  if (cached && Date.now() - cached.savedAt <= ENTRY_CACHE_TTL) return;
-  if (cached) entryRouteData.delete(key);
-
-  try {
-    const payload = await apiClient.get('compta/move-lines/', {
-      params: {
-        company: entityId || undefined,
-        company_id: entityId || undefined,
-        move_id: moveId || undefined,
-        page: 1,
-        page_size: 15,
-        ordering: '-date',
-      },
-      signal: request?.signal,
-    });
-    const rows = Array.isArray(payload) ? payload : (payload?.results || payload?.data || []);
-    entryRouteData.set(key, {
-      rows,
-      total: Number(payload?.count ?? payload?.total ?? rows.length),
-      savedAt: Date.now(),
-    });
-  } catch (error) {
-    if (request?.signal?.aborted) throw error;
-    entryRouteData.set(key, {
-      error: error?.message || 'Impossible de charger les écritures comptables.',
-      savedAt: Date.now(),
-    });
   }
 }
 
@@ -177,6 +140,7 @@ async function loadCoreListRoute(pathname, { request } = {}) {
         ...Object.fromEntries(names.map((name) => [name, []])),
         companyId: entityId || '',
         coreDataError: error?.message || 'Impossible de charger les données de la page.',
+        navigationStatus: navigationErrorStatus(error),
       };
     }
   }
@@ -208,6 +172,12 @@ async function loadCoreListRoute(pathname, { request } = {}) {
     '/comptabilite/conditions-paiement': {
       paymentTerms: ['compta/payment-terms/', { company: entityId || undefined, company_id: entityId || undefined, page_size: 1000, ordering: 'sequence,name' }],
     },
+    '/comptabilite/sequences': {
+      sequences: ['/sequences/', { company: entityId || undefined }],
+    },
+    '/comptabilite/emprunts': {
+      loans: ['compta/loans/', { company: entityId || undefined, company_id: entityId || undefined, page_size: 1000, ordering: '-created_at,-id' }],
+    },
     '/comptabilite/immobilisations': {
       assets: ['compta/assets/', {
         company_id: entityId || undefined,
@@ -224,12 +194,30 @@ async function loadCoreListRoute(pathname, { request } = {}) {
   if (accountingRouteEndpoints) {
     const names = Object.keys(accountingRouteEndpoints);
     try {
-      const responses = await Promise.all(names.map((name) => {
+      const resourceByName = {
+        taxes: 'accounting.taxes',
+        taxGroups: 'accounting.tax-groups',
+        withholdingTaxes: 'accounting.withholding-taxes',
+        fiscalPositions: 'accounting.fiscal-positions',
+        journals: 'accounting.journals',
+        journalTypes: 'accounting.journal-types',
+        paymentMethods: 'accounting.payment-methods',
+        paymentTerms: 'accounting.payment-terms',
+        sequences: 'accounting.sequences',
+        loans: 'accounting.loans',
+        countries: 'core.countries',
+        entities: 'core.entities',
+        assets: 'accounting.assets',
+        assetCategories: 'accounting.asset-categories',
+      };
+      const responses = await Promise.all(names.map(async (name) => {
         const [endpoint, params] = accountingRouteEndpoints[name];
-        return apiClient.get(endpoint, { params, signal: request?.signal });
+        const resource = resourceByName[name];
+        if (!resource) return apiClient.get(endpoint, { params, signal: request?.signal });
+        return queryClient.ensureQueryData(resolveResourceDataPlan(resource, { entityId, params }));
       }));
       return {
-        ...Object.fromEntries(names.map((name, index) => [name, normalizeRouteList(responses[index])])),
+        ...Object.fromEntries(names.map((name, index) => [name, responses[index]?.rows || normalizeRouteList(responses[index])])),
         companyId: entityId || '',
       };
     } catch (error) {
@@ -238,6 +226,7 @@ async function loadCoreListRoute(pathname, { request } = {}) {
         ...Object.fromEntries(names.map((name) => [name, []])),
         companyId: entityId || '',
         accountingDataError: error?.message || 'Impossible de charger les données de la page.',
+        navigationStatus: navigationErrorStatus(error),
       };
     }
   }
@@ -254,7 +243,7 @@ async function loadCoreListRoute(pathname, { request } = {}) {
       };
     } catch (error) {
       if (request?.signal?.aborted) throw error;
-      return { entities: [], countries: [], entitiesError: error?.message || 'Impossible de charger les entités.' };
+      return { entities: [], countries: [], entitiesError: error?.message || 'Impossible de charger les entités.', navigationStatus: navigationErrorStatus(error) };
     }
   }
 
@@ -269,23 +258,23 @@ async function loadCoreListRoute(pathname, { request } = {}) {
       return { partners, companyId: entityId || '' };
     } catch (error) {
       if (request?.signal?.aborted) throw error;
-      return { partners: [], companyId: entityId || '', partnersError: error?.message || 'Impossible de charger les partenaires.' };
+      return { partners: [], companyId: entityId || '', partnersError: error?.message || 'Impossible de charger les partenaires.', navigationStatus: navigationErrorStatus(error) };
     }
   }
 
   if (routePath === '/comptabilite/frameworks' || routePath === '/comptabilite/groups' || routePath === '/comptabilite/types') {
     try {
       const url = new URL(request?.url || window.location.href);
-      const frameworksResponse = await apiClient.get('/compta/frameworks/', {
+      const frameworksPlan = resolveResourceDataPlan('accounting.frameworks', {
+        entityId,
         params: { page_size: 500, ordering: 'code' },
-        signal: request?.signal,
       });
-      const frameworks = normalizeRouteList(frameworksResponse);
+      const frameworks = (await queryClient.ensureQueryData(frameworksPlan)).rows;
       const sessionKey = routePath.endsWith('/groups')
         ? 'group_list_selected_framework'
         : 'type_list_selected_framework';
       const requestedFrameworkId = url.searchParams.get('framework')
-        || sessionStorage.getItem(sessionKey)
+        || readFrameworkSelection(sessionKey, frameworks)
         || '';
       const frameworkId = frameworks.some((item) => String(item.id) === String(requestedFrameworkId))
         ? requestedFrameworkId
@@ -293,12 +282,13 @@ async function loadCoreListRoute(pathname, { request } = {}) {
       if (routePath === '/comptabilite/frameworks') return { frameworks };
       if (!frameworkId) return { frameworks, frameworkId: '', [routePath.endsWith('/groups') ? 'groups' : 'types']: [] };
       const key = routePath.endsWith('/groups') ? 'groups' : 'types';
-      const endpoint = key === 'groups' ? '/compta/groups/' : '/compta/types/';
-      const response = await apiClient.get(endpoint, {
+      const typeResource = key === 'groups' ? 'accounting.account-groups' : 'accounting.account-types';
+      const typePlan = resolveResourceDataPlan(typeResource, {
+        entityId,
         params: { framework: frameworkId, page_size: 500 },
-        signal: request?.signal,
       });
-      return { frameworks, frameworkId: String(frameworkId), [key]: normalizeRouteList(response) };
+      const records = (await queryClient.ensureQueryData(typePlan)).rows;
+      return { frameworks, frameworkId: String(frameworkId), [key]: records };
     } catch (error) {
       if (request?.signal?.aborted) throw error;
       return {
@@ -306,46 +296,47 @@ async function loadCoreListRoute(pathname, { request } = {}) {
         frameworkId: '',
         [routePath.endsWith('/groups') ? 'groups' : routePath.endsWith('/types') ? 'types' : 'frameworks']: [],
         accountingDataError: error?.message || 'Impossible de charger les référentiels comptables.',
+        navigationStatus: navigationErrorStatus(error),
       };
     }
   }
 
   if (routePath === '/comptabilite/accounts') {
     try {
-      const frameworksResponse = await apiClient.get('/compta/frameworks/', {
-        params: { page_size: 500, ordering: 'code' },
-        signal: request?.signal,
-      });
-      const frameworks = normalizeRouteList(frameworksResponse);
-      const requestedFrameworkId = sessionStorage.getItem('account_list_selected_framework') || '';
-      const frameworkId = frameworks.some((item) => String(item.id) === String(requestedFrameworkId))
-        ? requestedFrameworkId
-        : frameworks[0]?.id || '';
-      if (!frameworkId) return { frameworks, frameworkId: '', accounts: [], accountTotal: 0, types: [], groups: [] };
-
-      const [accountPayload, typePayload, groupPayload] = await Promise.all([
-        apiClient.get('/compta/accounts/', {
-          params: { framework: frameworkId, page: 1, page_size: 25 },
-          signal: request?.signal,
-        }),
-        apiClient.get('/compta/types/', { params: { framework: frameworkId, page_size: 500 }, signal: request?.signal }),
-        apiClient.get('/compta/groups/', { params: { framework: frameworkId, page_size: 500 }, signal: request?.signal }),
-      ]);
-      const accounts = normalizeRouteList(accountPayload);
-      return {
-        frameworks,
-        frameworkId: String(frameworkId),
-        accounts,
-        accountTotal: Number(accountPayload?.count ?? accountPayload?.total ?? accounts.length),
-        types: normalizeRouteList(typePayload),
-        groups: normalizeRouteList(groupPayload),
-      };
+      return await loadAccountsIndexBootstrap(entityId);
     } catch (error) {
       if (request?.signal?.aborted) throw error;
       return {
         frameworks: [], frameworkId: '', accounts: [], accountTotal: 0, types: [], groups: [],
         accountingDataError: error?.message || 'Impossible de charger le plan comptable.',
+        navigationStatus: navigationErrorStatus(error),
       };
+    }
+  }
+
+  if (routePath === '/comptabilite/plans') {
+    try {
+      const frameworksPlan = resolveResourceDataPlan('accounting.frameworks', {
+        entityId,
+        params: { page_size: 500 },
+      });
+      const frameworks = (await queryClient.ensureQueryData(frameworksPlan)).rows;
+      const url = new URL(request?.url || window.location.href);
+      const storedFramework = readFrameworkSelection('plan_list_selected_framework', frameworks, entityId);
+      const requestedFrameworkId = url.searchParams.get('framework') || storedFramework;
+      const frameworkId = frameworks.some((item) => String(item.id) === String(requestedFrameworkId))
+        ? String(requestedFrameworkId)
+        : String(frameworks[0]?.id || '');
+      if (!frameworkId) return { frameworks, frameworkId, plan: { groups: [], accounts: [] } };
+      const plan = resolveResourceDataPlan('accounting.chart-of-accounts-plan', {
+        entityId,
+        params: { framework: frameworkId },
+      });
+      const planData = await queryClient.ensureQueryData(plan);
+      return { frameworks, frameworkId, plan: planData.summary };
+    } catch (error) {
+      if (request?.signal?.aborted) throw error;
+      return { frameworks: [], frameworkId: '', plan: { groups: [], accounts: [] }, accountingDataError: error?.message || 'Impossible de charger le plan comptable.', navigationStatus: navigationErrorStatus(error) };
     }
   }
 }
@@ -362,56 +353,93 @@ function normalizeRouteList(payload) {
  * résolve. Les données de la page B sont chargées ici, puis le cache est
  * consommé par la page cible (aucun double appel).
  */
-export async function loadAccountingNavigation({ request }) {
+async function prepareAccountingNavigation({ request }) {
   const { pathname } = new URL(request.url);
 
-  // Ce loader ne démarre qu'après une navigation demandée. Il attend les
-  // données initiales de la destination avant que React Router ne la valide.
-  // Les erreurs sont isolées : la page cible affichera son erreur habituelle.
-  const routeResults = await loadRouteData(pathname, { request });
-  const search = new URL(request.url).search;
-
-  const preparedData = routeResults.find((result) => result.status === 'fulfilled' && result.value)?.value;
-  if (preparedData && pathname !== '/comptabilite/ecritures') {
-    return { pathname, search, ...preparedData };
+  if (/^\/(?:partners|comptabilite\/partenaires)\/?$/.test(pathname)) {
+    const entity = getActiveEntity();
+    const entityId = String(entity?.id ?? entity ?? '');
+    try {
+      await queryClient.ensureQueryData(partnersListQueryOptions(entityId));
+      return { pathname, companyId: entityId };
+    } catch (error) {
+      rethrowNavigationFailure(error, request);
+      return { pathname, companyId: entityId, partnersError: error?.message || 'Impossible de préparer l’index Partenaires.' };
+    }
   }
 
   if (/^\/comptabilite\/ecritures\/?$/.test(pathname)) {
     const entity = getActiveEntity();
-    const entityId = entity?.id ?? entity;
+    const entityId = String(entity?.id ?? entity ?? '');
     const moveIdFilter = new URL(request.url).searchParams.get('move_id') || '';
-    const entries = entryRouteData.get(entryCacheKey(entityId, moveIdFilter));
-    return {
-      pathname,
-      search,
-      companyId: entityId || '',
-      moveIdFilter,
-      entryLines: entries?.rows,
-      entryTotal: entries?.total,
-      entryError: entries?.error,
-    };
+    try {
+      const bootstrap = await queryClient.ensureQueryData(bootstrapQueryOptions(entityId));
+      const { config, fieldMetadata, access } = readEntryLinesIndexConfig(bootstrap);
+      const plan = resolveDataPlan(config, {
+        entityId,
+        params: { ...config.data.initial_params, move_id: moveIdFilter || undefined },
+      });
+      await queryClient.ensureQueryData(plan);
+      return {
+        pathname,
+        search: new URL(request.url).search,
+        companyId: entityId,
+        moveIdFilter,
+        indexConfig: config,
+        indexFieldMetadata: [...fieldMetadata.values()],
+        indexAccess: access,
+        indexResourceKey: plan.resourceKey,
+        indexViewName: bootstrap.model_views?.[config.model]?.views?.find((view) => view.key === config.key)?.name,
+        indexViewModes: [...new Set((bootstrap.model_views?.[config.model]?.views || []).map((view) => view.type === 'tree' ? 'list' : view.type))],
+      };
+    } catch (error) {
+      rethrowNavigationFailure(error, request);
+      return { pathname, search: new URL(request.url).search, companyId: entityId, indexConfigError: error?.message || 'Impossible de préparer l’index Écritures.' };
+    }
+  }
+
+  if (/^\/comptabilite\/pieces\/?$/.test(pathname)) {
+    const entity = getActiveEntity();
+    const entityId = String(entity?.id ?? entity ?? '');
+    try {
+      const [bootstrap] = await Promise.all([
+        queryClient.ensureQueryData(bootstrapQueryOptions(entityId)),
+        loadPiecesIndexBootstrap(entityId),
+      ]);
+      return { pathname, companyId: entityId, piecesIndexReady: true, uiBootstrapReady: Boolean(bootstrap) };
+    } catch (error) {
+      rethrowNavigationFailure(error, request);
+      return {
+        pathname,
+        companyId: entityId,
+        piecesIndexError: error?.message || 'Impossible de préparer l’index Pièces comptables.',
+      };
+    }
+  }
+
+  // Ce loader ne démarre qu'après une navigation demandée. Il attend les
+  // données initiales de la destination avant que React Router ne la valide.
+  // Les erreurs remontent afin que la page cible affiche une reprise commune.
+  const routeResults = await loadRouteData(pathname, { request });
+  const rejectedRoute = routeResults.find((result) => result.status === 'rejected');
+  if (rejectedRoute) throw rejectedRoute.reason;
+  const search = new URL(request.url).search;
+
+  const preparedData = routeResults.find((result) => result.status === 'fulfilled' && result.value)?.value;
+  if (preparedData) {
+    return { pathname, search, ...preparedData };
   }
 
   let result;
 
   if (/^\/comptabilite\/paiements\/?$/.test(pathname)) {
     const entityId = readActiveEntityId();
-    const cached = readPaymentCache(entityId);
-    if (cached) {
-      result = cached.paymentRows
-        ? { pathname, companyId: entityId || '', paymentRows: cached.paymentRows }
-        : { pathname, companyId: entityId || '', paymentError: cached.paymentError };
-    } else {
-      try {
-        const paymentRows = await fetchPaymentRows(entityId, request.signal);
-        paymentRouteData.set(paymentCacheKey(entityId), { paymentRows, savedAt: Date.now() });
-        result = { pathname, companyId: entityId || '', paymentRows };
-      } catch (error) {
-        if (request.signal.aborted) throw error;
-        const paymentError = error?.message || 'Impossible de charger les paiements.';
-        paymentRouteData.set(paymentCacheKey(entityId), { paymentError, savedAt: Date.now() });
-        result = { pathname, companyId: entityId || '', paymentError };
-      }
+    try {
+      const paymentRows = await fetchPaymentRows(entityId);
+      result = { pathname, companyId: entityId || '', paymentRows };
+    } catch (error) {
+      rethrowNavigationFailure(error, request);
+      result = { pathname, companyId: entityId || '', paymentError: error?.message || 'Impossible de charger les paiements.', navigationStatus: navigationErrorStatus(error) };
     }
   } else {
     const match = pathname.match(/^\/comptabilite\/pieces\/(\d+)(?:\/edit)?\/?$/);
@@ -429,6 +457,34 @@ export async function loadAccountingNavigation({ request }) {
   return { ...result, pathname, search };
 }
 
+export async function loadAccountingNavigation({ request }) {
+  try {
+    const data = await runWithNavigationTimeout(request, prepareAccountingNavigation);
+    if (Number(data?.navigationStatus) === 401) return redirect('/login');
+    const errorField = Object.entries(data || {}).find(([key, value]) => /Error$/.test(key) && value);
+    if (!errorField) return data;
+    if (isUnauthorized(data?.error)) return redirect('/login');
+    return {
+      ...data,
+      navigationError: { message: String(errorField[1]), code: errorField[0] },
+    };
+  } catch (error) {
+    if (request.signal.aborted) throw error;
+    if (isUnauthorized(error)) return redirect('/login');
+    const { pathname, search } = new URL(request.url);
+    return {
+      pathname,
+      search,
+      navigationError: {
+        message: error?.message || (error instanceof NavigationTimeoutError
+          ? 'Le serveur n’a pas répondu à temps.'
+          : 'Une erreur est survenue pendant le chargement.'),
+        code: error?.code || 'NAVIGATION_LOAD_FAILED',
+      },
+    };
+  }
+}
+
 export function consumePieceRouteData(entityId, pieceId) {
   const key = getPieceCacheKey(entityId, pieceId);
   const routeData = pieceRouteData.get(key);
@@ -439,7 +495,6 @@ export function consumePieceRouteData(entityId, pieceId) {
 registerRouteLoader('/comptabilite/pieces/:id', loadAccountingRoute);
 registerRouteLoader('/comptabilite/pieces/:id/edit', loadAccountingRoute);
 registerRouteLoader('/comptabilite/paiements', loadAccountingRoute);
-registerRouteLoader('/comptabilite/ecritures', loadEntriesRoute);
 registerRouteLoader('/entities', loadCoreListRoute);
 registerRouteLoader('/partners', loadCoreListRoute);
 registerRouteLoader('/comptabilite/partenaires', loadCoreListRoute);
@@ -458,6 +513,8 @@ registerRouteLoader('/tasks', loadCoreListRoute);
 registerRouteLoader('/comptabilite/journaux', loadCoreListRoute);
 registerRouteLoader('/comptabilite/methodes-paiement', loadCoreListRoute);
 registerRouteLoader('/comptabilite/conditions-paiement', loadCoreListRoute);
+registerRouteLoader('/comptabilite/sequences', loadCoreListRoute);
+registerRouteLoader('/comptabilite/emprunts', loadCoreListRoute);
 registerRouteLoader('/comptabilite/immobilisations', loadCoreListRoute);
 registerRouteLoader('/comptabilite/categories-immobilisations', loadCoreListRoute);
 registerRouteLoader('/comptabilite/taux-fiscaux', loadCoreListRoute);
@@ -468,3 +525,4 @@ registerRouteLoader('/comptabilite/frameworks', loadCoreListRoute);
 registerRouteLoader('/comptabilite/groups', loadCoreListRoute);
 registerRouteLoader('/comptabilite/types', loadCoreListRoute);
 registerRouteLoader('/comptabilite/accounts', loadCoreListRoute);
+registerRouteLoader('/comptabilite/plans', loadCoreListRoute);

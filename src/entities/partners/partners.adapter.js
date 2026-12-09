@@ -1,4 +1,5 @@
 import { apiClient } from '../../services/apiClient';
+import { businessCacheKey } from '../../services/businessCacheScope';
 
 export function parsePartnerResponse(response) {
   if (!response) return [];
@@ -89,4 +90,10 @@ export const partnersAdapter = Object.freeze({
   async listCities(regionId) {
     return parsePartnerResponse(await apiClient.get(`/villes/?subdivision=${regionId}`));
   },
+});
+
+export const partnersListQueryOptions = (entityId) => ({
+  queryKey: [businessCacheKey('core.partners:list', entityId)],
+  queryFn: () => partnersAdapter.list({ entityId }),
+  staleTime: 30_000,
 });

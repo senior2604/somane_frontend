@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import {
   FiCheck,
@@ -20,9 +21,9 @@ import { useUi } from '../../../../context/UiContext';
 import { apiClient } from '../../../../services/apiClient';
 import { applyConfiguredListColumns, getConfiguredModelView } from '../../../../services/metadataViews';
 import { resolveIndexViewConfiguration } from '../../../../services/indexViewRegistry';
-import useRouteBootstrap from '../../../../hooks/useRouteBootstrap';
 import { journalsIndex } from '../../../../entities/accounting/referenceIndexes';
 import { resolveIndexSummary } from '../../../../entities/standardReferenceIndex';
+import { resolveResourceDataPlan } from '../../../../services/resolveDataPlan';
 
 const JOURNALS_MEMORY_KEY = 'comptabilite:journaux:index:v3';
 const DEFAULT_VISIBLE_COLUMN_IDS = [
@@ -37,16 +38,6 @@ const JOURNALS_INDEX_VIEW_FALLBACKS = [
   { type: 'list' },
   { type: 'kanban' },
 ];
-
-const normalizeApiResponse = (response) => {
-  const data = response?.data ?? response;
-  if (!data) return [];
-  if (Array.isArray(data)) return data;
-  if (Array.isArray(data.results)) return data.results;
-  if (Array.isArray(data.items)) return data.items;
-  if (Array.isArray(data.data)) return data.data;
-  return [];
-};
 
 const getErrorMessage = (error, fallback) => {
   const payload = error?.response?.data;
@@ -262,20 +253,9 @@ const BankDisplay = ({ journal }) => {
   return <span className="block truncate" title={label}>{label}</span>;
 };
 
-const JOURNALS_INDEX_CACHE_DURATION = 5 * 60 * 1000;
-const journalsIndexCache = new Map();
-
-const getCachedJournalsIndex = entityId => {
-  const cached = journalsIndexCache.get(String(entityId || ''));
-  if (!cached || Date.now() - cached.loadedAt >= JOURNALS_INDEX_CACHE_DURATION) return null;
-  return cached;
-};
-
 export default function JournauxPage() {
   const navigate = useNavigate();
-  const { data: routeData, consume: consumeRouteData } = useRouteBootstrap(['journals', 'journalTypes']);
   const { activeEntity, entities = [] } = useEntity();
-  const hasMatchingRouteData = routeData && String(routeData.companyId || '') === String(activeEntity?.id || '');
   const { configuration } = useUi();
   const indexViewConfiguration = useMemo(
     () => resolveIndexViewConfiguration(configuration, 'comptabilite.AccountJournal', JOURNALS_INDEX_VIEW_FALLBACKS),
@@ -288,12 +268,25 @@ export default function JournauxPage() {
     [configuration],
   );
 
-  const initialCache = getCachedJournalsIndex(activeEntity?.id);
-
-  const [journals, setJournals] = useState(() => hasMatchingRouteData ? routeData.journals : initialCache?.journals || []);
-  const [journalTypes, setJournalTypes] = useState(() => hasMatchingRouteData ? routeData.journalTypes : initialCache?.types || []);
-  const [loading, setLoading] = useState(() => !hasMatchingRouteData && !initialCache);
-  const [error, setError] = useState(() => hasMatchingRouteData ? routeData.accountingDataError || '' : '');
+  const journalParams = useMemo(() => ({ company_id: activeEntity?.id || undefined }), [activeEntity?.id]);
+  const journalsQuery = useQuery(resolveResourceDataPlan('accounting.journals', { entityId: activeEntity?.id, params: journalParams }));
+  const typesQuery = useQuery(resolveResourceDataPlan('accounting.journal-types', { entityId: activeEntity?.id, params: {} }));
+  const journalTypes = typesQuery.data?.rows || [];
+  const journals = useMemo(() => {
+    const typesById = new Map(journalTypes.map((type) => [String(type.id), type]));
+    return (journalsQuery.data?.rows || []).map((journal) => ({
+      ...journal,
+      type: journal.type && typeof journal.type === 'object'
+        ? journal.type
+        : typesById.get(String(journal.type || journal.type_id || '')) || {
+          id: journal.type || journal.type_id,
+          code: journal.type_code || '',
+          name: journal.type_name || 'Type inconnu',
+        },
+    }));
+  }, [journalTypes, journalsQuery.data]);
+  const loading = journalsQuery.isLoading || typesQuery.isLoading || ((journalsQuery.isFetching || typesQuery.isFetching) && !journals.length);
+  const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [search, setSearch] = useState('');
   const [selectedIds, setSelectedIds] = useState([]);
@@ -308,88 +301,19 @@ export default function JournauxPage() {
 
   const loadData = useCallback(async (targetEntityId) => {
     if (!targetEntityId) {
-      setJournals([]);
-      setLoading(false);
       setError('Veuillez sélectionner une entité pour afficher les journaux.');
       return;
     }
-
-    const cachedData = getCachedJournalsIndex(targetEntityId);
-    if (cachedData) {
-      setJournals(cachedData.journals);
-      setJournalTypes(cachedData.types);
-      setLoading(false);
-    } else {
-      setLoading(true);
-    }
-
-    try {
-      setError('');
-      const [journalsResponse, typesResponse] = await Promise.all([
-        apiClient.get(`/compta/journals/?company_id=${targetEntityId}`),
-        apiClient.get('/compta/journal-types/'),
-      ]);
-
-      const types = normalizeApiResponse(typesResponse);
-      const typesById = new Map(types.map((type) => [String(type.id), type]));
-      const enrichedJournals = normalizeApiResponse(journalsResponse).map((journal) => {
-        const currentType = journal.type && typeof journal.type === 'object'
-          ? journal.type
-          : typesById.get(String(journal.type || journal.type_id || ''));
-
-        return {
-          ...journal,
-          type: currentType || {
-            id: journal.type || journal.type_id,
-            code: journal.type_code || '',
-            name: journal.type_name || 'Type inconnu',
-          },
-        };
-      });
-
-      setJournalTypes(types);
-      setJournals(enrichedJournals);
-      journalsIndexCache.set(String(targetEntityId), {
-        journals: enrichedJournals,
-        types,
-        loadedAt: Date.now(),
-      });
-      setSelectedIds([]);
-    } catch (requestError) {
-      if (!cachedData) {
-        setJournals([]);
-        setError(getErrorMessage(requestError, 'Impossible de charger les journaux.'));
-      } else {
-        console.warn('Actualisation silencieuse des journaux impossible:', requestError);
-      }
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+    setError('');
+    const [journalResult, typeResult] = await Promise.all([journalsQuery.refetch(), typesQuery.refetch()]);
+    const requestError = journalResult.error || typeResult.error;
+    if (requestError) setError(getErrorMessage(requestError, 'Impossible de charger les journaux.'));
+    else setSelectedIds([]);
+  }, [journalsQuery, typesQuery]);
 
   useEffect(() => {
-    if (hasMatchingRouteData && consumeRouteData()) {
-      const types = routeData.journalTypes;
-      const typesById = new Map(types.map((type) => [String(type.id), type]));
-      const enrichedJournals = routeData.journals.map((journal) => ({
-        ...journal,
-        type: journal.type && typeof journal.type === 'object'
-          ? journal.type
-          : typesById.get(String(journal.type || journal.type_id || '')) || {
-            id: journal.type || journal.type_id,
-            code: journal.type_code || '',
-            name: journal.type_name || 'Type inconnu',
-          },
-      }));
-      setJournalTypes(types);
-      setJournals(enrichedJournals);
-      setError(routeData.accountingDataError || '');
-      setLoading(false);
-      journalsIndexCache.set(String(entityId || ''), { journals: enrichedJournals, types, loadedAt: Date.now() });
-      return;
-    }
-    loadData(entityId);
-  }, [entityId, loadData, consumeRouteData, routeData, hasMatchingRouteData]);
+    setSelectedIds([]);
+  }, [activeEntity?.id]);
 
   const addFilter = useCallback((field, value, label) => {
     setActiveFilters((current) => [
@@ -715,7 +639,7 @@ export default function JournauxPage() {
       rowKey="id"
       columns={displayColumns}
       loading={loading}
-      error={error}
+      error={error || journalsQuery.error?.message || typesQuery.error?.message || ''}
       success={success}
       messageDuration={30000}
       onDismissError={() => setError('')}

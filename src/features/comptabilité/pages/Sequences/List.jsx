@@ -1,5 +1,6 @@
 // src/features/comptabilite/pages/Sequences/List.jsx
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { FiCheck, FiEdit3, FiLoader } from 'react-icons/fi';
 import UnifiedIndexPage from '../../../../components/UnifiedIndexPage';
@@ -8,6 +9,7 @@ import { useEntity } from '../../../../context/EntityContext';
 import { sequencesService } from '../../services';
 import { sequencesIndex } from '../../../../entities/accounting/referenceIndexes';
 import { resolveIndexSummary } from '../../../../entities/standardReferenceIndex';
+import { resolveResourceDataPlan } from '../../../../services/resolveDataPlan';
 
 const DOCUMENT_SEQUENCE_TYPES = [
   {
@@ -53,19 +55,6 @@ const DOCUMENT_SEQUENCE_TYPES = [
     aliases: ['RAPPROCHEMENT', 'RAPPROCHEMENTS', 'LETTRAGE', 'ACCOUNT.RECONCILE', 'ACCOUNT_RECONCILE', 'ACCOUNT RECONCILE'],
   },
 ];
-
-const CACHE_PREFIX = 'comptabilite:sequences:list:v2';
-const memoryDataCache = new Map();
-const pendingRequests = new Map();
-
-const normalizeApiList = (data) => {
-  if (Array.isArray(data)) return data;
-  if (Array.isArray(data?.results)) return data.results;
-  if (Array.isArray(data?.data)) return data.data;
-  if (Array.isArray(data?.items)) return data.items;
-  if (Array.isArray(data?.records)) return data.records;
-  return [];
-};
 
 const normalizeText = (value) => String(value ?? '')
   .trim()
@@ -152,45 +141,6 @@ const getErrorMessage = (error, fallback) => {
   return error?.message || fallback;
 };
 
-const getCacheKey = (entityId) => `${CACHE_PREFIX}:${entityId || 'global'}`;
-
-const readCachedSequences = (entityId) => {
-  const key = getCacheKey(entityId);
-  if (memoryDataCache.has(key)) return memoryDataCache.get(key);
-
-  try {
-    const value = JSON.parse(sessionStorage.getItem(key) || 'null');
-    if (Array.isArray(value)) {
-      memoryDataCache.set(key, value);
-      return value;
-    }
-  } catch (error) {
-    // Un cache illisible ne doit jamais bloquer l'affichage de la liste.
-  }
-
-  return null;
-};
-
-const writeCachedSequences = (entityId, rows) => {
-  const key = getCacheKey(entityId);
-  memoryDataCache.set(key, rows);
-  try {
-    sessionStorage.setItem(key, JSON.stringify(rows));
-  } catch (error) {
-    // Le cache mémoire reste disponible lorsque sessionStorage est indisponible.
-  }
-};
-
-const fetchSequencesOnce = (entityId) => {
-  const requestKey = String(entityId || 'global');
-  if (pendingRequests.has(requestKey)) return pendingRequests.get(requestKey);
-
-  const request = Promise.resolve(sequencesService.getAll(entityId))
-    .finally(() => pendingRequests.delete(requestKey));
-  pendingRequests.set(requestKey, request);
-  return request;
-};
-
 const StatusBadge = ({ sequence, loading }) => {
   if (loading && sequence.missing) {
     return (
@@ -226,9 +176,13 @@ export default function SequencesList() {
   const { activeEntity } = useEntity();
   const entityId = activeEntity?.id || activeEntity?.company_id || '';
 
-  const initialCacheRef = useRef(readCachedSequences(entityId));
-  const [sequences, setSequences] = useState(() => mergeDefinedSequences(initialCacheRef.current || []));
-  const [refreshing, setRefreshing] = useState(!initialCacheRef.current);
+  const sequencePlan = useMemo(() => resolveResourceDataPlan('accounting.sequences', {
+    entityId,
+    params: { company: entityId || undefined },
+  }), [entityId]);
+  const sequencesQuery = useQuery(sequencePlan);
+  const sequences = useMemo(() => mergeDefinedSequences(sequencesQuery.data?.rows || []), [sequencesQuery.data]);
+  const refreshing = sequencesQuery.isFetching;
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [searchText, setSearchText] = useState('');
@@ -237,41 +191,11 @@ export default function SequencesList() {
   const [selectedRowKeys, setSelectedRowKeys] = useState([]);
   const [initializingCode, setInitializingCode] = useState('');
 
-  const loadData = useCallback(async ({ silent = false } = {}) => {
-    if (!entityId) {
-      setSequences(mergeDefinedSequences([]));
-      setRefreshing(false);
-      return;
-    }
-
-    if (!silent) setRefreshing(true);
+  const loadData = useCallback(async () => {
     setError('');
-
-    try {
-      const response = await fetchSequencesOnce(entityId);
-      const mergedRows = mergeDefinedSequences(normalizeApiList(response));
-      setSequences(mergedRows);
-      writeCachedSequences(entityId, mergedRows);
-    } catch (requestError) {
-      setError(getErrorMessage(requestError, 'Impossible de charger les séquences.'));
-      if (!readCachedSequences(entityId)) setSequences(mergeDefinedSequences([]));
-    } finally {
-      setRefreshing(false);
-    }
-  }, [entityId]);
-
-  useEffect(() => {
-    const cachedRows = readCachedSequences(entityId);
-    if (cachedRows) {
-      setSequences(mergeDefinedSequences(cachedRows));
-      setRefreshing(false);
-      loadData({ silent: true });
-      return;
-    }
-
-    setSequences(mergeDefinedSequences([]));
-    loadData();
-  }, [entityId, loadData]);
+    const result = await sequencesQuery.refetch();
+    if (result.error) setError(getErrorMessage(result.error, 'Impossible de charger les séquences.'));
+  }, [sequencesQuery]);
 
   const buildMissingSequencePayload = useCallback((sequence) => {
     const type = getSequenceType(sequence.code)
@@ -312,9 +236,6 @@ export default function SequencesList() {
       const createdId = response?.id || response?.data?.id || response?.result?.id;
 
       if (createdId) {
-        const key = getCacheKey(entityId);
-        memoryDataCache.delete(key);
-        try { sessionStorage.removeItem(key); } catch (error) { /* sans effet sur la navigation */ }
         navigate(`/comptabilite/sequences/${createdId}`);
         return;
       }
