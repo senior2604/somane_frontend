@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   FiAlertCircle,
   FiBriefcase,
@@ -12,11 +12,13 @@ import {
   FiX,
 } from 'react-icons/fi';
 import { apiClient } from '../../services/apiClient';
+import CoreToolbarPortal from '../../components/CoreToolbarPortal';
 import {
   EntityForm,
   INITIAL_ENTITY_FORM,
   buildEntityRequestPayload,
   entityApiErrorMessage,
+  entityToForm,
   parseResponse,
   validateEntityForm,
 } from './EntityShared';
@@ -29,7 +31,19 @@ const TABS = [
 
 export default function EntityCreate() {
   const navigate = useNavigate();
-  const [formData, setFormData] = useState(INITIAL_ENTITY_FORM);
+  const location = useLocation();
+  const [formData, setFormData] = useState(() => {
+    const duplicate = location.state?.duplicateEntity;
+    if (!duplicate) return INITIAL_ENTITY_FORM;
+    const copied = entityToForm(duplicate);
+    return {
+      ...INITIAL_ENTITY_FORM,
+      ...copied,
+      raison_sociale: `${copied.raison_sociale || 'Entité'} (copie)`,
+      email: '',
+      telephone: '',
+    };
+  });
   const [entities, setEntities] = useState([]);
   const [fieldErrors, setFieldErrors] = useState({});
   const [activeTab, setActiveTab] = useState('fiche');
@@ -135,7 +149,7 @@ export default function EntityCreate() {
   const ready = Object.keys(validateEntityForm(formData)).length === 0;
 
   return (
-    <div className="min-h-screen bg-gray-50 p-2 md:p-3">
+    <div className="somane-core-page min-h-screen bg-gray-50 p-2 md:p-3">
       <input
         ref={logoInputRef}
         type="file"
@@ -147,7 +161,8 @@ export default function EntityCreate() {
         }}
       />
       <div className="mx-auto w-full bg-white border border-gray-300">
-        <div className="border-b border-gray-300 px-4 py-2 flex items-center justify-between gap-3">
+        <CoreToolbarPortal>
+        <div className="somane-core-custom-toolbar border-b border-gray-300 px-4 py-2 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <button
               onClick={() => {
@@ -199,7 +214,7 @@ export default function EntityCreate() {
             </div>
             <button
               onClick={submit}
-              disabled={loading}
+              disabled={loading || !ready || !hasUnsavedChanges}
               className="h-8 px-4 bg-purple-600 text-white text-xs font-semibold hover:bg-purple-700 disabled:opacity-60 flex items-center gap-2"
             >
               <FiCheck size={16} />
@@ -207,6 +222,7 @@ export default function EntityCreate() {
             </button>
           </div>
         </div>
+        </CoreToolbarPortal>
 
         <div className="grid grid-cols-4 border-b border-gray-300">
           <HeaderCell label="Raison sociale" value={formData.raison_sociale || 'Nouvelle entite'} strong />

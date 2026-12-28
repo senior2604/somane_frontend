@@ -1,6 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FiDownload, FiEdit2, FiPlus, FiRefreshCw, FiSearch, FiUploadCloud, FiX } from 'react-icons/fi';
+import { FiDownload, FiPlus, FiRefreshCw, FiSearch, FiUploadCloud, FiX } from 'react-icons/fi';
+import CoreSelectionBar from '../../components/CoreSelectionBar';
+import CoreRecordDetailModal from '../../components/CoreRecordDetailModal';
 import { apiClient } from '../../services/apiClient';
+import CoreToolbarPortal from '../../components/CoreToolbarPortal';
 import { useLanguage } from '../../context/LanguageContext';
 import { useUi } from '../../context/UiContext';
 import { ENGLISH_TRANSLATIONS } from '../../i18n/catalogs';
@@ -128,6 +131,9 @@ export default function TranslationsPage() {
   const [editing, setEditing] = useState(null);
   const [formOpen, setFormOpen] = useState(false);
   const [form, setForm] = useState(() => blankForm(activeLanguage));
+  const [selectedRows, setSelectedRows] = useState([]);
+  const [viewingTranslation, setViewingTranslation] = useState(null);
+  const initialFormSnapshot = useRef(JSON.stringify(blankForm(activeLanguage)));
   const packInputRef = useRef(null);
 
   const languageOptions = useMemo(() => {
@@ -179,21 +185,25 @@ export default function TranslationsPage() {
   useEffect(() => { loadLanguageRecords(); }, [loadLanguageRecords]);
 
   const openCreate = () => {
+    const nextForm = blankForm(language);
     setEditing(null);
-    setForm(blankForm(language));
+    initialFormSnapshot.current = JSON.stringify(nextForm);
+    setForm(nextForm);
     setFormOpen(true);
     setError('');
     setNotice('');
   };
 
   const openEdit = (row) => {
-    setEditing(row);
-    setFormOpen(true);
-    setForm({
+    const nextForm = {
       name: row.name || '', lang: row.lang || language, type: row.type || 'view',
       src: row.src || '', value: row.value || '', module: row.module || '',
       state: row.state || 'to_translate', comments: row.comments || '',
-    });
+    };
+    setEditing(row);
+    setFormOpen(true);
+    initialFormSnapshot.current = JSON.stringify(nextForm);
+    setForm(nextForm);
     setError('');
     setNotice('');
   };
@@ -201,6 +211,7 @@ export default function TranslationsPage() {
   const save = async (event) => {
     event.preventDefault();
     if (!canEdit) return;
+    if (editing && JSON.stringify(form) === initialFormSnapshot.current) return;
     setSaving(true);
     setError('');
     setNotice('');
@@ -221,6 +232,7 @@ export default function TranslationsPage() {
       else await apiClient.post('/translations/', payload);
       setEditing(null);
       setFormOpen(false);
+      setSelectedRows([]);
       setNotice(t('Traduction enregistrée.'));
       await loadRows();
       await reloadUi();
@@ -489,12 +501,65 @@ export default function TranslationsPage() {
     return mergedRows.filter((row) => [row.src, row.value, row.name, row.module]
       .some((value) => String(value || '').toLocaleLowerCase(locale).includes(query)));
   }, [language, mergedRows, search]);
+  const selectedTranslations = mergedRows.filter((row) => selectedRows.includes(row.id));
+  const hasFormChanges = JSON.stringify(form) !== initialFormSnapshot.current;
+  const toggleTranslationSelection = (id) => {
+    setSelectedRows((current) => current.includes(id)
+      ? current.filter((selectedId) => selectedId !== id)
+      : [...current, id]);
+  };
+  const toggleVisibleTranslations = () => {
+    const visibleIds = visibleRows.map((row) => row.id);
+    setSelectedRows((current) => visibleIds.every((id) => current.includes(id))
+      ? current.filter((id) => !visibleIds.includes(id))
+      : [...new Set([...current, ...visibleIds])]);
+  };
+  const duplicateSelectedTranslation = () => {
+    if (selectedTranslations.length !== 1) return;
+    const source = selectedTranslations[0];
+    const nextForm = {
+      name: `${source.name || source.src} (copie)`,
+      lang: source.lang || language,
+      type: source.type || 'view',
+      src: `${source.src || ''} (copie)`,
+      value: source.value || '',
+      module: source.module || '',
+      state: 'to_translate',
+      comments: source.comments || '',
+    };
+    setEditing(null);
+    initialFormSnapshot.current = JSON.stringify(blankForm(language));
+    setForm(nextForm);
+    setFormOpen(true);
+    setError('');
+    setNotice('');
+  };
+  const deleteSelectedTranslations = async () => {
+    const stored = selectedTranslations.filter((row) => !row.localOnly);
+    if (!stored.length) {
+      setNotice(t('Les entrées du catalogue intégré ne peuvent pas être supprimées ici.'));
+      return;
+    }
+    if (!window.confirm(t('Supprimer {count} traduction(s) sélectionnée(s) ?').replace('{count}', stored.length))) return;
+    setSaving(true);
+    try {
+      await Promise.all(stored.map((row) => apiClient.delete(`/translations/${row.id}/`)));
+      setSelectedRows((current) => current.filter((id) => !stored.some((row) => row.id === id)));
+      await loadRows();
+      await reloadUi();
+    } catch (exception) {
+      setError(exception?.data?.detail || exception?.message || t('Impossible de supprimer les traductions sélectionnées.'));
+    } finally {
+      setSaving(false);
+    }
+  };
   const translatedCount = useMemo(() => visibleRows.filter((row) => row.state === 'translated' && row.value).length, [visibleRows]);
 
   return (
     <main className="min-h-full bg-gray-50 p-4 md:p-6">
       <div className="mx-auto max-w-7xl space-y-5">
-        <header className="flex flex-wrap items-center justify-between gap-3">
+        <CoreToolbarPortal>
+        <header className="somane-core-custom-toolbar flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-2xl font-semibold text-gray-900">{t('Traductions')}</h1>
             <p className="mt-1 text-sm text-gray-600">{t('Gère les textes traduits de l’interface selon la langue choisie par chaque utilisateur.')}</p>
@@ -512,6 +577,7 @@ export default function TranslationsPage() {
             {canEdit && <button type="button" onClick={openCreate} className="inline-flex items-center gap-2 rounded-md bg-violet-700 px-3 py-2 text-sm font-medium text-white hover:bg-violet-800"><FiPlus /> {t('Ajouter une traduction')}</button>}
           </div>
         </header>
+        </CoreToolbarPortal>
 
         {!canEdit && <p className="rounded-md border border-blue-200 bg-blue-50 p-3 text-sm text-blue-800">{t('Consultation seule. Seul un administrateur système peut modifier les traductions.')}</p>}
         {error && <div role="alert" className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>}
@@ -520,12 +586,12 @@ export default function TranslationsPage() {
         <section className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
           <div className="grid gap-3 border-b border-gray-200 p-4 md:grid-cols-[minmax(180px,0.5fr)_minmax(180px,0.5fr)_minmax(260px,1fr)] md:items-end">
             <label className="block text-sm font-medium text-gray-700">{t('Langue')}
-              <select value={language} onChange={(event) => setLanguage(event.target.value)} className="mt-1 block w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm">
+              <select value={language} onChange={(event) => { setLanguage(event.target.value); setSelectedRows([]); }} className="mt-1 block w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm">
                 {languageOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
               </select>
             </label>
             <label className="block text-sm font-medium text-gray-700">{t('Statut')}
-              <select value={stateFilter} onChange={(event) => setStateFilter(event.target.value)} className="mt-1 block w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm">
+              <select value={stateFilter} onChange={(event) => { setStateFilter(event.target.value); setSelectedRows([]); }} className="mt-1 block w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm">
                 <option value="">{t('Tous les statuts')}</option>
                 {STATE_OPTIONS.map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}
               </select>
@@ -556,23 +622,36 @@ export default function TranslationsPage() {
             <span>{t('{count} traduction(s) active(s)').replace('{count}', translatedCount)}</span>
           </div>
 
+          <div className="px-4 pt-3">
+            <CoreSelectionBar
+              count={selectedRows.length}
+              summaryLabel={t('traduction(s)')}
+              onView={() => selectedTranslations.length === 1 && setViewingTranslation(selectedTranslations[0])}
+              onEdit={canEdit ? () => selectedTranslations.length === 1 && openEdit(selectedTranslations[0]) : undefined}
+              onDuplicate={canEdit ? duplicateSelectedTranslation : undefined}
+              onDelete={canEdit ? deleteSelectedTranslations : undefined}
+              onClear={() => setSelectedRows([])}
+            />
+          </div>
+
           <div className="overflow-x-auto">
             <table className="min-w-full divide-y divide-gray-200 text-left text-sm">
               <thead className="bg-gray-50 text-xs uppercase tracking-wide text-gray-600"><tr>
+                <th className="w-10 px-4 py-3"><input type="checkbox" checked={visibleRows.length > 0 && visibleRows.every((row) => selectedRows.includes(row.id))} onChange={toggleVisibleTranslations} aria-label={t('Sélectionner les traductions affichées')} /></th>
                 <th className="px-4 py-3">{t('Texte source')}</th><th className="px-4 py-3">{t('Traduction')}</th>
                 <th className="px-4 py-3">{t('Type')}</th><th className="px-4 py-3">{t('Module')}</th>
-                <th className="px-4 py-3">{t('Statut')}</th><th className="px-4 py-3">{t('Action')}</th>
+                <th className="px-4 py-3">{t('Statut')}</th>
               </tr></thead>
               <tbody className="divide-y divide-gray-100">
                 {loading && <tr><td colSpan="6" className="px-4 py-10 text-center text-gray-500">{t('Chargement…')}</td></tr>}
                 {!loading && visibleRows.map((row) => (
-                  <tr key={row.id} className="hover:bg-violet-50">
+                  <tr key={row.id} aria-selected={selectedRows.includes(row.id)} className={selectedRows.includes(row.id) ? 'bg-violet-50' : 'hover:bg-violet-50'}>
+                    <td className="px-4 py-3"><input type="checkbox" checked={selectedRows.includes(row.id)} onChange={() => toggleTranslationSelection(row.id)} aria-label={t('Sélectionner la traduction {source}').replace('{source}', row.src)} /></td>
                     <td className="max-w-sm whitespace-pre-wrap px-4 py-3 font-medium text-gray-900">{row.src}</td>
                     <td className="max-w-sm whitespace-pre-wrap px-4 py-3 text-gray-700">{row.value || <span className="italic text-gray-400">{t('Non traduit')}</span>}</td>
                     <td className="whitespace-nowrap px-4 py-3">{t(TYPE_OPTIONS.find(([value]) => value === row.type)?.[1] || row.type)}</td>
                     <td className="px-4 py-3">{row.module || '—'}</td>
                     <td className="px-4 py-3">{t(STATE_OPTIONS.find(([value]) => value === row.state)?.[1] || row.state)}</td>
-                    <td className="px-4 py-3">{canEdit && <button type="button" onClick={() => openEdit(row)} className="inline-flex items-center gap-1 rounded border border-gray-300 px-2 py-1 text-xs text-gray-700"><FiEdit2 /> {t('Modifier')}</button>}</td>
                   </tr>
                 ))}
                 {!loading && !visibleRows.length && <tr><td colSpan="6" className="px-4 py-10 text-center text-gray-500">{t('Aucune traduction trouvée pour cette langue.')}</td></tr>}
@@ -585,6 +664,21 @@ export default function TranslationsPage() {
         <p className="text-xs leading-relaxed text-gray-500">{t('Les langues proposées ici sont des codes régionaux, pas des traductions déjà fournies. Télécharge le modèle gettext .pot pour Somane, fais traduire le catalogue dans')} <a href="https://weblate.org/" target="_blank" rel="noreferrer" className="font-medium text-violet-700 underline">Weblate</a>{' '}{t('ou un outil gettext, télécharge le .po obtenu, puis installe-le ici. La langue apparaîtra dans les préférences après import. Les fichiers contenant des formes plurielles ne sont pas encore pris en charge.')}</p>
         {language === 'en_US' && <p className="text-xs leading-relaxed text-gray-500">{t('Les termes du module « frontend » viennent du catalogue anglais intégré. Les modifier crée une surcharge dans IrTranslation, appliquée en priorité au prochain chargement.')}</p>}
       </div>
+
+      {viewingTranslation && <CoreRecordDetailModal
+        title={t('Détail de la traduction')}
+        onClose={() => setViewingTranslation(null)}
+        fields={[
+          { label: t('Langue'), value: viewingTranslation.lang },
+          { label: t('Clé de traduction'), value: viewingTranslation.name },
+          { label: t('Texte source'), value: viewingTranslation.src },
+          { label: t('Traduction'), value: viewingTranslation.value },
+          { label: t('Type'), value: t(TYPE_OPTIONS.find(([value]) => value === viewingTranslation.type)?.[1] || viewingTranslation.type) },
+          { label: t('Module'), value: viewingTranslation.module },
+          { label: t('Statut'), value: t(STATE_OPTIONS.find(([value]) => value === viewingTranslation.state)?.[1] || viewingTranslation.state) },
+          { label: t('Commentaire'), value: viewingTranslation.comments },
+        ]}
+      />}
 
       {canEdit && formOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-gray-950/40 p-3 md:p-6" onMouseDown={(event) => { if (event.target === event.currentTarget) setFormOpen(false); }}>
@@ -604,7 +698,7 @@ export default function TranslationsPage() {
               </div>
               <label className="block text-sm font-medium text-gray-700">{t('Commentaire')}<textarea rows={2} value={form.comments} onChange={(event) => setForm((current) => ({ ...current, comments: event.target.value }))} className="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 font-normal" /></label>
             </div>
-            <footer className="flex shrink-0 justify-end gap-2 border-t border-gray-200 bg-white p-4"><button type="button" onClick={() => setFormOpen(false)} className="rounded-md border border-gray-300 px-4 py-2 text-sm text-gray-700">{t('Annuler')}</button><button type="submit" disabled={saving} className="rounded-md bg-violet-700 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">{saving ? t('Enregistrement…') : t('Enregistrer')}</button></footer>
+            <footer className="flex shrink-0 justify-end gap-2 border-t border-gray-200 bg-white p-4"><button type="button" onClick={() => setFormOpen(false)} className="rounded-md border border-gray-300 px-4 py-2 text-sm text-gray-700">{t('Annuler')}</button><button type="submit" disabled={saving || (Boolean(editing) && !hasFormChanges)} className="rounded-md bg-violet-700 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">{saving ? t('Enregistrement…') : t('Enregistrer')}</button></footer>
           </form>
         </div>
       )}

@@ -226,7 +226,10 @@ const MODULES_CONFIG = [
     path: group.path,
     defaultPath: group.links[0]?.path || group.path,
     color: group.id === 'system' ? 'slate' : 'cyan',
-    navigation: [],
+    navigation: [{
+      name: group.id === 'system' ? 'Administration' : 'Configuration',
+      items: group.links.map((item) => ({ label: item.name, path: item.path })),
+    }],
     routePaths: group.links.map((item) => item.path),
   })),
 ];
@@ -502,6 +505,7 @@ export default function UnifiedHeader() {
   }, [location.pathname]);
 
   const { color } = currentModule;
+  const isCoreModulePage = currentModule.id === 'system' || currentModule.id === 'parameters';
   const navigation = useMemo(
     () => getHeaderNavigation(ui?.configuration, currentModule),
     [ui?.configuration, currentModule],
@@ -595,7 +599,7 @@ export default function UnifiedHeader() {
   ));
 
   return (
-    <header className={isAccountingModulePage ? "somane-global-header somane-global-header--accounting sticky top-0 z-40" : "somane-global-header sticky top-0 z-40 bg-white border-b border-gray-200 shadow-sm"}>
+    <header className={isAccountingModulePage ? "somane-global-header somane-global-header--accounting sticky top-0 z-40" : isCoreModulePage ? "somane-global-header somane-global-header--core sticky top-0 z-40" : "somane-global-header sticky top-0 z-40 bg-white border-b border-gray-200 shadow-sm"}>
       <div className="somane-global-header__inner px-6">
         <div className="somane-global-header__row flex items-center justify-between">
           {/* GAUCHE - SIMPLIFIEE : Seulement icone menu */}

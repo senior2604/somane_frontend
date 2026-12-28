@@ -54,6 +54,7 @@ export const INITIAL_FORM = {
   site_web: '',
   notes: '',
   numero_fiscal: '',
+  numero_compte_comptable: '',
   vat: '',
   registre_commerce: '',
   securite_sociale: '',
@@ -228,6 +229,7 @@ export function partnerToForm(partner) {
     site_web: partner.site_web || '',
     notes: partner.notes || '',
     numero_fiscal: partner.numero_fiscal || '',
+    numero_compte_comptable: partner.numero_compte_comptable || '',
     vat: partner.vat || '',
     registre_commerce: partner.registre_commerce || '',
     securite_sociale: partner.securite_sociale || '',
@@ -529,6 +531,8 @@ const PARTNER_FIELD_HELP = {
     'Adresse principale du partenaire : rue, numéro et autres indications utiles.',
   numero_fiscal:
     'Identifiant fiscal attribué au partenaire par l’administration compétente.',
+  numero_compte_comptable:
+    'Compte auxiliaire complet de ce partenaire dans le plan comptable de l’entité. Si le champ reste vide, la comptabilité garde sa sélection par type de partenaire.',
   securite_sociale:
     'Numéro d’immatriculation à la sécurité sociale, si cela s’applique à ce partenaire.',
   registre_commerce:
@@ -551,6 +555,7 @@ const PARTNER_FIELD_LABELS = {
   complement_adresse: 'Complément d’adresse',
   code_postal: 'Code postal',
   numero_fiscal: 'Numéro fiscal',
+  numero_compte_comptable: 'Numéro de compte comptable',
   vat: 'NIF / TVA',
   registre_commerce: 'Registre du commerce',
   securite_sociale: 'Sécurité sociale',
@@ -932,14 +937,35 @@ export function PartnerForm({
     };
 
     return (
-      <MetadataFormSections
-        groups={viewSections}
-        disabled={readOnly}
-        className={`partner-form-fields ${readOnly ? 'pointer-events-none opacity-80' : ''}`}
-        renderField={renderField}
-      >
+      <div className={`partner-form-fields ${readOnly ? 'pointer-events-none opacity-80' : ''}`}>
+        <MetadataFormSections
+          groups={viewSections}
+          disabled={readOnly}
+          renderField={renderField}
+        />
+        {(mode === 'all' || mode === 'main') && (
+          <section className="somane-form-section somane-form-section--metadata">
+            <header className="somane-form-section__header">
+              <h3 className="somane-form-section__title">{t('Comptabilité')}</h3>
+            </header>
+            <FormField
+              label={PARTNER_FIELD_LABELS.numero_compte_comptable}
+              help={PARTNER_FIELD_HELP.numero_compte_comptable}
+            >
+              <input
+                value={formData.numero_compte_comptable || ''}
+                onChange={(event) => setField('numero_compte_comptable', event.target.value)}
+                className={inputClass('numero_compte_comptable')}
+                maxLength={64}
+                placeholder={t('Ex. 4110000001')}
+                readOnly={readOnly}
+                style={{ height: 32 }}
+              />
+            </FormField>
+          </section>
+        )}
         <style>{PARTNER_FORM_LAYOUT_CSS}</style>
-      </MetadataFormSections>
+      </div>
     );
   }
 
@@ -959,10 +985,10 @@ export function PartnerForm({
       {(mode === 'all' ||
         mode === 'main' ||
         mode === 'identity') && (
-        <div className="border border-gray-300 p-3">
-          <div className="bg-gray-100 -m-3 mb-3 px-3 py-1.5 text-xs font-medium border-b border-gray-300">
-            {t('Identité')}
-          </div>
+        <section className="somane-form-section somane-form-section--metadata">
+          <header className="somane-form-section__header">
+            <h3 className="somane-form-section__title">{t('Identité')}</h3>
+          </header>
 
           <div className="partner-field-layout">
             <div className="space-y-2">
@@ -1044,16 +1070,16 @@ export function PartnerForm({
               </FormField>
             </div>
           </div>
-        </div>
+        </section>
       )}
 
       {(mode === 'all' ||
         mode === 'main' ||
         mode === 'identity') && (
-        <div className="border border-gray-300 p-3">
-          <div className="bg-gray-100 -m-3 mb-3 px-3 py-1.5 text-xs font-medium border-b border-gray-300">
-            {t('Contact')}
-          </div>
+        <section className="somane-form-section somane-form-section--metadata">
+          <header className="somane-form-section__header">
+            <h3 className="somane-form-section__title">{t('Contact')}</h3>
+          </header>
 
           <div className="partner-field-layout">
             <div className="space-y-2">
@@ -1107,16 +1133,16 @@ export function PartnerForm({
               </FormField>
             </div>
           </div>
-        </div>
+        </section>
       )}
 
       {(mode === 'all' ||
         mode === 'main' ||
         mode === 'location') && (
-        <div className="border border-gray-300 p-3">
-          <div className="bg-gray-100 -m-3 mb-3 px-3 py-1.5 text-xs font-medium border-b border-gray-300">
-            {t('Localisation')}
-          </div>
+        <section className="somane-form-section somane-form-section--metadata">
+          <header className="somane-form-section__header">
+            <h3 className="somane-form-section__title">{t('Localisation')}</h3>
+          </header>
 
           <div className="partner-field-layout">
             <div className="space-y-2">
@@ -1262,16 +1288,16 @@ export function PartnerForm({
               </FormField>
             </div>
           </div>
-        </div>
+        </section>
       )}
 
       {(mode === 'all' ||
         mode === 'main' ||
         mode === 'fiscal') && (
-        <div className="border border-gray-300 p-3">
-          <div className="bg-gray-100 -m-3 mb-3 px-3 py-1.5 text-xs font-medium border-b border-gray-300">
-            {t('Informations fiscales')}
-          </div>
+        <section className="somane-form-section somane-form-section--metadata">
+          <header className="somane-form-section__header">
+            <h3 className="somane-form-section__title">{t('Informations fiscales')}</h3>
+          </header>
 
           <div className="partner-field-layout">
             <div className="space-y-2">
@@ -1320,14 +1346,36 @@ export function PartnerForm({
               </FormField>
             </div>
           </div>
-        </div>
+        </section>
+      )}
+
+      {(mode === 'all' || mode === 'main') && (
+        <section className="somane-form-section somane-form-section--metadata">
+          <header className="somane-form-section__header">
+            <h3 className="somane-form-section__title">{t('Comptabilité')}</h3>
+          </header>
+          <FormField
+            label={PARTNER_FIELD_LABELS.numero_compte_comptable}
+            help={PARTNER_FIELD_HELP.numero_compte_comptable}
+          >
+            <input
+              value={formData.numero_compte_comptable || ''}
+              onChange={(event) => setField('numero_compte_comptable', event.target.value)}
+              className={inputClass('numero_compte_comptable')}
+              maxLength={64}
+              placeholder={t('Ex. 4110000001')}
+              readOnly={readOnly}
+              style={{ height: 32 }}
+            />
+          </FormField>
+        </section>
       )}
 
       {(mode === 'all' || mode === 'notes') && (
-        <div className="border border-gray-300">
-          <div className="bg-gray-100 border-b border-gray-300 px-2 py-1.5 text-xs font-medium">
-            {t('Notes')}
-          </div>
+        <section className="somane-form-section somane-form-section--metadata">
+          <header className="somane-form-section__header">
+            <h3 className="somane-form-section__title">{t('Notes')}</h3>
+          </header>
 
           <textarea
             value={formData.notes}
@@ -1335,7 +1383,7 @@ export function PartnerForm({
             className="w-full border-0 px-2 py-2 text-xs focus:ring-1 focus:ring-purple-500"
             rows={4}
           />
-        </div>
+        </section>
       )}
     </fieldset>
   );

@@ -5,9 +5,10 @@
  */
 
 import axios from 'axios';
+import { API_CONFIG } from '../../config/api';
 import { getAccessToken } from '../../services/session';
 
-const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:8000/api';
+const API_BASE_URL = API_CONFIG.BASE_URL;
 
 // Instance axios configurée
 const apiClient = axios.create({

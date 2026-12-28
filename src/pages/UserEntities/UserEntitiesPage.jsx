@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { apiClient } from '../../services/apiClient';
 import RecordTraceabilityPanel from '../../components/RecordTraceabilityPanel';
+import CoreToolbarPortal from '../../components/CoreToolbarPortal';
 import { useUi } from '../../context/UiContext';
 import { can } from '../../services/securityAccess';
 import { 
@@ -33,6 +34,8 @@ import {
   FiImage
 } from "react-icons/fi";
 import SomaneSelect from '../../components/SomaneSelect';
+import CoreSelectionBar from '../../components/CoreSelectionBar';
+import useDirtyFormState from '../../hooks/useDirtyFormState';
 import useRouteBootstrap from '../../hooks/useRouteBootstrap';
 
 export default function UtilisateurEntitePage() {
@@ -102,6 +105,14 @@ export default function UtilisateurEntitePage() {
     } finally {
       setLoading(false);
     }
+  };
+
+  const getAffiliationUserId = (affiliation) => {
+    const user = affiliation?.utilisateur_details ?? affiliation?.utilisateur;
+    if (user && typeof user === 'object') {
+      return user.id ?? user.pk ?? user.value ?? null;
+    }
+    return user ?? affiliation?.utilisateur_id ?? null;
   };
 
   // Filtrage et recherche - COMME DANS ENTITÉS
@@ -184,6 +195,23 @@ export default function UtilisateurEntitePage() {
     }
   };
 
+  const selectedAffiliations = affiliations.filter((affiliation) => selectedRows.includes(affiliation.id));
+  const handleDuplicateSelected = () => {
+    if (selectedAffiliations.length !== 1 || !canCreate) return;
+    setEditingAffiliation({ ...selectedAffiliations[0], id: undefined, utilisateur: '' });
+    setShowForm(true);
+  };
+  const handleDeleteSelected = async () => {
+    if (!canDelete || !selectedAffiliations.length || !window.confirm(`Supprimer ${selectedAffiliations.length} affiliation(s) sélectionnée(s) ?`)) return;
+    try {
+      await Promise.all(selectedAffiliations.map((item) => apiClient.delete(`/utilisateurentites/${item.id}/`)));
+      setSelectedRows([]);
+      await fetchAllData();
+    } catch (err) {
+      setError('Erreur lors de la suppression de la sélection');
+    }
+  };
+
   const handleToggleActif = async (affiliation) => {
     if (!canWrite) return;
     try {
@@ -200,9 +228,15 @@ export default function UtilisateurEntitePage() {
   const handleSetDefault = async (affiliation) => {
     if (!canWrite) return;
     try {
+      const userId = getAffiliationUserId(affiliation);
+      if (userId == null) {
+        setError("Impossible d'identifier l'utilisateur de cette affiliation.");
+        return;
+      }
+
       // Désactiver toutes les entités par défaut pour cet utilisateur
       const autresAffiliations = affiliations.filter(
-        aff => aff.utilisateur.id === affiliation.utilisateur.id && aff.id !== affiliation.id
+        aff => String(getAffiliationUserId(aff)) === String(userId) && aff.id !== affiliation.id
       );
       
       for (const aff of autresAffiliations) {
@@ -216,7 +250,7 @@ export default function UtilisateurEntitePage() {
         est_defaut: true
       });
       
-      fetchAllData();
+      await fetchAllData();
     } catch (err) {
       setError('Erreur lors de la modification');
       console.error('Error setting default:', err);
@@ -278,6 +312,9 @@ export default function UtilisateurEntitePage() {
        
 
         {/* Barre de recherche au centre COMME DANS ENTITÉS */}
+        <CoreToolbarPortal>
+        <div className="somane-core-custom-toolbar somane-core-custom-toolbar--search">
+        <h1 className="somane-core-toolbar-title">Utilisateurs et entités</h1>
         <div className="flex items-center justify-center gap-3 mb-4">
           <div className="relative flex items-center">
             <div className="relative flex-1">
@@ -329,6 +366,8 @@ export default function UtilisateurEntitePage() {
             )}
           </div>
         </div>
+        </div>
+        </CoreToolbarPortal>
 
         {/* Statistiques en ligne compactes COMME DANS ENTITÉS */}
         {/* Statistiques en ligne compactes - FORMAT IDENTIQUE AUX ENTITÉS ET PARTENAIRES */}
@@ -417,6 +456,28 @@ export default function UtilisateurEntitePage() {
         </div>
       )}
 
+      <CoreSelectionBar
+        count={selectedRows.length}
+        summaryLabel="affiliation(s)"
+        onView={() => selectedAffiliations.length === 1 && handleViewDetails(selectedAffiliations[0])}
+        onEdit={canWrite ? () => selectedAffiliations.length === 1 && handleEdit(selectedAffiliations[0]) : undefined}
+        onDuplicate={canCreate ? handleDuplicateSelected : undefined}
+        onDelete={canDelete ? handleDeleteSelected : undefined}
+        onClear={() => setSelectedRows([])}
+        extraActions={[
+          {
+            label: selectedAffiliations[0]?.actif ? 'Désactiver' : 'Activer',
+            disabled: !canWrite || selectedAffiliations.length !== 1,
+            onClick: () => selectedAffiliations.length === 1 && handleToggleActif(selectedAffiliations[0]),
+          },
+          {
+            label: 'Définir comme défaut',
+            disabled: !canWrite || selectedAffiliations.length !== 1 || selectedAffiliations[0]?.est_defaut,
+            onClick: () => selectedAffiliations.length === 1 && handleSetDefault(selectedAffiliations[0]),
+          },
+        ]}
+      />
+
       {/* Tableau Principal COMME DANS ENTITÉS */}
       <div className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
         {/* En-tête du tableau avec actions compact */}
@@ -487,16 +548,13 @@ export default function UtilisateurEntitePage() {
                 <th scope="col" className="px-3 py-2 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider border-r border-gray-300">
                   Défaut
                 </th>
-                <th scope="col" className="px-3 py-2 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">
-                  Actions
-                </th>
               </tr>
             </thead>
             
             <tbody className="divide-y divide-gray-200">
               {currentAffiliations.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-3 py-4 text-center">
+                  <td colSpan={5} className="px-3 py-4 text-center">
                     <div className="flex flex-col items-center justify-center">
                       <div className="w-12 h-12 bg-gradient-to-br from-gray-100 to-gray-200 rounded-full flex items-center justify-center mb-2">
                         <FiUsers className="w-6 h-6 text-gray-400" />
@@ -603,62 +661,6 @@ export default function UtilisateurEntitePage() {
                       </div>
                     </td>
                     
-                    {/* Actions */}
-                    <td className="px-3 py-2 whitespace-nowrap">
-                      <div className="flex items-center gap-1">
-                        <button
-                          onClick={() => handleViewDetails(affiliation)}
-                          className="p-1 bg-gradient-to-r from-gray-50 to-gray-100 text-gray-700 rounded hover:from-gray-100 hover:to-gray-200 transition-all duration-200 shadow-sm hover:shadow"
-                          title="Voir détails"
-                        >
-                          <FiEye size={12} />
-                        </button>
-                        {canWrite && (
-                          <button
-                            onClick={() => handleToggleActif(affiliation)}
-                            className={`p-1 rounded transition-all duration-200 shadow-sm hover:shadow ${
-                              affiliation.actif
-                                ? 'bg-gradient-to-r from-orange-50 to-orange-100 text-orange-700 hover:from-orange-100 hover:to-orange-200'
-                                : 'bg-gradient-to-r from-green-50 to-green-100 text-green-700 hover:from-green-100 hover:to-green-200'
-                            }`}
-                            title={affiliation.actif ? 'Désactiver' : 'Activer'}
-                          >
-                            {affiliation.actif ? (
-                              <FiToggleRight size={12} />
-                            ) : (
-                              <FiToggleLeft size={12} />
-                            )}
-                          </button>
-                        )}
-                        {canWrite && !affiliation.est_defaut && (
-                          <button
-                            onClick={() => handleSetDefault(affiliation)}
-                            className="p-1 bg-gradient-to-r from-purple-50 to-purple-100 text-purple-700 rounded hover:from-purple-100 hover:to-purple-200 transition-all duration-200 shadow-sm hover:shadow"
-                            title="Définir comme défaut"
-                          >
-                            <FiStar size={12} />
-                          </button>
-                        )}
-                        {canWrite && (
-                          <button
-                            onClick={() => handleEdit(affiliation)}
-                            className="p-1 bg-gradient-to-r from-violet-50 to-violet-100 text-violet-700 rounded hover:from-violet-100 hover:to-violet-200 transition-all duration-200 shadow-sm hover:shadow"
-                            title="Modifier"
-                          >
-                            <FiEdit2 size={12} />
-                          </button>
-                        )}
-                        {canDelete && (
-                          <button
-                            onClick={() => handleDelete(affiliation)}
-                            className="p-1 bg-gradient-to-r from-red-50 to-red-100 text-red-700 rounded hover:from-red-100 hover:to-red-200 transition-all duration-200 shadow-sm hover:shadow"
-                            title="Supprimer"
-                          >
-                            <FiTrash2 size={12} />
-                          </button>
-                        )}
-                      </div>
-                    </td>
                   </tr>
                 ))
               )}
@@ -1005,7 +1007,7 @@ function UtilisateurEntiteDetailModal({ affiliation, onClose }) {
 // COMPOSANT MODAL AVEC FORMULAIRE COMPLET COMME ENTITÉS
 function UtilisateurEntiteFormModal({ affiliation, utilisateurs, entites, onClose, onSuccess }) {
   // États pour le formulaire
-  const [formData, setFormData] = useState({
+  const [formData, setFormData, hasFormChanges] = useDirtyFormState({
     utilisateur: affiliation?.utilisateur?.id || affiliation?.utilisateur || '',
     entite: affiliation?.entite?.id || affiliation?.entite || '',
     est_defaut: affiliation?.est_defaut || false,
@@ -1056,11 +1058,11 @@ function UtilisateurEntiteFormModal({ affiliation, utilisateurs, entites, onClos
     }
 
     try {
-      const url = affiliation 
+      const url = affiliation?.id
         ? `/utilisateurentites/${affiliation.id}/`
         : `/utilisateurentites/`;
       
-      const method = affiliation ? 'PUT' : 'POST';
+      const method = affiliation?.id ? 'PUT' : 'POST';
 
       console.log('📤 Sauvegarde affiliation:', { url, method, formData });
 
@@ -1443,7 +1445,7 @@ function UtilisateurEntiteFormModal({ affiliation, utilisateurs, entites, onClos
             </button>
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || (affiliation?.id && !hasFormChanges)}
               className="px-4 py-1.5 bg-gradient-to-r from-violet-600 to-violet-500 text-white rounded-lg hover:from-violet-700 hover:to-violet-600 disabled:opacity-50 transition-all duration-200 font-medium flex items-center space-x-1.5 shadow hover:shadow-md text-sm"
             >
               {loading ? (

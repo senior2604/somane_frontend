@@ -11,6 +11,9 @@ import {
   FiKey, FiLock, FiUnlock, FiMoreVertical
 } from "react-icons/fi";
 import SomaneSelect from '../../components/SomaneSelect';
+import CoreSelectionBar from '../../components/CoreSelectionBar';
+import CoreToolbarPortal from '../../components/CoreToolbarPortal';
+import useDirtyFormState from '../../hooks/useDirtyFormState';
 import useRouteBootstrap from '../../hooks/useRouteBootstrap';
 
 export default function GroupsPage() {
@@ -130,6 +133,24 @@ export default function GroupsPage() {
     }
   };
 
+  const selectedGroupes = groupes.filter((group) => selectedRows.includes(group.id));
+  const handleDuplicateSelected = () => {
+    if (selectedGroupes.length !== 1) return;
+    const source = selectedGroupes[0];
+    setEditingGroup({ ...source, id: undefined, name: `${source.name || 'Groupe'} (copie)` });
+    setShowForm(true);
+  };
+  const handleDeleteSelected = async () => {
+    if (!selectedGroupes.length || !window.confirm(`Supprimer ${selectedGroupes.length} groupe(s) sélectionné(s) ?`)) return;
+    try {
+      await Promise.all(selectedGroupes.map((group) => apiClient.delete(`/groupes/${group.id}/`)));
+      setSelectedRows([]);
+      await fetchGroupes();
+    } catch (err) {
+      setError('Erreur lors de la suppression de la sélection');
+    }
+  };
+
   const handleViewDetails = (group) => {
     setSelectedGroup(group);
     setShowDetailModal(true);
@@ -191,6 +212,8 @@ export default function GroupsPage() {
     <div className="p-4 bg-gradient-to-br from-gray-50 to-white min-h-screen">
       {/* Header avec gradient - COMPACT */}
       <div className="mb-6">
+        <CoreToolbarPortal>
+        <div className="somane-core-custom-toolbar">
         <div className="flex items-center justify-between mb-3">
           <div className="flex items-center gap-2">
             <div className="p-2 bg-gradient-to-br from-violet-600 to-violet-500 rounded-lg shadow">
@@ -220,6 +243,8 @@ export default function GroupsPage() {
             </button>
           </div>
         </div>
+        </div>
+        </CoreToolbarPortal>
 
         {/* Statistiques en ligne - SIMPLIFIÉES (3 cartes seulement) - COMPACT */}
         <div className="grid grid-cols-3 gap-3 mb-4">
@@ -335,6 +360,16 @@ export default function GroupsPage() {
         </div>
       </div>
 
+      <CoreSelectionBar
+        count={selectedRows.length}
+        summaryLabel="groupe(s)"
+        onView={() => selectedGroupes.length === 1 && handleViewDetails(selectedGroupes[0])}
+        onEdit={() => selectedGroupes.length === 1 && handleEdit(selectedGroupes[0])}
+        onDuplicate={handleDuplicateSelected}
+        onDelete={handleDeleteSelected}
+        onClear={() => setSelectedRows([])}
+      />
+
       {/* Tableau Principal */}
       <div className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
         {/* En-tête du tableau avec actions - COMPACT */}
@@ -352,16 +387,6 @@ export default function GroupsPage() {
                   {selectedRows.length} sélectionné(s)
                 </span>
               </div>
-              {selectedRows.length > 0 && (
-                <div className="flex items-center gap-1.5">
-                  <button className="px-2 py-1 bg-violet-50 text-violet-700 rounded text-xs font-medium hover:bg-violet-100 transition-colors">
-                    <FiDownload size={12} />
-                  </button>
-                  <button className="px-2 py-1 bg-red-50 text-red-700 rounded text-xs font-medium hover:bg-red-100 transition-colors">
-                    <FiTrash2 size={12} />
-                  </button>
-                </div>
-              )}
             </div>
             <div className="flex items-center gap-2">
               <button className="p-1.5 hover:bg-gray-100 rounded transition-colors text-gray-600">
@@ -479,31 +504,6 @@ export default function GroupsPage() {
                       <span className="inline-flex px-2 py-1 rounded text-xs font-medium bg-gradient-to-r from-green-50 to-emerald-50 text-green-700 border border-green-200">
                         {group.user_count || 0} utilisateur(s)
                       </span>
-                    </td>
-                    <td className="px-3 py-2 whitespace-nowrap">
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          onClick={() => handleViewDetails(group)}
-                          className="p-1.5 bg-gradient-to-r from-gray-50 to-gray-100 text-gray-700 rounded-lg hover:from-gray-100 hover:to-gray-200 transition-all duration-200 shadow-sm hover:shadow"
-                          title="Voir détails"
-                        >
-                          <FiEye size={14} />
-                        </button>
-                        <button
-                          onClick={() => handleEdit(group)}
-                          className="p-1.5 bg-gradient-to-r from-violet-50 to-violet-100 text-violet-700 rounded-lg hover:from-violet-100 hover:to-violet-200 transition-all duration-200 shadow-sm hover:shadow"
-                          title="Modifier"
-                        >
-                          <FiEdit2 size={14} />
-                        </button>
-                        <button
-                          onClick={() => handleDelete(group)}
-                          className="p-1.5 bg-gradient-to-r from-red-50 to-red-100 text-red-700 rounded-lg hover:from-red-100 hover:to-red-200 transition-all duration-200 shadow-sm hover:shadow"
-                          title="Supprimer"
-                        >
-                          <FiTrash2 size={14} />
-                        </button>
-                      </div>
                     </td>
                   </tr>
                 ))
@@ -742,7 +742,7 @@ function GroupDetailModal({ group, onClose }) {
 
 // COMPOSANT MODAL POUR LES GROUPES - FORMULAIRE COMPACT
 function GroupFormModal({ group, onClose, onSuccess }) {
-  const [formData, setFormData] = useState({
+  const [formData, setFormData, hasFormChanges] = useDirtyFormState({
     name: group?.name || '',
     description: group?.description || '',
     modules_autorises: group?.modules_autorises || [],
@@ -777,11 +777,11 @@ function GroupFormModal({ group, onClose, onSuccess }) {
     }
 
     try {
-      const url = group
+      const url = group?.id
         ? `/groupes/${group.id}/`
         : `/groupes/`;
 
-      const method = group ? 'PUT' : 'POST';
+      const method = group?.id ? 'PUT' : 'POST';
 
       await apiClient.request(url, {
         method: method,
@@ -994,7 +994,7 @@ function GroupFormModal({ group, onClose, onSuccess }) {
             </button>
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || (group?.id && !hasFormChanges)}
               className="px-4 py-1.5 bg-gradient-to-r from-violet-600 to-violet-500 text-white rounded-lg hover:from-violet-700 hover:to-violet-600 disabled:opacity-50 transition-all duration-200 font-medium flex items-center space-x-1.5 shadow hover:shadow-md text-sm"
             >
               {loading ? (

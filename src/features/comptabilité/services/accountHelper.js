@@ -329,6 +329,19 @@ export const resolveCounterpartAccount = ({ motherLine, partner, accountsList = 
     PARTNER_PREFIX_MAPPING.divers ||
     [];
 
+  const explicitAccountCode = String(partner.numero_compte_comptable || '').trim();
+  if (explicitAccountCode) {
+    const exactAccount = usableAccounts.find(
+      (account) => String(account.code || '').trim() === explicitAccountCode,
+    );
+    if (!exactAccount) return null;
+
+    const matchesPartnerRoot = configuredPrefixes.some((prefix) =>
+      explicitAccountCode.startsWith(prefix),
+    );
+    return matchesPartnerRoot ? exactAccount : null;
+  }
+
   for (const prefix of configuredPrefixes) {
     const account = usableAccounts.find(a => a.code && a.code.startsWith(prefix));
     if (account) return account;

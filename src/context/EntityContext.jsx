@@ -34,6 +34,28 @@ export const EntityProvider = ({ children }) => {
     }
   }, []);
 
+  useEffect(() => {
+    const syncActiveEntity = (event) => {
+      if (event?.detail === null) {
+        setActiveEntity(null);
+        return;
+      }
+
+      const entity = event?.detail || (() => {
+        try {
+          const saved = localStorage.getItem('currentEntite');
+          return saved ? JSON.parse(saved) : null;
+        } catch {
+          return null;
+        }
+      })();
+      setActiveEntity(entity);
+    };
+
+    window.addEventListener('somane:entity-changed', syncActiveEntity);
+    return () => window.removeEventListener('somane:entity-changed', syncActiveEntity);
+  }, []);
+
   // Fonction pour changer d'entité
   const selectEntity = (entity) => {
     if (String(activeEntity?.id ?? '') !== String(entity?.id ?? '')) clearBusinessCaches();
@@ -44,7 +66,7 @@ export const EntityProvider = ({ children }) => {
     } else {
       localStorage.removeItem('entiteActive');
     }
-    
+
     // Mettre à jour aussi l'utilisateur
     const user = JSON.parse(localStorage.getItem('user') || '{}');
     if (user) {

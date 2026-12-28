@@ -5,6 +5,10 @@ import RecordTraceabilityPanel from '../../components/RecordTraceabilityPanel';
 import { useUi } from '../../context/UiContext';
 import { applyConfiguredListColumns, getConfiguredModelView } from '../../services/metadataViews';
 import SomaneSelect from '../../components/SomaneSelect';
+import CoreSelectionBar from '../../components/CoreSelectionBar';
+import CoreToolbarPortal from '../../components/CoreToolbarPortal';
+import CoreRecordDetailModal from '../../components/CoreRecordDetailModal';
+import useDirtyFormState from '../../hooks/useDirtyFormState';
 import useRouteBootstrap from '../../hooks/useRouteBootstrap';
 
 export default function LanguesPage() {
@@ -27,6 +31,8 @@ export default function LanguesPage() {
   const [error, setError] = useState(() => routeData?.coreDataError || null);
   const [showForm, setShowForm] = useState(false);
   const [editingLangue, setEditingLangue] = useState(null);
+  const [viewingLangue, setViewingLangue] = useState(null);
+  const [selectedRows, setSelectedRows] = useState([]);
   
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage, setItemsPerPage] = useState(10);
@@ -90,6 +96,24 @@ export default function LanguesPage() {
         setError('Erreur lors de la suppression');
         console.error('Error deleting langue:', err);
       }
+    }
+  };
+
+  const selectedLangues = langues.filter((langue) => selectedRows.includes(langue.id));
+  const handleDuplicateSelected = () => {
+    if (selectedLangues.length !== 1) return;
+    const source = selectedLangues[0];
+    setEditingLangue({ ...source, id: undefined, code: '', nom: `${source.nom || 'Langue'} (copie)` });
+    setShowForm(true);
+  };
+  const handleDeleteSelected = async () => {
+    if (!selectedLangues.length || !window.confirm(`Supprimer ${selectedLangues.length} langue(s) sélectionnée(s) ?`)) return;
+    try {
+      await Promise.all(selectedLangues.map((langue) => apiClient.delete(`/langues/${langue.id}/`)));
+      setSelectedRows([]);
+      await fetchLangues();
+    } catch (err) {
+      setError('Erreur lors de la suppression de la sélection');
     }
   };
 
@@ -190,7 +214,8 @@ export default function LanguesPage() {
 
   return (
     <div className="p-6">
-      <div className="flex justify-between items-center mb-6">
+      <CoreToolbarPortal>
+      <div className="somane-core-custom-toolbar flex justify-between items-center mb-6">
         <div>
           <h1 className="text-2xl font-bold text-gray-800">Gestion des Langues</h1>
           <p className="text-gray-600 mt-1">
@@ -219,6 +244,7 @@ export default function LanguesPage() {
           </button>
         </div>
       </div>
+      </CoreToolbarPortal>
 
       {/* Message d'erreur */}
       {error && (
@@ -312,18 +338,37 @@ export default function LanguesPage() {
         </div>
       </div>
 
+      <CoreSelectionBar
+        count={selectedRows.length}
+        summaryLabel="langue(s)"
+        onView={() => selectedLangues.length === 1 && setViewingLangue(selectedLangues[0])}
+        onEdit={() => selectedLangues.length === 1 && handleEdit(selectedLangues[0])}
+        onDuplicate={handleDuplicateSelected}
+        onDelete={handleDeleteSelected}
+        onClear={() => setSelectedRows([])}
+      />
+
       {/* Tableau */}
       <div className="bg-white rounded-lg shadow-sm border border-gray-300 overflow-hidden">
         <div className="overflow-x-auto">
           <table className="min-w-full border-collapse">
             <thead>
               <tr className="bg-gray-50 border-b border-gray-300">
+                <th className="w-10 px-3 py-4 text-center">
+                  <input
+                    type="checkbox"
+                    checked={currentLangues.length > 0 && currentLangues.every((langue) => selectedRows.includes(langue.id))}
+                    onChange={() => setSelectedRows((current) => currentLangues.every((langue) => current.includes(langue.id))
+                      ? current.filter((id) => !currentLangues.some((langue) => langue.id === id))
+                      : [...new Set([...current, ...currentLangues.map((langue) => langue.id)])])}
+                    aria-label="Sélectionner les langues affichées"
+                  />
+                </th>
                 {columns.map((column) => (
                   <th key={column.id} className="px-6 py-4 text-left text-sm font-semibold text-gray-700 border-r border-gray-300">
                     {column.label}
                   </th>
                 ))}
-                <th className="px-6 py-4 text-left text-sm font-semibold text-gray-700">Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -341,6 +386,9 @@ export default function LanguesPage() {
                       index % 2 === 0 ? 'bg-white' : 'bg-gray-50'
                     } hover:bg-gray-100 transition-colors border-b border-gray-300`}
                   >
+                    <td className="w-10 px-3 py-4 text-center">
+                      <input type="checkbox" checked={selectedRows.includes(langue.id)} onChange={() => setSelectedRows((current) => current.includes(langue.id) ? current.filter((id) => id !== langue.id) : [...current, langue.id])} aria-label={`Sélectionner ${langue.nom}`} />
+                    </td>
                     {columns.map((column) => {
                       const value = column.value?.(langue) ?? langue[column.id];
                       const field = column.metadataField;
@@ -353,28 +401,6 @@ export default function LanguesPage() {
                         </td>
                       );
                     })}
-                    <td className="px-6 py-4">
-                      <div className="flex space-x-3">
-                        <button 
-                          onClick={() => handleEdit(langue)}
-                          className="text-blue-600 hover:text-blue-800 text-sm font-medium transition-colors flex items-center gap-1"
-                        >
-                          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
-                          </svg>
-                          Éditer
-                        </button>
-                        <button 
-                          onClick={() => handleDelete(langue)}
-                          className="text-red-600 hover:text-red-800 text-sm font-medium transition-colors flex items-center gap-1"
-                        >
-                          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                          </svg>
-                          Supprimer
-                        </button>
-                      </div>
-                    </td>
                   </tr>
                 ))
               )}
@@ -480,13 +506,24 @@ export default function LanguesPage() {
           onSuccess={handleFormSuccess}
         />
       )}
+      {viewingLangue && (
+        <CoreRecordDetailModal
+          title={`Langue ${viewingLangue.code || ''}`}
+          onClose={() => setViewingLangue(null)}
+          fields={[
+            { label: 'Code', value: viewingLangue.code },
+            { label: 'Nom', value: viewingLangue.nom },
+            { label: 'Sens d’écriture', value: viewingLangue.sens_ecriture === 'RTL' ? 'Droite à gauche' : 'Gauche à droite' },
+          ]}
+        />
+      )}
     </div>
   );
 }
 
 // Composant Modal pour le formulaire des langues
 function LangueFormModal({ langue, onClose, onSuccess, configuredView }) {
-  const [formData, setFormData] = useState({
+  const [formData, setFormData, hasFormChanges] = useDirtyFormState({
     code: langue?.code || '',
     nom: langue?.nom || '',
     sens_ecriture: langue?.sens_ecriture || 'LTR'
@@ -526,11 +563,11 @@ function LangueFormModal({ langue, onClose, onSuccess, configuredView }) {
     }
 
     try {
-      const url = langue 
+      const url = langue?.id
         ? `/langues/${langue.id}/`
         : `/langues/`;
       
-      const method = langue ? 'PUT' : 'POST';
+      const method = langue?.id ? 'PUT' : 'POST';
 
       await apiClient.request(url, {
         method: method,
@@ -690,7 +727,7 @@ return (
             </button>
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || (langue?.id && !hasFormChanges)}
               className="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 transition-colors duration-200 flex items-center space-x-2"
             >
               {loading && (

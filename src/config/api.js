@@ -1,9 +1,10 @@
 // src/config/api.js
 
-// L'URL de l'API vient de l'environnement. Le fallback localhost ne sert
-// qu'au développement : un build de production sans REACT_APP_API_URL ne
-// doit plus pointer silencieusement vers la machine du développeur.
-const DEFAULT_BASE_URL = 'http://localhost:8000/api';
+// En production, Nginx relaie /api vers Django sur la même origine.
+// En développement, React continue d'appeler le backend local.
+const DEFAULT_BASE_URL = process.env.NODE_ENV === 'production'
+  ? '/api'
+  : 'http://localhost:8000/api';
 const configuredBaseUrl = (process.env.REACT_APP_API_URL || '').trim();
 
 export const API_CONFIG = {

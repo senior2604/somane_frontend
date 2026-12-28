@@ -453,9 +453,11 @@ export function CheckList({ items = [], value = [], onChange, getLabel }) {
 
 export function Section({ title, children }) {
   return (
-    <div className="border border-gray-300 p-3">
-      <div className="bg-gray-100 -m-3 mb-3 px-3 py-1.5 text-xs font-medium border-b border-gray-300">{title}</div>
-      {children}
-    </div>
+    <section className="somane-form-section somane-form-section--metadata">
+      <header className="somane-form-section__header">
+        <h3 className="somane-form-section__title">{title}</h3>
+      </header>
+      <div className="somane-form-section__content">{children}</div>
+    </section>
   );
 }

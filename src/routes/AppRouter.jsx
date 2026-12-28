@@ -671,4 +671,3 @@ const router = createBrowserRouter([{
 export default function AppRouter() {
   return <RouterProvider router={router} fallbackElement={<LoadingFallback />} />;
 }
-

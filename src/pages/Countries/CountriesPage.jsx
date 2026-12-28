@@ -12,6 +12,9 @@ import {
   FiImage, FiPercent, FiHash, FiUsers, FiShield, FiNavigation
 } from "react-icons/fi";
 import SomaneSelect from '../../components/SomaneSelect';
+import CoreSelectionBar from '../../components/CoreSelectionBar';
+import CoreToolbarPortal from '../../components/CoreToolbarPortal';
+import useDirtyFormState from '../../hooks/useDirtyFormState';
 import useRouteBootstrap from '../../hooks/useRouteBootstrap';
 
 export default function PaysSubdivisionAssociationPage() {
@@ -173,6 +176,31 @@ export default function PaysSubdivisionAssociationPage() {
   const handleViewDetails = (item) => {
     setSelectedDetail(item);
     setShowDetailModal(true);
+  };
+
+  const sourceItems = activeTab === 'pays' ? pays : subdivisions;
+  const selectedItems = sourceItems.filter((item) => selectedRows.includes(item.id));
+  const handleDuplicateSelected = () => {
+    if (selectedItems.length !== 1) return;
+    const source = selectedItems[0];
+    if (activeTab === 'pays') {
+      setEditingPays({ ...source, id: undefined, nom: `${source.nom || 'Pays'} (copie)`, code_iso: '' });
+      setShowPaysForm(true);
+    } else {
+      setEditingSubdivision({ ...source, id: undefined, nom: `${source.nom || 'Subdivision'} (copie)`, code: '' });
+      setShowSubdivisionForm(true);
+    }
+  };
+  const handleDeleteSelected = async () => {
+    if (!selectedItems.length || !window.confirm(`Supprimer ${selectedItems.length} élément(s) sélectionné(s) ?`)) return;
+    const endpoint = activeTab === 'pays' ? '/pays/' : '/subdivisions/';
+    try {
+      await Promise.all(selectedItems.map((item) => apiClient.delete(`${endpoint}${item.id}/`)));
+      setSelectedRows([]);
+      await fetchAllData();
+    } catch (err) {
+      setError('Erreur lors de la suppression de la sélection');
+    }
   };
 
   // Fonction pour obtenir les détails d'une devise
@@ -363,6 +391,8 @@ export default function PaysSubdivisionAssociationPage() {
       {/* Header compact avec recherche au centre */}
       <div className="mb-6">
         {/* Ligne supérieure avec titre */}
+        <CoreToolbarPortal>
+        <div className="somane-core-custom-toolbar">
         <div className="flex items-center justify-between mb-3">
           <div className="flex items-center gap-2">
             <div className="p-2 bg-gradient-to-br from-violet-600 to-violet-500 rounded-lg shadow">
@@ -376,6 +406,8 @@ export default function PaysSubdivisionAssociationPage() {
             </div>
           </div>
         </div>
+        </div>
+        </CoreToolbarPortal>
 
         {/* Barre de recherche au centre */}
         <div className="flex items-center justify-center gap-3 mb-4">
@@ -612,6 +644,16 @@ export default function PaysSubdivisionAssociationPage() {
         </div>
       )}
 
+      <CoreSelectionBar
+        count={selectedRows.length}
+        summaryLabel={activeTab === 'pays' ? 'pays' : 'subdivision(s)'}
+        onView={() => selectedItems.length === 1 && handleViewDetails(selectedItems[0])}
+        onEdit={() => selectedItems.length === 1 && (activeTab === 'pays' ? handleEditPays(selectedItems[0]) : handleEditSubdivision(selectedItems[0]))}
+        onDuplicate={handleDuplicateSelected}
+        onDelete={handleDeleteSelected}
+        onClear={() => setSelectedRows([])}
+      />
+
       {/* Tableau Principal */}
       <div className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
         {/* En-tête du tableau avec actions compact */}
@@ -676,16 +718,13 @@ export default function PaysSubdivisionAssociationPage() {
                     {column.label}
                   </th>
                 ))}
-                <th scope="col" className="px-3 py-2 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">
-                  Actes
-                </th>
               </tr>
             </thead>
             
             <tbody className="divide-y divide-gray-200">
               {currentItems.length === 0 ? (
                 <tr>
-                  <td colSpan={activeColumns.length + 2} className="px-3 py-4 text-center">
+                  <td colSpan={activeColumns.length + 1} className="px-3 py-4 text-center">
                     <div className="flex flex-col items-center justify-center">
                       <div className="w-12 h-12 bg-gradient-to-br from-gray-100 to-gray-200 rounded-full flex items-center justify-center mb-2">
                         {activeTab === 'pays' ? (
@@ -755,31 +794,6 @@ export default function PaysSubdivisionAssociationPage() {
                         </td>
                       );
                     })}
-                    <td className="px-3 py-2 whitespace-nowrap">
-                      <div className="flex items-center gap-1">
-                        <button
-                          onClick={() => handleViewDetails(item)}
-                          className="p-1 bg-gray-50 text-gray-700 rounded hover:bg-gray-100 transition-colors"
-                          title="Voir détails"
-                        >
-                          <FiEye size={12} />
-                        </button>
-                        <button
-                          onClick={() => activeTab === 'pays' ? handleEditPays(item) : handleEditSubdivision(item)}
-                          className="p-1 bg-violet-50 text-violet-700 rounded hover:bg-violet-100 transition-colors"
-                          title="Modifier"
-                        >
-                          <FiEdit2 size={12} />
-                        </button>
-                        <button
-                          onClick={() => activeTab === 'pays' ? handleDeletePays(item) : handleDeleteSubdivision(item)}
-                          className="p-1 bg-red-50 text-red-700 rounded hover:bg-red-100 transition-colors"
-                          title="Supprimer"
-                        >
-                          <FiTrash2 size={12} />
-                        </button>
-                      </div>
-                    </td>
                   </tr>
                 ))
               )}
@@ -1197,7 +1211,7 @@ function DetailModal({ item, type, paysSubdivisions, pays, subdivisions, devises
 
 // MODAL FORMULAIRE PAYS (Adapté de votre code original)
 function PaysFormModal({ pays, devises, onClose, onSuccess }) {
-  const [formData, setFormData] = useState({
+  const [formData, setFormData, hasFormChanges] = useDirtyFormState({
     nom: pays?.nom || '',
     nom_fr: pays?.nom_fr || '',
     code_iso: pays?.code_iso || '',
@@ -1228,11 +1242,11 @@ function PaysFormModal({ pays, devises, onClose, onSuccess }) {
     }
 
     try {
-      const url = pays 
+      const url = pays?.id
         ? `/pays/${pays.id}/`
         : `/pays/`;
       
-      const method = pays ? 'PUT' : 'POST';
+      const method = pays?.id ? 'PUT' : 'POST';
 
       await apiClient.request(url, {
         method: method,
@@ -1413,7 +1427,7 @@ function PaysFormModal({ pays, devises, onClose, onSuccess }) {
             </button>
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || (pays?.id && !hasFormChanges)}
               className="px-4 py-1.5 bg-gradient-to-r from-violet-600 to-violet-500 text-white rounded-lg hover:from-violet-700 hover:to-violet-600 disabled:opacity-50 transition-all duration-200 font-medium flex items-center space-x-1.5 shadow hover:shadow-md text-sm focus:outline-none focus:ring-2 focus:ring-violet-300"
             >
               {loading ? (
@@ -1437,7 +1451,7 @@ function PaysFormModal({ pays, devises, onClose, onSuccess }) {
 
 // MODAL FORMULAIRE SUBDIVISION (Adapté de votre code original)
 function SubdivisionFormModal({ subdivision, pays, onClose, onSuccess }) {
-  const [formData, setFormData] = useState({
+  const [formData, setFormData, hasFormChanges] = useDirtyFormState({
     code: subdivision?.code || '',
     nom: subdivision?.nom || '',
     type_subdivision: subdivision?.type_subdivision || 'region',
@@ -1473,11 +1487,11 @@ function SubdivisionFormModal({ subdivision, pays, onClose, onSuccess }) {
     }
 
     try {
-      const url = subdivision 
+      const url = subdivision?.id
         ? `/subdivisions/${subdivision.id}/`
         : `/subdivisions/`;
       
-      const method = subdivision ? 'PUT' : 'POST';
+      const method = subdivision?.id ? 'PUT' : 'POST';
 
       await apiClient.request(url, {
         method: method,
@@ -1667,7 +1681,7 @@ function SubdivisionFormModal({ subdivision, pays, onClose, onSuccess }) {
             </button>
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || (subdivision?.id && !hasFormChanges)}
               className="px-4 py-1.5 bg-gradient-to-r from-violet-600 to-violet-500 text-white rounded-lg hover:from-violet-700 hover:to-violet-600 disabled:opacity-50 transition-all duration-200 font-medium flex items-center space-x-1.5 shadow hover:shadow-md text-sm focus:outline-none focus:ring-2 focus:ring-violet-300"
             >
               {loading ? (

@@ -7,30 +7,23 @@ import { applyConfiguredListColumns, getConfiguredModelView } from '../../servic
 import { 
   FiRefreshCw, 
   FiPlus, 
-  FiEdit2, 
-  FiTrash2, 
   FiSearch, 
   FiFilter, 
   FiX, 
   FiCheck, 
   FiChevronLeft, 
   FiChevronRight,
-  FiChevronDown,
   FiDownload,
   FiUpload,
-  FiEye,
-  FiCheckCircle,
-  FiXCircle,
   FiCreditCard,
   FiGlobe,
-  FiMapPin,
   FiPhone,
   FiMail,
-  FiExternalLink,
-  FiImage,
-  FiInfo
 } from "react-icons/fi";
 import SomaneSelect from '../../components/SomaneSelect';
+import CoreSelectionBar from '../../components/CoreSelectionBar';
+import CoreToolbarPortal from '../../components/CoreToolbarPortal';
+import useDirtyFormState from '../../hooks/useDirtyFormState';
 import useRouteBootstrap from '../../hooks/useRouteBootstrap';
 
 export default function BanksPage() {
@@ -153,15 +146,21 @@ export default function BanksPage() {
     setShowForm(true);
   };
 
-  const handleDelete = async (banque) => {
-    if (window.confirm(`Êtes-vous sûr de vouloir supprimer la banque "${banque.nom}" ? Cette action est irréversible.`)) {
-      try {
-        await apiClient.delete(`/banques/${banque.id}/`);
-        fetchAllData();
-      } catch (err) {
-        setError('Erreur lors de la suppression');
-        console.error('Error deleting banque:', err);
-      }
+  const selectedBanques = banques.filter((banque) => selectedRows.includes(banque.id));
+  const handleDuplicateSelected = () => {
+    if (selectedBanques.length !== 1) return;
+    const source = selectedBanques[0];
+    setEditingBanque({ ...source, id: undefined, nom: `${source.nom || 'Banque'} (copie)`, code_bic: '' });
+    setShowForm(true);
+  };
+  const handleDeleteSelected = async () => {
+    if (!selectedBanques.length || !window.confirm(`Supprimer ${selectedBanques.length} banque(s) sélectionnée(s) ?`)) return;
+    try {
+      await Promise.all(selectedBanques.map((banque) => apiClient.delete(`/banques/${banque.id}/`)));
+      setSelectedRows([]);
+      await fetchAllData();
+    } catch (err) {
+      setError('Erreur lors de la suppression de la sélection');
     }
   };
 
@@ -221,9 +220,76 @@ export default function BanksPage() {
     uniqueCountries: new Set(banques.map(b => b.pays?.id).filter(id => id)).size
   }), [banques]);
 
+  const banksToolbar = (
+    <div className="somane-page-header-band somane-list-toolbar somane-list-toolbar--core somane-banks-toolbar">
+      <div className="somane-page-header-row has-summary-slot has-page-summary">
+        <div className="somane-list-header-left">
+          <button type="button" onClick={handleNewBanque} className="somane-btn somane-btn--primary somane-btn--new">
+            <FiPlus size={12} aria-hidden="true" />
+            <span>Nouveau</span>
+          </button>
+          <div className="somane-list-title-row">
+            <h1 className="text-xl font-bold text-gray-900">Banques</h1>
+          </div>
+        </div>
+        <div className="somane-page-summary">
+          <div className="somane-page-summary__item">
+            <span className="somane-page-summary__label">Total</span>
+            <span className="somane-page-summary__value">{stats.total}</span>
+          </div>
+          <div className="somane-page-summary__item">
+            <span className="somane-page-summary__label">Avec BIC</span>
+            <span className="somane-page-summary__value">{stats.withBic}</span>
+          </div>
+          <div className="somane-page-summary__item">
+            <span className="somane-page-summary__label">Sans BIC</span>
+            <span className="somane-page-summary__value">{stats.withoutBic}</span>
+          </div>
+          <div className="somane-page-summary__item">
+            <span className="somane-page-summary__label">Pays</span>
+            <span className="somane-page-summary__value">{stats.uniqueCountries}</span>
+          </div>
+        </div>
+        <div className="somane-list-search">
+          <FiSearch className="somane-list-search__icon" size={17} aria-hidden="true" />
+          <div className="somane-list-search__query">
+            <input
+              type="search"
+              className="somane-list-search__input"
+              value={searchTerm}
+              onChange={(event) => {
+                setSearchTerm(event.target.value);
+                setCurrentPage(1);
+              }}
+              placeholder="Rechercher une banque..."
+              aria-label="Rechercher une banque"
+            />
+          </div>
+          <div className="somane-list-search__controls">
+            {searchTerm && (
+              <button type="button" onClick={() => setSearchTerm('')} className="somane-list-search__clear" aria-label="Effacer la recherche">
+                <FiX size={14} />
+              </button>
+            )}
+            <button type="button" onClick={() => {}} className="somane-list-search__filter" aria-label="Filtres">
+              <FiFilter size={14} />
+            </button>
+          </div>
+        </div>
+        <div className="somane-list-header-right">
+          <button type="button" onClick={handleRetry} className="somane-btn somane-btn--secondary" title="Actualiser">
+            <FiRefreshCw className={loading ? 'animate-spin' : ''} size={14} />
+            <span>Actualiser</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+
   if (loading) {
     return (
-      <div className="p-4 bg-gradient-to-br from-gray-50 to-white min-h-screen">
+      <div className="somane-banks-page px-4 pb-4 bg-gradient-to-br from-gray-50 to-white min-h-screen">
+        <CoreToolbarPortal>{banksToolbar}</CoreToolbarPortal>
         <div className="flex flex-col items-center justify-center h-96">
           <div className="relative">
             <div className="w-12 h-12 border-3 border-gray-200 rounded-full"></div>
@@ -239,111 +305,9 @@ export default function BanksPage() {
   }
 
   return (
-    <div className="p-4 bg-gradient-to-br from-gray-50 to-white min-h-screen">
-      {/* HEADER COMPACT COMME DANS ENTITÉS */}
+    <div className="somane-banks-page px-4 pb-4 bg-gradient-to-br from-gray-50 to-white min-h-screen">
       <div className="mb-6">
-        {/* Ligne supérieure avec titre */}
-        
-
-        {/* Barre de recherche au centre COMME DANS ENTITÉS */}
-        <div className="flex items-center justify-center gap-3 mb-4">
-          <div className="relative flex items-center">
-            <div className="relative flex-1">
-              <FiSearch className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400" size={16} />
-              <input
-                type="text"
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                className="pl-9 pr-24 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-violet-500 focus:border-transparent text-sm w-80"
-                placeholder="Rechercher une banque..."
-              />
-              {searchTerm && (
-                <button
-                  onClick={() => setSearchTerm('')}
-                  className="absolute right-20 top-1/2 transform -translate-y-1/2 text-gray-400 hover:text-gray-600 p-1"
-                >
-                  <FiX size={14} />
-                </button>
-              )}
-              
-              {/* Bouton de filtre avec dropdown */}
-              <div className="absolute right-1 top-1/2 transform -translate-y-1/2">
-                <button
-                  onClick={() => {}}
-                  className="flex items-center gap-1 px-2 py-1.5 rounded text-xs font-medium bg-gray-100 text-gray-700 hover:bg-gray-200 transition-colors"
-                >
-                  <FiChevronDown size={12} />
-                  <span>Filtre</span>
-                </button>
-              </div>
-            </div>
-            
-            <button 
-              onClick={handleRetry}
-              className="ml-3 px-3 py-2 rounded-lg border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 transition-all duration-300 flex items-center gap-1.5 text-sm"
-            >
-              <FiRefreshCw className={`${loading ? 'animate-spin' : ''}`} size={14} />
-              <span>Actualiser</span>
-            </button>
-            
-            <button 
-              onClick={handleNewBanque}
-              className="ml-2 px-3 py-2 rounded-lg bg-gradient-to-r from-violet-600 to-violet-500 text-white hover:from-violet-700 hover:to-violet-600 transition-all duration-300 flex items-center gap-1.5 text-sm shadow"
-            >
-              <FiPlus size={14} />
-              <span>Nouvelle Banque</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Statistiques en ligne compactes COMME DANS ENTITÉS */}
-       {/* Statistiques en ligne compactes - FORMAT IDENTIQUE AUX AUTRES PAGES */}
-<div className="grid grid-cols-4 gap-2 mb-3">
-  <div className="bg-white rounded-lg p-2 border border-gray-200 shadow-sm">
-    <div className="flex items-center justify-between">
-      <div className="flex items-center gap-2">
-        <span className="text-xs text-gray-600">Total:</span>
-        <span className="text-sm font-bold text-violet-600">{stats.total}</span>
-      </div>
-      <div className="p-1 bg-violet-50 rounded">
-        <FiCreditCard className="w-3 h-3 text-violet-600" />
-      </div>
-    </div>
-  </div>
-  <div className="bg-white rounded-lg p-2 border border-gray-200 shadow-sm">
-    <div className="flex items-center justify-between">
-      <div className="flex items-center gap-2">
-        <span className="text-xs text-gray-600">Avec BIC:</span>
-        <span className="text-sm font-bold text-green-600">{stats.withBic}</span>
-      </div>
-      <div className="p-1 bg-green-50 rounded">
-        <FiCheckCircle className="w-3 h-3 text-green-600" />
-      </div>
-    </div>
-  </div>
-  <div className="bg-white rounded-lg p-2 border border-gray-200 shadow-sm">
-    <div className="flex items-center justify-between">
-      <div className="flex items-center gap-2">
-        <span className="text-xs text-gray-600">Sans BIC:</span>
-        <span className="text-sm font-bold text-amber-600">{stats.withoutBic}</span>
-      </div>
-      <div className="p-1 bg-amber-50 rounded">
-        <FiXCircle className="w-3 h-3 text-amber-600" />
-      </div>
-    </div>
-  </div>
-  <div className="bg-white rounded-lg p-2 border border-gray-200 shadow-sm">
-    <div className="flex items-center justify-between">
-      <div className="flex items-center gap-2">
-        <span className="text-xs text-gray-600">Pays:</span>
-        <span className="text-sm font-bold text-blue-600">{stats.uniqueCountries}</span>
-      </div>
-      <div className="p-1 bg-blue-50 rounded">
-        <FiGlobe className="w-3 h-3 text-blue-600" />
-      </div>
-    </div>
-  </div>
-</div>
+        <CoreToolbarPortal>{banksToolbar}</CoreToolbarPortal>
 
         {/* Onglets */}
         <div className="flex border-b border-gray-200 mb-3">
@@ -383,6 +347,16 @@ export default function BanksPage() {
           </div>
         </div>
       )}
+
+      <CoreSelectionBar
+        count={selectedRows.length}
+        summaryLabel="banque(s)"
+        onView={() => selectedBanques.length === 1 && handleViewDetails(selectedBanques[0])}
+        onEdit={() => selectedBanques.length === 1 && handleEdit(selectedBanques[0])}
+        onDuplicate={handleDuplicateSelected}
+        onDelete={handleDeleteSelected}
+        onClear={() => setSelectedRows([])}
+      />
 
       {/* Tableau Principal COMME DANS ENTITÉS */}
       <div className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
@@ -447,16 +421,13 @@ export default function BanksPage() {
                     {column.label}
                   </th>
                 ))}
-                <th scope="col" className="px-3 py-2 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">
-                  Actions
-                </th>
               </tr>
             </thead>
             
             <tbody className="divide-y divide-gray-200">
               {currentBanques.length === 0 ? (
                 <tr>
-                  <td colSpan={columns.length + 2} className="px-3 py-4 text-center">
+                  <td colSpan={columns.length + 1} className="px-3 py-4 text-center">
                     <div className="flex flex-col items-center justify-center">
                       <div className="w-12 h-12 bg-gradient-to-br from-gray-100 to-gray-200 rounded-full flex items-center justify-center mb-2">
                         <FiCreditCard className="w-6 h-6 text-gray-400" />
@@ -515,32 +486,6 @@ export default function BanksPage() {
                       );
                     })}
                     
-                    {/* Actions */}
-                    <td className="px-3 py-2 whitespace-nowrap">
-                      <div className="flex items-center gap-1">
-                        <button
-                          onClick={() => handleViewDetails(banque)}
-                          className="p-1 bg-gradient-to-r from-gray-50 to-gray-100 text-gray-700 rounded hover:from-gray-100 hover:to-gray-200 transition-all duration-200 shadow-sm hover:shadow"
-                          title="Voir détails"
-                        >
-                          <FiEye size={12} />
-                        </button>
-                        <button
-                          onClick={() => handleEdit(banque)}
-                          className="p-1 bg-gradient-to-r from-violet-50 to-violet-100 text-violet-700 rounded hover:from-violet-100 hover:to-violet-200 transition-all duration-200 shadow-sm hover:shadow"
-                          title="Modifier"
-                        >
-                          <FiEdit2 size={12} />
-                        </button>
-                        <button
-                          onClick={() => handleDelete(banque)}
-                          className="p-1 bg-gradient-to-r from-red-50 to-red-100 text-red-700 rounded hover:from-red-100 hover:to-red-200 transition-all duration-200 shadow-sm hover:shadow"
-                          title="Supprimer"
-                        >
-                          <FiTrash2 size={12} />
-                        </button>
-                      </div>
-                    </td>
                   </tr>
                 ))
               )}
@@ -812,7 +757,7 @@ function BanqueDetailModal({ banque, onClose }) {
 // COMPOSANT MODAL AVEC DROPDOWNS AVEC RECHERCHE INTÉGRÉE - FORMULAIRE COMPLET COMME ENTITÉS
 function BanqueFormModal({ banque, pays, onClose, onSuccess }) {
   // États pour le formulaire
-  const [formData, setFormData] = useState({
+  const [formData, setFormData, hasFormChanges] = useDirtyFormState({
     nom: banque?.nom || '',
     code_bic: banque?.code_bic || '',
     adresse: banque?.adresse || '',
@@ -832,11 +777,6 @@ function BanqueFormModal({ banque, pays, onClose, onSuccess }) {
   const paysArray = Array.isArray(pays) ? pays : [];
 
   // Filtrer les listes avec la recherche
-  const filteredPays = paysArray.filter(paysItem =>
-    (paysItem.nom_fr || paysItem.nom).toLowerCase().includes(searchPays.toLowerCase()) ||
-    (paysItem.code_iso || '').toLowerCase().includes(searchPays.toLowerCase())
-  );
-
   const handleSubmit = async (e) => {
     e.preventDefault();
     setLoading(true);
@@ -856,11 +796,11 @@ function BanqueFormModal({ banque, pays, onClose, onSuccess }) {
     }
 
     try {
-      const url = banque 
+      const url = banque?.id
         ? `/banques/${banque.id}/`
         : `/banques/`;
       
-      const method = banque ? 'PUT' : 'POST';
+      const method = banque?.id ? 'PUT' : 'POST';
 
       // Préparer les données finales
       const submitData = {
@@ -1266,7 +1206,7 @@ function BanqueFormModal({ banque, pays, onClose, onSuccess }) {
             </button>
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || (banque?.id && !hasFormChanges)}
               className="px-4 py-1.5 bg-gradient-to-r from-violet-600 to-violet-500 text-white rounded-lg hover:from-violet-700 hover:to-violet-600 disabled:opacity-50 transition-all duration-200 font-medium flex items-center space-x-1.5 shadow hover:shadow-md text-sm"
             >
               {loading ? (

@@ -31,6 +31,9 @@ import {
   FiActivity
 } from "react-icons/fi";
 import SomaneSelect from '../../components/SomaneSelect';
+import CoreSelectionBar from '../../components/CoreSelectionBar';
+import CoreToolbarPortal from '../../components/CoreToolbarPortal';
+import useDirtyFormState from '../../hooks/useDirtyFormState';
 import useRouteBootstrap from '../../hooks/useRouteBootstrap';
 
 export default function TauxChangePage() {
@@ -214,6 +217,23 @@ export default function TauxChangePage() {
     setShowDetailModal(true);
   };
 
+  const selectedTauxRows = tauxChange.filter((taux) => selectedRows.includes(taux.id));
+  const handleDuplicateSelected = () => {
+    if (selectedTauxRows.length !== 1) return;
+    setEditingTaux({ ...selectedTauxRows[0], id: undefined, date_taux: new Date().toISOString().slice(0, 10) });
+    setShowForm(true);
+  };
+  const handleDeleteSelected = async () => {
+    if (!selectedTauxRows.length || !window.confirm(`Supprimer ${selectedTauxRows.length} taux de change sélectionné(s) ?`)) return;
+    try {
+      await Promise.all(selectedTauxRows.map((taux) => apiClient.delete(`/taux-change/${taux.id}/`)));
+      setSelectedRows([]);
+      await fetchAllData();
+    } catch (err) {
+      setError('Erreur lors de la suppression de la sélection');
+    }
+  };
+
   const handleFormSuccess = () => {
     setShowForm(false);
     setEditingTaux(null);
@@ -264,6 +284,9 @@ export default function TauxChangePage() {
 
 
         {/* Barre de recherche au centre COMME DANS BANQUES */}
+        <CoreToolbarPortal>
+        <div className="somane-core-custom-toolbar somane-core-custom-toolbar--search">
+        <h1 className="somane-core-toolbar-title">Taux de change</h1>
         <div className="flex items-center justify-center gap-3 mb-4">
           <div className="relative flex items-center">
             <div className="relative flex-1">
@@ -313,6 +336,8 @@ export default function TauxChangePage() {
             </button>
           </div>
         </div>
+        </div>
+        </CoreToolbarPortal>
 
         {/* Statistiques en ligne compactes COMME DANS BANQUES */}
         {/* Statistiques en ligne compactes - FORMAT IDENTIQUE AUX AUTRES PAGES */}
@@ -402,6 +427,16 @@ export default function TauxChangePage() {
         </div>
       )}
 
+      <CoreSelectionBar
+        count={selectedRows.length}
+        summaryLabel="taux de change"
+        onView={() => selectedTauxRows.length === 1 && handleViewDetails(selectedTauxRows[0])}
+        onEdit={() => selectedTauxRows.length === 1 && handleEdit(selectedTauxRows[0])}
+        onDuplicate={handleDuplicateSelected}
+        onDelete={handleDeleteSelected}
+        onClear={() => setSelectedRows([])}
+      />
+
       {/* Tableau Principal COMME DANS BANQUES */}
       <div className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
         {/* En-tête du tableau avec actions compact */}
@@ -461,16 +496,13 @@ export default function TauxChangePage() {
                   </div>
                 </th>
                 {columns.map((column) => <th key={column.id} scope="col" className="px-3 py-2 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider border-r border-gray-300">{column.label}</th>)}
-                <th scope="col" className="px-3 py-2 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">
-                  Actions
-                </th>
               </tr>
             </thead>
 
             <tbody className="divide-y divide-gray-200">
               {currentTauxChange.length === 0 ? (
                 <tr>
-                  <td colSpan={columns.length + 2} className="px-3 py-4 text-center">
+                  <td colSpan={columns.length + 1} className="px-3 py-4 text-center">
                     <div className="flex flex-col items-center justify-center">
                       <div className="w-12 h-12 bg-gradient-to-br from-gray-100 to-gray-200 rounded-full flex items-center justify-center mb-2">
                         <FiActivity className="w-6 h-6 text-gray-400" />
@@ -526,32 +558,6 @@ export default function TauxChangePage() {
                          </td>
                        ))}
 
-                       {/* Actions */}
-                      <td className="px-3 py-2 whitespace-nowrap">
-                        <div className="flex items-center gap-1">
-                          <button
-                            onClick={() => handleViewDetails(taux)}
-                            className="p-1 bg-gradient-to-r from-gray-50 to-gray-100 text-gray-700 rounded hover:from-gray-100 hover:to-gray-200 transition-all duration-200 shadow-sm hover:shadow"
-                            title="Voir détails"
-                          >
-                            <FiEye size={12} />
-                          </button>
-                          <button
-                            onClick={() => handleEdit(taux)}
-                            className="p-1 bg-gradient-to-r from-violet-50 to-violet-100 text-violet-700 rounded hover:from-violet-100 hover:to-violet-200 transition-all duration-200 shadow-sm hover:shadow"
-                            title="Modifier"
-                          >
-                            <FiEdit2 size={12} />
-                          </button>
-                          <button
-                            onClick={() => handleDelete(taux)}
-                            className="p-1 bg-gradient-to-r from-red-50 to-red-100 text-red-700 rounded hover:from-red-100 hover:to-red-200 transition-all duration-200 shadow-sm hover:shadow"
-                            title="Supprimer"
-                          >
-                            <FiTrash2 size={12} />
-                          </button>
-                        </div>
-                      </td>
                     </tr>
                   );
                 })
@@ -875,7 +881,7 @@ const FiArrowRight = (props) => (
 
 // COMPOSANT MODAL AVEC DROPDOWNS AVEC RECHERCHE INTÉGRÉE - FORMULAIRE COMPLET COMME BANQUES
 function TauxChangeFormModal({ taux, devises, entites, configuredView, onClose, onSuccess }) {
-  const [formData, setFormData] = useState({
+  const [formData, setFormData, hasFormChanges] = useDirtyFormState({
     devise: taux?.devise || '',
     date_taux: taux?.date_taux || '',
     taux: taux?.taux || '',
@@ -939,11 +945,11 @@ function TauxChangeFormModal({ taux, devises, entites, configuredView, onClose, 
     }
 
     try {
-      const url = taux
+      const url = taux?.id
         ? `/taux-change/${taux.id}/`
         : `/taux-change/`;
 
-      const method = taux ? 'PUT' : 'POST';
+      const method = taux?.id ? 'PUT' : 'POST';
 
       // Préparer les données finales
       const submitData = {
@@ -1333,7 +1339,7 @@ function TauxChangeFormModal({ taux, devises, entites, configuredView, onClose, 
             </button>
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || (taux?.id && !hasFormChanges)}
               className="px-4 py-1.5 bg-gradient-to-r from-violet-600 to-violet-500 text-white rounded-lg hover:from-violet-700 hover:to-violet-600 disabled:opacity-50 transition-all duration-200 font-medium flex items-center space-x-1.5 shadow hover:shadow-md text-sm"
             >
               {loading ? (

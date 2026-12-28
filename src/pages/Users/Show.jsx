@@ -21,6 +21,7 @@ import {
 } from 'react-icons/fi';
 import { apiClient } from '../../services/apiClient';
 import RecordTraceabilityPanel from '../../components/RecordTraceabilityPanel';
+import CoreToolbarPortal from '../../components/CoreToolbarPortal';
 import { useUi } from '../../context/UiContext';
 import { can } from '../../services/securityAccess';
 import {
@@ -868,8 +869,8 @@ const handleSendResetPassword = async () => {
 
   if (loading || !formData) {
     return (
-      <div className="min-h-screen bg-gray-50 p-4">
-        <div className="max-w-7xl mx-auto bg-white border border-gray-300 p-8 flex items-center justify-center">
+      <div className="somane-core-page min-h-screen bg-gray-50 p-4">
+        <div className="w-full mx-auto bg-white border border-gray-300 p-8 flex items-center justify-center">
           <div className="text-center">
             <div className="w-8 h-8 border-2 border-purple-600 border-t-transparent rounded-full animate-spin mx-auto" />
             <p className="mt-4 text-gray-600 text-sm">Chargement...</p>
@@ -895,10 +896,11 @@ const handleSendResetPassword = async () => {
     : [];
 
   return (
-    <div className="min-h-screen bg-gray-50 p-4">
-      <div className="max-w-7xl mx-auto bg-white border border-gray-300 relative overflow-hidden">
+    <div className="somane-core-page min-h-screen bg-gray-50 p-4">
+      <div className="w-full mx-auto bg-white border border-gray-300 relative overflow-hidden">
         {/* Barre superieure : Nouveau + fil d'ariane + actions */}
-        <div className="border-b border-gray-300 px-4 py-3">
+        <CoreToolbarPortal>
+        <div className="somane-core-custom-toolbar border-b border-gray-300 px-4 py-3">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               {canCreate && <Tooltip text="Creer une nouvelle fiche">
@@ -980,7 +982,7 @@ const handleSendResetPassword = async () => {
               {canWrite && <Tooltip text="Enregistrer les modifications">
                 <button
                   onClick={() => save(false)}
-                  disabled={saving}
+                  disabled={saving || !hasUnsavedChanges}
                   className="w-8 h-8 rounded-full bg-purple-600 text-white hover:bg-purple-700 hover:scale-110 hover:shadow-lg active:scale-90 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200 flex items-center justify-center shadow-sm"
                 >
                   <FiUploadCloud size={16} />
@@ -998,6 +1000,7 @@ const handleSendResetPassword = async () => {
             </div>
           </div>
         </div>
+        </CoreToolbarPortal>
 
         {/* Bloc identite : avatar + nom/prenoms/email/telephone + partenaire — toujours visible */}
         <div className="px-6 pt-6 pb-0">

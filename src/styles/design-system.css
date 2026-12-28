@@ -238,7 +238,9 @@
     color: var(--somane-text);
   }
 
-  .somane-page-layout--accounting {
+  .somane-page-layout--accounting,
+  .somane-page-layout--core,
+  .somane-core-page {
     width: calc(100% + 3rem);
     margin-inline: -1.5rem;
   }
@@ -262,7 +264,9 @@
 
   @media (max-width: 760px) {
     .somane-app-shell__main--padded { padding: var(--somane-space-3, 12px); }
-    .somane-page-layout--accounting {
+    .somane-page-layout--accounting,
+    .somane-page-layout--core,
+    .somane-core-page {
       width: calc(100% + 1.5rem);
       margin-inline: -0.75rem;
     }
@@ -271,6 +275,96 @@
   .somane-global-header--accounting {
     background: var(--somane-form-header-bg);
   }
+
+  .somane-global-header--core {
+    background: var(--somane-form-header-bg);
+  }
+
+  .somane-sidebar--core-offset {
+    align-self: stretch;
+    box-sizing: border-box;
+    grid-column: 1;
+    grid-row: 2;
+    height: auto;
+    margin-top: 0;
+  }
+
+  /* Core index headers render into a full-width host above the sidebar/content row. */
+  .somane-app-shell__body--core {
+    display: grid;
+    grid-template-columns: var(--somane-sidebar-width, 240px) minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .somane-app-shell__body--core > .somane-app-shell__workspace {
+    grid-column: 2;
+    grid-row: 1 / -1;
+    min-width: 0;
+    min-height: 0;
+  }
+  .somane-app-shell__body--core > .somane-app-shell__workspace > .somane-app-shell__main--padded {
+    padding-block-start: 0;
+  }
+  .somane-app-shell__body--core > .somane-app-shell__workspace > .somane-app-shell__main--padded > :first-child {
+    padding-block-start: 0 !important;
+  }
+  .somane-core-toolbar-host {
+    z-index: 50;
+    grid-column: 1 / -1;
+    grid-row: 1;
+    min-width: 0;
+    min-height: 58px;
+  }
+  .somane-core-toolbar-host:empty { min-height: 0; }
+  .somane-core-toolbar-host > .somane-list-toolbar--core {
+    width: 100%;
+    max-width: none;
+    margin: 0;
+  }
+  .somane-core-toolbar-host > .somane-core-form-toolbar {
+    width: 100%;
+    max-width: none;
+    margin: 0;
+  }
+  .somane-core-toolbar-host .somane-page-header-band--core { width: 100%; }
+  .somane-core-toolbar-host > .somane-core-custom-toolbar {
+    box-sizing: border-box;
+    display: flex;
+    min-height: 58px;
+    width: 100%;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 0 !important;
+    padding: 8px 16px;
+    border: 0 !important;
+    border-radius: 0;
+    background: var(--somane-form-header-bg, #f4f7fc);
+    box-shadow: none;
+  }
+  .somane-core-toolbar-host > .somane-core-custom-toolbar--search {
+    flex-wrap: wrap;
+  }
+  .somane-core-custom-toolbar > :only-child { width: 100%; }
+  .somane-core-custom-toolbar--search > .flex { flex: 1 1 auto; min-width: 0; flex-wrap: wrap; justify-content: flex-end; }
+  .somane-core-toolbar-host .somane-page-header-band--core,
+  .somane-core-toolbar-host .somane-list-toolbar--core { border: 0 !important; box-shadow: none; }
+  .somane-core-custom-toolbar > .mb-3,
+  .somane-core-custom-toolbar > .mb-4,
+  .somane-core-custom-toolbar > .mb-6 {
+    margin-block: 0 !important;
+  }
+  .somane-core-toolbar-title {
+    flex: 0 0 auto;
+    margin: 0;
+    color: var(--somane-text, #17263c);
+    font-size: 16px;
+    font-weight: 700;
+    line-height: 1.2;
+    white-space: nowrap;
+  }
+  .somane-banks-page { padding-top: 0; }
+  .somane-core-toolbar-spacer { flex: 0 0 auto; min-height: 58px; }
+  .somane-core-toolbar-spacer + :not([hidden]) { margin-block-start: 0 !important; }
 
   .somane-btn {
     display: inline-flex;
@@ -2318,6 +2412,8 @@
   }
   .somane-list-selection-bar__action:hover:not(:disabled),
   .somane-list-selection-bar__clear:hover { border-color: var(--somane-primary); color: var(--somane-primary); }
+  .somane-list-selection-bar__action.is-danger { color: var(--somane-danger, #b91c1c); }
+  .somane-list-selection-bar__action.is-danger:hover:not(:disabled) { border-color: var(--somane-danger, #b91c1c); color: var(--somane-danger, #b91c1c); }
   .somane-list-selection-bar__action:disabled { cursor: not-allowed; opacity: 0.5; }
 
   @media (max-width: 1024px) {
@@ -3239,6 +3335,9 @@
   .somane-global-header__module-name { min-width: 0; max-width: 15rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .somane-global-header__icon-action { display: inline-flex; align-items: center; justify-content: center; }
   .somane-global-header--accounting { background: var(--somane-form-header-bg); }
+  .somane-global-header--core {
+    background: var(--somane-form-header-bg);
+  }
   .somane-primary-nav { min-width: 0; color: var(--somane-text); }
   .somane-primary-nav__item { min-width: 0; }
   .somane-primary-nav__item > div { padding-block: 2px; }
@@ -4044,7 +4143,9 @@
   }
 
   @media (max-width: 1024px) {
-    .somane-page-layout--accounting {
+    .somane-page-layout--accounting,
+    .somane-page-layout--core,
+    .somane-core-page {
       width: 100%;
       margin-inline: 0;
     }

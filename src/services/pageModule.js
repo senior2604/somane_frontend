@@ -24,6 +24,10 @@ const CORE_PAGE_PREFIXES = [
   '/models',
   '/model-fields',
   '/field-preview',
+  '/metadata-overview',
+  '/field-displays',
+  '/qweb-views',
+  '/ui-menus',
 ];
 
 export function isCorePage(pathname = '') {

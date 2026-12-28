@@ -1,8 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FiBox, FiEdit2, FiInfo, FiRefreshCw, FiSearch, FiX } from 'react-icons/fi';
+import { FiBox, FiInfo, FiRefreshCw, FiSearch, FiX } from 'react-icons/fi';
 import { apiClient } from '../../services/apiClient';
 import { useUi } from '../../context/UiContext';
+import CoreSelectionBar from '../../components/CoreSelectionBar';
+import CoreToolbarPortal from '../../components/CoreToolbarPortal';
 
 function rowsOf(payload) {
   if (Array.isArray(payload)) return payload;
@@ -37,8 +39,12 @@ export default function ModelsPage() {
   const [editOpen, setEditOpen] = useState(false);
   const [form, setForm] = useState({ name: '', info: '', order: '' });
   const [notice, setNotice] = useState('');
+  const [selectedModelIds, setSelectedModelIds] = useState([]);
+  const initialFormSnapshot = useRef('');
 
   const selectedModel = models.find((model) => String(model.id) === String(selectedId)) || null;
+  const selectedModels = models.filter((model) => selectedModelIds.some((id) => String(id) === String(model.id)));
+  const hasFormChanges = JSON.stringify(form) !== initialFormSnapshot.current;
 
   const loadModels = useCallback(async () => {
     setLoading(true);
@@ -47,6 +53,7 @@ export default function ModelsPage() {
       const result = await fetchAll('/ir-models/');
       result.sort((a, b) => (a.model || '').localeCompare(b.model || '', 'fr'));
       setModels(result);
+      setSelectedModelIds((current) => current.filter((id) => result.some((model) => String(model.id) === String(id))));
       setSelectedId((current) => current && result.some((model) => String(model.id) === current)
         ? current
         : String(result[0]?.id || ''));
@@ -79,21 +86,26 @@ export default function ModelsPage() {
       .some((value) => String(value || '').toLocaleLowerCase('fr').includes(query)));
   }, [models, search]);
 
-  const openEdit = () => {
-    if (!selectedModel || !isAdministrator) return;
-    setForm({ name: selectedModel.name || '', info: selectedModel.info || '', order: selectedModel.order || '' });
+  const openEdit = (model = selectedModel) => {
+    if (!model || !isAdministrator) return;
+    const nextForm = { name: model.name || '', info: model.info || '', order: model.order || '' };
+    setSelectedId(String(model.id));
+    setForm(nextForm);
+    initialFormSnapshot.current = JSON.stringify(nextForm);
     setNotice('');
     setEditOpen(true);
   };
 
   const saveModel = async (event) => {
     event.preventDefault();
-    if (!selectedModel || !isAdministrator) return;
+    if (!selectedModel || !isAdministrator || !hasFormChanges) return;
     setSaving(true);
     setError('');
     try {
       const updated = await apiClient.patch(`/ir-models/${selectedModel.id}/`, form);
       setModels((current) => current.map((model) => String(model.id) === String(updated.id) ? updated : model));
+      initialFormSnapshot.current = JSON.stringify(form);
+      setSelectedModelIds([]);
       setEditOpen(false);
       setNotice('Informations du modèle enregistrées.');
     } catch (exception) {
@@ -106,7 +118,8 @@ export default function ModelsPage() {
   return (
     <main className="min-h-full bg-gray-50 p-4 md:p-6">
       <div className="mx-auto max-w-7xl space-y-5">
-        <header className="flex flex-wrap items-center justify-between gap-4">
+        <CoreToolbarPortal>
+        <header className="somane-core-custom-toolbar flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <span className="rounded-lg bg-violet-100 p-2 text-violet-700"><FiBox size={22} /></span>
             <div>
@@ -118,6 +131,7 @@ export default function ModelsPage() {
             <FiRefreshCw className={loading ? 'animate-spin' : ''} /> Actualiser
           </button>
         </header>
+        </CoreToolbarPortal>
 
         {error && <div role="alert" className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>}
         {notice && <div role="status" className="rounded-md border border-green-200 bg-green-50 p-3 text-sm text-green-800">{notice}</div>}
@@ -134,22 +148,37 @@ export default function ModelsPage() {
                 <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Nom, modèle, module…" className="w-full rounded-md border border-gray-300 py-2 pl-9 pr-3 text-sm focus:border-violet-500 focus:outline-none focus:ring-1 focus:ring-violet-500" />
               </label>
             </div>
+            <div className="px-4 pt-3">
+              <CoreSelectionBar
+                count={selectedModelIds.length}
+                summaryLabel="modèle(s)"
+                onView={() => selectedModels.length === 1 && setSelectedId(String(selectedModels[0].id))}
+                onEdit={isAdministrator ? () => selectedModels.length === 1 && openEdit(selectedModels[0]) : undefined}
+                onClear={() => setSelectedModelIds([])}
+              />
+            </div>
             <div className="overflow-x-auto">
               <table className="min-w-full divide-y divide-gray-200 text-left text-sm">
                 <thead className="bg-gray-50 text-xs uppercase tracking-wide text-gray-500">
-                  <tr><th className="px-4 py-3">Nom du modèle</th><th className="px-4 py-3">Modèle technique</th><th className="px-4 py-3">Module</th><th className="px-4 py-3">État</th></tr>
+                  <tr><th className="w-10 px-4 py-3"><input type="checkbox" checked={filteredModels.length > 0 && filteredModels.every((model) => selectedModelIds.some((id) => String(id) === String(model.id)))} onChange={() => {
+                    const visibleIds = filteredModels.map((model) => String(model.id));
+                    setSelectedModelIds((current) => visibleIds.every((id) => current.some((selected) => String(selected) === id))
+                      ? current.filter((id) => !visibleIds.includes(String(id)))
+                      : [...new Set([...current.map(String), ...visibleIds])]);
+                  }} aria-label="Sélectionner les modèles affichés" /></th><th className="px-4 py-3">Nom du modèle</th><th className="px-4 py-3">Modèle technique</th><th className="px-4 py-3">Module</th><th className="px-4 py-3">État</th></tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
-                  {loading && <tr><td colSpan="4" className="px-4 py-10 text-center text-gray-500">Chargement des modèles…</td></tr>}
+                  {loading && <tr><td colSpan="5" className="px-4 py-10 text-center text-gray-500">Chargement des modèles…</td></tr>}
                   {!loading && filteredModels.map((model) => (
-                    <tr key={model.id} onClick={() => { setSelectedId(String(model.id)); setNotice(''); }} className={`cursor-pointer hover:bg-violet-50 ${String(model.id) === String(selectedId) ? 'bg-violet-50' : ''}`}>
+                    <tr key={model.id} onClick={() => { setSelectedId(String(model.id)); setNotice(''); }} aria-selected={selectedModelIds.some((id) => String(id) === String(model.id))} className={`cursor-pointer hover:bg-violet-50 ${selectedModelIds.some((id) => String(id) === String(model.id)) || String(model.id) === String(selectedId) ? 'bg-violet-50' : ''}`}>
+                      <td className="px-4 py-3"><input type="checkbox" checked={selectedModelIds.some((id) => String(id) === String(model.id))} onClick={(event) => event.stopPropagation()} onChange={() => setSelectedModelIds((current) => current.some((id) => String(id) === String(model.id)) ? current.filter((id) => String(id) !== String(model.id)) : [...current, model.id])} aria-label={`Sélectionner le modèle ${model.model}`} /></td>
                       <td className="px-4 py-3 font-medium text-gray-900">{model.name || '—'}</td>
                       <td className="whitespace-nowrap px-4 py-3 font-mono text-xs text-violet-800">{model.model}</td>
                       <td className="px-4 py-3 text-gray-600">{model.modules || '—'}</td>
                       <td className="px-4 py-3"><span className={`rounded-full px-2 py-1 text-xs ${model.state === 'manual' ? 'bg-amber-100 text-amber-800' : 'bg-gray-100 text-gray-700'}`}>{model.state === 'manual' ? 'Manuel' : 'Base'}</span></td>
                     </tr>
                   ))}
-                  {!loading && !filteredModels.length && <tr><td colSpan="4" className="px-4 py-10 text-center text-gray-500">Aucun modèle trouvé.</td></tr>}
+                  {!loading && !filteredModels.length && <tr><td colSpan="5" className="px-4 py-10 text-center text-gray-500">Aucun modèle trouvé.</td></tr>}
                 </tbody>
               </table>
             </div>
@@ -166,7 +195,6 @@ export default function ModelsPage() {
                     <h2 className="mt-1 text-lg font-semibold text-gray-900">{selectedModel.name}</h2>
                     <p className="mt-1 break-all font-mono text-xs text-gray-500">{selectedModel.model}</p>
                   </div>
-                  {isAdministrator && <button type="button" onClick={openEdit} aria-label="Modifier les informations du modèle" className="rounded-md border border-gray-300 p-2 text-gray-600 hover:bg-gray-50"><FiEdit2 /></button>}
                 </div>
                 <dl className="space-y-3 p-4 text-sm">
                   <div><dt className="text-xs text-gray-500">Description</dt><dd className="mt-1 whitespace-pre-wrap text-gray-800">{selectedModel.info || 'Aucune description.'}</dd></div>
@@ -199,7 +227,7 @@ export default function ModelsPage() {
               <label className="block text-sm font-medium text-gray-700">Ordre par défaut<input value={form.order} onChange={(event) => setForm((current) => ({ ...current, order: event.target.value }))} placeholder="id desc" className="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 font-mono text-sm font-normal" /></label>
               <p className="text-xs leading-relaxed text-gray-500">Le nom technique, les colonnes et la table réelle du modèle restent définis dans Django.</p>
             </div>
-            <footer className="flex justify-end gap-2 border-t border-gray-200 p-4"><button type="button" onClick={() => setEditOpen(false)} className="rounded-md border border-gray-300 px-4 py-2 text-sm text-gray-700">Annuler</button><button type="submit" disabled={saving} className="rounded-md bg-violet-700 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">{saving ? 'Enregistrement…' : 'Enregistrer'}</button></footer>
+            <footer className="flex justify-end gap-2 border-t border-gray-200 p-4"><button type="button" onClick={() => setEditOpen(false)} className="rounded-md border border-gray-300 px-4 py-2 text-sm text-gray-700">Annuler</button><button type="submit" disabled={saving || !hasFormChanges} className="rounded-md bg-violet-700 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">{saving ? 'Enregistrement…' : 'Enregistrer'}</button></footer>
           </form>
         </div>
       )}

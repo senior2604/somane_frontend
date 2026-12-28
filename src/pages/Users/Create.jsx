@@ -1,6 +1,6 @@
 // C:\python\django\somane_fronten\somane_frontend\src\pages\Users\Create.jsx
 import React, { useEffect, useRef, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   FiAlertCircle,
   FiCheck,
@@ -17,6 +17,7 @@ import {
   FiX,
 } from 'react-icons/fi';
 import { apiClient } from '../../services/apiClient';
+import CoreToolbarPortal from '../../components/CoreToolbarPortal';
 import { useUi } from '../../context/UiContext';
 import { can } from '../../services/securityAccess';
 import {
@@ -35,6 +36,7 @@ import {
   getResourceMeta,
   getUserName,
   initialForms,
+  itemToForm,
   inputClass,
   useSecurityData,
   validateSecurityForm,
@@ -291,10 +293,12 @@ export function CategorizedPermissionsView({ permissions, modules, groups, users
 // COMPOSANT PRINCIPAL
 // ==========================================
 export default function SecurityCreate() {
+  const location = useLocation();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { security } = useUi();
   const type = searchParams.get('type') || 'users';
+  const duplicateItem = location.state?.duplicateItem || null;
   const meta = getResourceMeta(type);
   const resourceModels = { users: 'core.Utilisateur', groups: 'core.Groupe', permissions: 'core.Permission' };
   const canCreate = can(security, resourceModels[type], 'create');
@@ -303,7 +307,12 @@ export default function SecurityCreate() {
     .map(([resourceType]) => resourceType);
   const data = useSecurityData();
 
-  const [formData, setFormData] = useState(initialForms[type]);
+  const getInitialFormData = () => {
+    if (!duplicateItem) return type === 'users' ? createInitialUserForm() : initialForms[type];
+    if (type === 'users') return createInitialUserForm(duplicateItem);
+    return itemToForm(type, { ...duplicateItem, id: undefined });
+  };
+  const [formData, setFormData] = useState(getInitialFormData);
   const [fieldErrors, setFieldErrors] = useState({});
   const [error, setError] = useState(null);
   const [success, setSuccess] = useState(null);
@@ -337,10 +346,10 @@ export default function SecurityCreate() {
 
   // Si on change de type via l'URL, on repart d'un formulaire propre
   useEffect(() => {
-    setFormData(type === 'users' ? createInitialUserForm() : initialForms[type]);
+    setFormData(getInitialFormData());
     setFieldErrors({});
-    setHasUnsavedChanges(false);
-  }, [type]);
+    setHasUnsavedChanges(Boolean(duplicateItem));
+  }, [type, duplicateItem]);
 
   const markAsModified = () => {
     if (!hasUnsavedChanges) setHasUnsavedChanges(true);
@@ -471,11 +480,12 @@ const setField = (field, value) => {
   };
 
   return (
-    <div className="min-h-screen bg-gray-50 p-4">
-      <div className="max-w-7xl mx-auto bg-white border border-gray-300">
+    <div className="somane-core-page min-h-screen bg-gray-50 p-4">
+      <div className="w-full mx-auto bg-white border border-gray-300">
 
         {/* En-tête ligne 1 */}
-        <div className="border-b border-gray-300 px-4 py-3">
+        <CoreToolbarPortal>
+        <div className="somane-core-custom-toolbar border-b border-gray-300 px-4 py-3">
           <div className="flex items-start justify-between mb-2">
             <div className="flex items-start gap-3">
               {canCreate && (
@@ -528,7 +538,7 @@ const setField = (field, value) => {
               {canCreate && <Tooltip text="Enregistrer">
                 <button
                   onClick={() => submit(false)}
-                  disabled={loading}
+                  disabled={loading || !isReady || !hasUnsavedChanges}
                   className="w-8 h-8 rounded-full bg-purple-600 text-white hover:bg-purple-700 hover:scale-110 hover:shadow-lg active:scale-90 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200 flex items-center justify-center shadow-sm"
                 >
                   <FiUploadCloud size={16} />
@@ -545,6 +555,7 @@ const setField = (field, value) => {
             </div>
           </div>
         </div>
+        </CoreToolbarPortal>
 
         {/* En-tête ligne 2 */}
         <div className="border-b border-gray-300 px-4 py-3">

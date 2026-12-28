@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { apiClient } from '../../services/apiClient';
 import RecordTraceabilityPanel from '../../components/RecordTraceabilityPanel';
+import CoreToolbarPortal from '../../components/CoreToolbarPortal';
 import { useUi } from '../../context/UiContext';
 import { can } from '../../services/securityAccess';
 import { 
@@ -49,6 +50,8 @@ import {
 import { TbSettings, TbBuildingSkyscraper } from "react-icons/tb";
 import CompanyAppearanceDefaults from '../../components/CompanyAppearanceDefaults';
 import SomaneSelect from '../../components/SomaneSelect';
+import CoreSelectionBar from '../../components/CoreSelectionBar';
+import useDirtyFormState from '../../hooks/useDirtyFormState';
 import useRouteBootstrap from '../../hooks/useRouteBootstrap';
 
 export default function ParametresPage() {
@@ -204,6 +207,23 @@ export default function ParametresPage() {
     }
   };
 
+  const selectedParametres = parametres.filter((parametre) => selectedRows.includes(parametre.id));
+  const handleDuplicateSelected = () => {
+    if (selectedParametres.length !== 1 || !canCreate) return;
+    setEditingParametre({ ...selectedParametres[0], id: undefined, cle: '' });
+    setShowForm(true);
+  };
+  const handleDeleteSelected = async () => {
+    if (!canDelete || !selectedParametres.length || !window.confirm(`Supprimer ${selectedParametres.length} paramètre(s) sélectionné(s) ?`)) return;
+    try {
+      await Promise.all(selectedParametres.map((parametre) => apiClient.delete(`/parametres/${parametre.id}/`)));
+      setSelectedRows([]);
+      await fetchParametres();
+    } catch (err) {
+      setError('Erreur lors de la suppression de la sélection');
+    }
+  };
+
   const handleToggleModifiable = async (parametre) => {
     if (!canWrite) return;
     try {
@@ -287,6 +307,9 @@ export default function ParametresPage() {
         {activeSettingsView === 'parameters' && (
           <>
         {/* Barre de recherche au centre */}
+        <CoreToolbarPortal>
+        <div className="somane-core-custom-toolbar somane-core-custom-toolbar--search">
+        <h1 className="somane-core-toolbar-title">Paramètres généraux</h1>
         <div className="flex items-center justify-center gap-3 mb-4">
           <div className="relative flex items-center">
             <div className="relative flex-1">
@@ -412,6 +435,8 @@ export default function ParametresPage() {
             </button>}
           </div>
         </div>
+        </div>
+        </CoreToolbarPortal>
 
         {/* Statistiques en ligne compactes */}
         <div className="grid grid-cols-5 gap-2 mb-3">
@@ -473,6 +498,13 @@ export default function ParametresPage() {
         </div>
           </>
         )}
+        {activeSettingsView === 'appearance' && (
+          <CoreToolbarPortal>
+            <div className="somane-core-custom-toolbar">
+              <h1 className="somane-core-toolbar-title">Valeurs par défaut de l’entreprise</h1>
+            </div>
+          </CoreToolbarPortal>
+        )}
 
         {/* Onglets */}
         <div className="flex border-b border-gray-200 mb-4" role="tablist" aria-label="Vues des paramètres">
@@ -529,6 +561,21 @@ export default function ParametresPage() {
           </div>
         </div>
       )}
+
+      <CoreSelectionBar
+        count={selectedRows.length}
+        summaryLabel="paramètre(s)"
+        onView={() => selectedParametres.length === 1 && handleViewDetails(selectedParametres[0])}
+        onEdit={canWrite ? () => selectedParametres.length === 1 && handleEdit(selectedParametres[0]) : undefined}
+        onDuplicate={canCreate ? handleDuplicateSelected : undefined}
+        onDelete={canDelete ? handleDeleteSelected : undefined}
+        onClear={() => setSelectedRows([])}
+        extraActions={[{
+          label: selectedParametres[0]?.modifiable ? 'Verrouiller' : 'Déverrouiller',
+          disabled: !canWrite || selectedParametres.length !== 1,
+          onClick: () => selectedParametres.length === 1 && handleToggleModifiable(selectedParametres[0]),
+        }]}
+      />
 
       {/* Tableau Principal */}
       <div className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
@@ -622,16 +669,13 @@ export default function ParametresPage() {
                 <th scope="col" className="px-3 py-2 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider border-r border-gray-300">
                   Modifiable
                 </th>
-                <th scope="col" className="px-3 py-2 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">
-                  Actions
-                </th>
               </tr>
             </thead>
             
             <tbody className="divide-y divide-gray-200">
               {currentParametres.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="px-3 py-4 text-center">
+                  <td colSpan={6} className="px-3 py-4 text-center">
                     <div className="flex flex-col items-center justify-center">
                       <div className="w-12 h-12 bg-gradient-to-br from-gray-100 to-gray-200 rounded-full flex items-center justify-center mb-2">
                         <TbSettings className="w-6 h-6 text-gray-400" />
@@ -760,43 +804,6 @@ export default function ParametresPage() {
                       </div>
                     </td>
                     
-                    {/* Actions */}
-                    <td className="px-3 py-2 whitespace-nowrap">
-                      <div className="flex items-center gap-1">
-                        <button
-                          onClick={() => handleViewDetails(parametre)}
-                          className="p-1 bg-gradient-to-r from-gray-50 to-gray-100 text-gray-700 rounded hover:from-gray-100 hover:to-gray-200 transition-all duration-200 shadow-sm hover:shadow"
-                          title="Voir détails"
-                        >
-                          <FiEye size={12} />
-                        </button>
-                        {canWrite && <button
-                          onClick={() => handleToggleModifiable(parametre)}
-                          className={`p-1 rounded hover:shadow transition-all duration-200 ${
-                            parametre.modifiable
-                              ? 'bg-gradient-to-r from-orange-50 to-amber-100 text-orange-700 hover:from-orange-100 hover:to-amber-200'
-                              : 'bg-gradient-to-r from-green-50 to-emerald-100 text-green-700 hover:from-green-100 hover:to-emerald-200'
-                          }`}
-                          title={parametre.modifiable ? 'Verrouiller' : 'Déverrouiller'}
-                        >
-                          {parametre.modifiable ? <FiLock size={12} /> : <FiUnlock size={12} />}
-                        </button>}
-                        {canWrite && <button
-                          onClick={() => handleEdit(parametre)}
-                          className="p-1 bg-gradient-to-r from-violet-50 to-violet-100 text-violet-700 rounded hover:from-violet-100 hover:to-violet-200 transition-all duration-200 shadow-sm hover:shadow"
-                          title="Modifier"
-                        >
-                          <FiEdit2 size={12} />
-                        </button>}
-                        {canDelete && <button
-                          onClick={() => handleDelete(parametre)}
-                          className="p-1 bg-gradient-to-r from-red-50 to-red-100 text-red-700 rounded hover:from-red-100 hover:to-red-200 transition-all duration-200 shadow-sm hover:shadow"
-                          title="Supprimer"
-                        >
-                          <FiTrash2 size={12} />
-                        </button>}
-                      </div>
-                    </td>
                   </tr>
                 ))
               )}
@@ -1114,15 +1121,25 @@ function ParametreDetailModal({ parametre, onClose }) {
 
 // COMPOSANT MODAL AVEC DROPDOWNS AVEC RECHERCHE INTÉGRÉE - FORMULAIRE COMPLET
 function ParametreFormModal({ parametre, entites, onClose, onSuccess }) {
-  const [formData, setFormData] = useState({
+  const initialValeurType = parametre && typeof parametre.valeur === 'boolean'
+    ? 'boolean'
+    : parametre && typeof parametre.valeur === 'number'
+      ? 'nombre'
+      : parametre && typeof parametre.valeur === 'object'
+        ? 'json'
+        : 'texte';
+  const initialValeur = initialValeurType === 'json'
+    ? JSON.stringify(parametre?.valeur, null, 2)
+    : parametre?.valeur ?? '';
+  const [formData, setFormData, hasFormChanges] = useDirtyFormState({
     cle: parametre?.cle || '',
-    valeur: parametre?.valeur || '',
+    valeur: initialValeur,
     description: parametre?.description || '',
     entite: parametre?.entite?.id || '',
     modifiable: parametre?.modifiable ?? true
   });
 
-  const [valeurType, setValeurType] = useState('texte');
+  const [valeurType, setValeurType] = useState(initialValeurType);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   
@@ -1203,11 +1220,11 @@ function ParametreFormModal({ parametre, entites, onClose, onSuccess }) {
         entite: formData.entite || null
       };
 
-      const url = parametre 
+      const url = parametre?.id
         ? `/parametres/${parametre.id}/`
         : `/parametres/`;
       
-      const method = parametre ? 'PUT' : 'POST';
+      const method = parametre?.id ? 'PUT' : 'POST';
 
       await apiClient.request(url, {
         method: method,
@@ -1724,7 +1741,7 @@ function ParametreFormModal({ parametre, entites, onClose, onSuccess }) {
             </button>
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || (parametre?.id && !hasFormChanges && valeurType === initialValeurType)}
               className="px-4 py-1.5 bg-gradient-to-r from-violet-600 to-violet-500 text-white rounded-lg hover:from-violet-700 hover:to-violet-600 disabled:opacity-50 transition-all duration-200 font-medium flex items-center gap-1.5 shadow hover:shadow-md text-sm"
             >
               {loading ? (

@@ -30,7 +30,7 @@ export default function MainLayout({ children, contentClassName }) {
   return (
     <ApplicationLayout
       header={<Header onLogout={handleLogout} />}
-      sidebar={activeNavigationGroup ? <SectionSidebar group={activeNavigationGroup} currentPath={location.pathname} /> : null}
+      sidebar={activeNavigationGroup ? <SectionSidebar group={activeNavigationGroup} currentPath={location.pathname} className={isCorePage(location.pathname) ? 'somane-sidebar--core-offset' : ''} /> : null}
       contentClassName={contentClassName || (
         isCorePage(location.pathname)
           ? 'somane-app-shell__main--padded'

@@ -10,6 +10,7 @@ import { useEntity } from '../../context/EntityContext';
 import { useUi } from '../../context/UiContext';
 import { useLanguage } from '../../context/LanguageContext';
 import ModelPicker from '../../components/ModelPicker';
+import CoreToolbarPortal from '../../components/CoreToolbarPortal';
 
 const SAMPLE_CURRENCY = { devise_details: { code: 'XOF', nom: 'Franc CFA', symbole: 'FCFA' } };
 const EXAMPLE_CHOICES = [
@@ -253,13 +254,15 @@ export default function FieldPreviewPage() {
   return (
     <main className="min-h-full bg-slate-100 p-4 md:p-6">
       <div className="mx-auto max-w-7xl space-y-5">
-        <header className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+        <CoreToolbarPortal>
+        <header className="somane-core-custom-toolbar flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
           <span className="rounded-lg bg-violet-100 p-2 text-violet-700"><FiCode size={22} /></span>
           <div>
             <h1 className="text-2xl font-semibold text-slate-900">{t('Aperçu des champs et de leurs rendus')}</h1>
             <p className="mt-1 text-sm text-slate-600">{t('Compare les contrôles de saisie et teste les styles avant de les appliquer à un champ enregistré.')}</p>
           </div>
         </header>
+        </CoreToolbarPortal>
 
         <div role="note" className="flex gap-3 rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900">
           <FiInfo className="mt-0.5 shrink-0" />

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { FiArrowLeft, FiCode, FiRefreshCw, FiSearch } from 'react-icons/fi';
 import { Link } from 'react-router-dom';
 import { apiClient } from '../../services/apiClient';
+import CoreToolbarPortal from '../../components/CoreToolbarPortal';
 
 const FIELD_PURPOSES = {
   id: 'Identifiant unique de cette définition dans la base de données.',
@@ -121,7 +122,8 @@ export default function ModelFieldsSchemaPage() {
   return (
     <main className="min-h-full bg-gray-50 p-4 md:p-6">
       <div className="mx-auto max-w-7xl space-y-5">
-        <header className="flex flex-wrap items-center justify-between gap-4">
+        <CoreToolbarPortal>
+        <header className="somane-core-custom-toolbar flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-start gap-3">
             <span className="rounded-lg bg-violet-100 p-2 text-violet-700"><FiCode size={22} /></span>
             <div>
@@ -134,6 +136,7 @@ export default function ModelFieldsSchemaPage() {
             <Link to="/model-fields" className="inline-flex items-center gap-2 rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-700 hover:bg-gray-50"><FiArrowLeft /> Liste des champs métier</Link>
           </div>
         </header>
+        </CoreToolbarPortal>
 
         <section className="rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900">
           <strong>À quoi sert cette table ?</strong> Chaque enregistrement décrit un champ d’un modèle : son nom technique, son type, son libellé, son aide, ses contraintes, son rendu et ses relations. La page s’appuie sur le modèle Django enregistré et complète chaque propriété avec son utilité fonctionnelle.

@@ -7,6 +7,8 @@ import { useUi } from '../../context/UiContext';
 import { readDeveloperMode, subscribeDeveloperMode } from '../../services/developerMode';
 import { FIELD_DISPLAY_OPTIONS, getFieldDisplayOptionsForView, getGlobalFieldDisplayOptions } from '../../services/fieldDisplay';
 import WidgetOptionsEditor from '../../components/WidgetOptionsEditor';
+import CoreSelectionBar from '../../components/CoreSelectionBar';
+import CoreToolbarPortal from '../../components/CoreToolbarPortal';
 
 const ALL_MODELS = 'all';
 const MIXED_WIDGETS = '__mixed_widgets__';
@@ -148,6 +150,7 @@ export default function FieldDisplayBatchPage() {
   const [pageSize, setPageSize] = useState(20);
   const [page, setPage] = useState(1);
   const [selectedGroupKey, setSelectedGroupKey] = useState('');
+  const [selectedGroupKeys, setSelectedGroupKeys] = useState([]);
   const [selectedModelId, setSelectedModelId] = useState(ALL_MODELS);
   const [displayWidget, setDisplayWidget] = useState('');
   const [displayWidgetConfig, setDisplayWidgetConfig] = useState({ options: {}, attributes: {} });
@@ -211,6 +214,7 @@ export default function FieldDisplayBatchPage() {
   useEffect(() => { setPage(1); }, [query, typeFilter, pageSize]);
   useEffect(() => { if (page > pageCount) setPage(pageCount); }, [page, pageCount]);
   const selectedGroup = filteredGroups.find((group) => group.key === selectedGroupKey) || null;
+  const selectedConfigGroups = groups.filter((group) => selectedGroupKeys.includes(group.key));
   const modelOptions = useMemo(() => {
     if (!selectedGroup) return [];
     const unique = new Map();
@@ -266,6 +270,17 @@ export default function FieldDisplayBatchPage() {
     setDisplayWidgetConfig(configs.length && configs.every((item) => item === configs[0])
       ? (occurrences[0]?.display_widget_options || { options: {}, attributes: {} })
       : { options: {}, attributes: {} });
+  };
+
+  const toggleConfigGroup = (key) => setSelectedGroupKeys((current) => current.includes(key)
+    ? current.filter((item) => item !== key)
+    : [...current, key]);
+
+  const toggleVisibleGroups = () => {
+    const visibleKeys = visibleGroups.map((group) => group.key);
+    setSelectedGroupKeys((current) => visibleKeys.every((key) => current.includes(key))
+      ? current.filter((key) => !visibleKeys.includes(key))
+      : [...new Set([...current, ...visibleKeys])]);
   };
 
   const updateViewWidget = async (field, view, widget, config = null) => {
@@ -344,7 +359,8 @@ export default function FieldDisplayBatchPage() {
   return (
     <main className="min-h-full bg-gray-50 p-4 md:p-6">
       <div className="mx-auto max-w-[1450px] space-y-5">
-        <header className="flex flex-wrap items-center justify-between gap-4">
+        <CoreToolbarPortal>
+        <header className="somane-core-custom-toolbar flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <span className="rounded-lg bg-violet-100 p-2 text-violet-700"><FiLayers size={22} /></span>
             <div>
@@ -357,6 +373,7 @@ export default function FieldDisplayBatchPage() {
             <button type="button" onClick={() => setReloadSequence((sequence) => sequence + 1)} disabled={loading} className="inline-flex items-center gap-2 rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-700 hover:bg-gray-50 disabled:opacity-50"><FiRefreshCw className={loading ? 'animate-spin' : ''} /> {t('Actualiser')}</button>
           </div>
         </header>
+        </CoreToolbarPortal>
 
         {error && <div role="alert" className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</div>}
         {notice && <div role="status" className="flex items-start gap-2 rounded-md border border-green-200 bg-green-50 p-3 text-sm text-green-800"><FiCheckCircle className="mt-0.5 shrink-0" />{notice}</div>}
@@ -417,14 +434,27 @@ export default function FieldDisplayBatchPage() {
               </select>
             </label>
           </div>
+          <div className="px-4 pt-3 md:px-5">
+            <CoreSelectionBar
+              count={selectedGroupKeys.length}
+              summaryLabel={t('champ(s)')}
+              extraActions={[{
+                label: t('Configurer'),
+                disabled: selectedConfigGroups.length !== 1,
+                onClick: () => selectedConfigGroups.length === 1 && selectGroup(selectedConfigGroups[0].key),
+              }]}
+              onClear={() => setSelectedGroupKeys([])}
+            />
+          </div>
           <div className="overflow-x-auto">
             <table className="min-w-full divide-y divide-gray-200 text-sm">
               <thead className="bg-gray-50 text-left text-xs font-semibold uppercase tracking-wide text-gray-600">
-                <tr><th className="px-4 py-3">{t('Champ')}</th><th className="px-4 py-3">{t('Type de champ')}</th><th className="px-4 py-3">{t('Modèles')}</th><th className="px-4 py-3">{t('Occurrences')}</th><th className="px-4 py-3">{t('Rendu global actuel')}</th><th className="px-4 py-3">{t('Action')}</th></tr>
+                <tr><th className="w-10 px-4 py-3"><input type="checkbox" checked={visibleGroups.length > 0 && visibleGroups.every((group) => selectedGroupKeys.includes(group.key))} onChange={toggleVisibleGroups} aria-label={t('Sélectionner les champs affichés')} /></th><th className="px-4 py-3">{t('Champ')}</th><th className="px-4 py-3">{t('Type de champ')}</th><th className="px-4 py-3">{t('Modèles')}</th><th className="px-4 py-3">{t('Occurrences')}</th><th className="px-4 py-3">{t('Rendu global actuel')}</th></tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
                 {visibleGroups.map((group) => (
-                  <tr key={group.key} className={selectedGroupKey === group.key ? 'bg-violet-50' : 'hover:bg-gray-50'}>
+                  <tr key={group.key} className={selectedGroupKeys.includes(group.key) || selectedGroupKey === group.key ? 'bg-violet-50' : 'hover:bg-gray-50'}>
+                    <td className="px-4 py-3"><input type="checkbox" checked={selectedGroupKeys.includes(group.key)} onChange={() => toggleConfigGroup(group.key)} aria-label={t('Sélectionner le champ {name}').replace('{name}', group.label)} /></td>
                     <td className="px-4 py-3">
                       <span className="block font-medium text-gray-900">{group.label}</span>
                       <code className="text-xs text-gray-500">{group.name}</code>
@@ -433,9 +463,6 @@ export default function FieldDisplayBatchPage() {
                     <td className="px-4 py-3 text-gray-700">{group.modelCount}</td>
                     <td className="px-4 py-3 text-gray-700">{group.occurrences.length}</td>
                     <td className="px-4 py-3 text-gray-700">{currentWidgetLabel(group, t)}</td>
-                    <td className="px-4 py-3">
-                      <button type="button" onClick={() => selectGroup(group.key)} className="rounded-md border border-violet-200 px-3 py-1.5 text-sm font-medium text-violet-800 hover:bg-violet-50">{t('Configurer')}</button>
-                    </td>
                   </tr>
                 ))}
               </tbody>

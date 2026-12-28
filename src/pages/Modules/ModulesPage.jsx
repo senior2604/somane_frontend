@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { apiClient } from '../../services/apiClient';
 import RecordTraceabilityPanel from '../../components/RecordTraceabilityPanel';
+import CoreToolbarPortal from '../../components/CoreToolbarPortal';
 import { 
   FiRefreshCw, 
   FiPlus, 
@@ -50,6 +51,8 @@ import {
 } from "react-icons/fi";
 import { TbSettings, TbBuildingSkyscraper } from "react-icons/tb";
 import SomaneSelect from '../../components/SomaneSelect';
+import CoreSelectionBar from '../../components/CoreSelectionBar';
+import useDirtyFormState from '../../hooks/useDirtyFormState';
 import useRouteBootstrap from '../../hooks/useRouteBootstrap';
 
 export default function ModulesPage() {
@@ -175,6 +178,24 @@ export default function ModulesPage() {
     }
   };
 
+  const selectedModules = modules.filter((module) => selectedRows.includes(module.id));
+  const handleDuplicateSelected = () => {
+    if (selectedModules.length !== 1) return;
+    const source = selectedModules[0];
+    setEditingModule({ ...source, id: undefined, nom: '', nom_affiche: `${source.nom_affiche || 'Module'} (copie)` });
+    setShowForm(true);
+  };
+  const handleDeleteSelected = async () => {
+    if (!selectedModules.length || !window.confirm(`Supprimer ${selectedModules.length} module(s) sélectionné(s) ?`)) return;
+    try {
+      await Promise.all(selectedModules.map((module) => apiClient.delete(`/modules/${module.id}/`)));
+      setSelectedRows([]);
+      await fetchModules();
+    } catch (err) {
+      setError('Erreur lors de la suppression de la sélection');
+    }
+  };
+
   const handleToggleStatut = async (module) => {
     try {
       const nouveauStatut = module.statut === 'actif' ? 'inactif' : 'actif';
@@ -282,6 +303,9 @@ export default function ModulesPage() {
       {/* HEADER COMPACT AVEC RECHERCHE AU CENTRE */}
       <div className="mb-6">
         {/* Barre de recherche au centre */}
+        <CoreToolbarPortal>
+        <div className="somane-core-custom-toolbar somane-core-custom-toolbar--search">
+        <h1 className="somane-core-toolbar-title">Modules</h1>
         <div className="flex items-center justify-center gap-3 mb-4">
           <div className="relative flex items-center">
             <div className="relative flex-1">
@@ -425,6 +449,8 @@ export default function ModulesPage() {
             </button>
           </div>
         </div>
+        </div>
+        </CoreToolbarPortal>
 
         {/* Statistiques en ligne compactes - AMÉLIORÉES */}
         <div className="grid grid-cols-4 gap-2 mb-3">
@@ -512,6 +538,21 @@ export default function ModulesPage() {
           </div>
         </div>
       )}
+
+      <CoreSelectionBar
+        count={selectedRows.length}
+        summaryLabel="module(s)"
+        onView={() => selectedModules.length === 1 && handleViewDetails(selectedModules[0])}
+        onEdit={() => selectedModules.length === 1 && handleEdit(selectedModules[0])}
+        onDuplicate={handleDuplicateSelected}
+        onDelete={handleDeleteSelected}
+        onClear={() => setSelectedRows([])}
+        extraActions={[{
+          label: selectedModules[0]?.statut === 'actif' ? 'Désactiver' : 'Activer',
+          disabled: selectedModules.length !== 1,
+          onClick: () => selectedModules.length === 1 && handleToggleStatut(selectedModules[0]),
+        }]}
+      />
 
       {/* Tableau Principal */}
       <div className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
@@ -609,16 +650,13 @@ export default function ModulesPage() {
                 <th scope="col" className="px-3 py-2 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider border-r border-gray-300">
                   Type
                 </th>
-                <th scope="col" className="px-3 py-2 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">
-                  Actions
-                </th>
               </tr>
             </thead>
             
             <tbody className="divide-y divide-gray-200">
               {currentModules.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="px-3 py-4 text-center">
+                  <td colSpan={4} className="px-3 py-4 text-center">
                     <div className="flex flex-col items-center justify-center">
                       <div className="w-12 h-12 bg-gradient-to-br from-gray-100 to-gray-200 rounded-full flex items-center justify-center mb-2">
                         <FiPackage className="w-6 h-6 text-gray-400" />
@@ -745,43 +783,6 @@ export default function ModulesPage() {
                       </div>
                     </td>
                     
-                    {/* Actions */}
-                    <td className="px-3 py-2 whitespace-nowrap">
-                      <div className="flex items-center gap-1">
-                        <button
-                          onClick={() => handleViewDetails(module)}
-                          className="p-1 bg-gradient-to-r from-gray-50 to-gray-100 text-gray-700 rounded hover:from-gray-100 hover:to-gray-200 transition-all duration-200 shadow-sm hover:shadow"
-                          title="Voir détails"
-                        >
-                          <FiEye size={12} />
-                        </button>
-                        <button
-                          onClick={() => handleToggleStatut(module)}
-                          className={`p-1 rounded hover:shadow transition-all duration-200 ${
-                            module.statut === 'actif'
-                              ? 'bg-gradient-to-r from-orange-50 to-amber-100 text-orange-700 hover:from-orange-100 hover:to-amber-200'
-                              : 'bg-gradient-to-r from-green-50 to-emerald-100 text-green-700 hover:from-green-100 hover:to-emerald-200'
-                          }`}
-                          title={module.statut === 'actif' ? 'Marquer inactif dans le registre' : 'Marquer actif dans le registre'}
-                        >
-                          <FiPower size={12} />
-                        </button>
-                        <button
-                          onClick={() => handleEdit(module)}
-                          className="p-1 bg-gradient-to-r from-violet-50 to-violet-100 text-violet-700 rounded hover:from-violet-100 hover:to-violet-200 transition-all duration-200 shadow-sm hover:shadow"
-                          title="Modifier"
-                        >
-                          <FiEdit2 size={12} />
-                        </button>
-                        <button
-                          onClick={() => handleDelete(module)}
-                          className="p-1 bg-gradient-to-r from-red-50 to-red-100 text-red-700 rounded hover:from-red-100 hover:to-red-200 transition-all duration-200 shadow-sm hover:shadow"
-                          title="Supprimer"
-                        >
-                          <FiTrash2 size={12} />
-                        </button>
-                      </div>
-                    </td>
                   </tr>
                 ))
               )}
@@ -1337,7 +1338,7 @@ function RegistryValue({ label, value, labels }) {
 // COMPOSANT MODAL DU FORMULAIRE - DESIGN MIS À JOUR
 function ModuleFormModal({ module, modules, onClose, onSuccess }) {
   const [activeTab, setActiveTab] = useState('general');
-  const [formData, setFormData] = useState({
+  const [formData, setFormData, hasFormChanges] = useDirtyFormState({
     nom: module?.nom || '',
     nom_affiche: module?.nom_affiche || '',
     description: module?.description || '',
@@ -1415,8 +1416,8 @@ function ModuleFormModal({ module, modules, onClose, onSuccess }) {
       payload.test_date = payload.test_date || null;
       payload.review_date = payload.review_date || null;
       payload.exception_approved_at = payload.exception_approved_at || null;
-      const url = module ? `/modules/${module.id}/` : `/modules/`;
-      const method = module ? 'PUT' : 'POST';
+      const url = module?.id ? `/modules/${module.id}/` : `/modules/`;
+      const method = module?.id ? 'PUT' : 'POST';
 
       const savedModule = await apiClient.request(url, {
         method: method,
@@ -2073,7 +2074,7 @@ function ModuleFormModal({ module, modules, onClose, onSuccess }) {
             </button>
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || (module?.id && !hasFormChanges)}
               className="px-4 py-1.5 bg-gradient-to-r from-violet-600 to-violet-500 text-white rounded-lg hover:from-violet-700 hover:to-violet-600 disabled:opacity-50 transition-all duration-200 font-medium flex items-center gap-1.5 shadow hover:shadow-md text-sm"
             >
               {loading ? (

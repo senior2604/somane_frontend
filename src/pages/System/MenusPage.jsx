@@ -1,9 +1,12 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { FiEdit2, FiMenu, FiPlus, FiRefreshCw, FiSave, FiSearch, FiX } from 'react-icons/fi';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { FiMenu, FiPlus, FiRefreshCw, FiSave, FiSearch, FiX } from 'react-icons/fi';
 import { apiClient } from '../../services/apiClient';
 import { useUi } from '../../context/UiContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { can } from '../../services/securityAccess';
+import CoreSelectionBar from '../../components/CoreSelectionBar';
+import CoreRecordDetailModal from '../../components/CoreRecordDetailModal';
+import CoreToolbarPortal from '../../components/CoreToolbarPortal';
 
 const EMPTY_FORM = {
   name: '', sequence: 10, parent_id: '', app_id: '', web_icon: '',
@@ -76,11 +79,17 @@ export default function MenusPage() {
   const [notice, setNotice] = useState('');
   const [selectedId, setSelectedId] = useState(null);
   const [form, setForm] = useState(EMPTY_FORM);
+  const initialFormSnapshot = useRef(JSON.stringify(EMPTY_FORM));
+  const [selectedMenuIds, setSelectedMenuIds] = useState([]);
+  const [viewingMenu, setViewingMenu] = useState(null);
 
   const isSuperuser = Boolean(security?.user?.is_superuser);
   const canCreate = can(security, 'core.IrUiMenu', 'create') || isSuperuser;
   const canUpdate = can(security, 'core.IrUiMenu', 'write') || isSuperuser;
+  const canDelete = can(security, 'core.IrUiMenu', 'delete') || isSuperuser;
   const canEditForm = selectedId ? canUpdate : canCreate;
+  const hasFormChanges = JSON.stringify(form) !== initialFormSnapshot.current;
+  const selectedMenus = menus.filter((menu) => selectedMenuIds.some((id) => String(id) === String(menu.id)));
   const byId = useMemo(() => new Map(menus.map((menu) => [String(menu.id), menu])), [menus]);
   const modulesById = useMemo(() => new Map(modules.map((module) => [String(module.id), module])), [modules]);
   const sortedModules = useMemo(
@@ -103,6 +112,7 @@ export default function MenusPage() {
       const actionRows = actionResult.status === 'fulfilled' ? actionResult.value : [];
       const modelRows = modelResult.status === 'fulfilled' ? modelResult.value : [];
       setMenus(menuRows.sort((a, b) => (a.complete_name || a.name).localeCompare(b.complete_name || b.name, 'fr')));
+      setSelectedMenuIds((current) => current.filter((id) => menuRows.some((menu) => String(menu.id) === String(id))));
       setGroups(groupRows);
       setModules(moduleRows);
       setActions(actionRows);
@@ -128,14 +138,16 @@ export default function MenusPage() {
 
   const startCreate = () => {
     setSelectedId(null);
+    setSelectedMenuIds([]);
     setForm({ ...EMPTY_FORM });
+    initialFormSnapshot.current = JSON.stringify(EMPTY_FORM);
     setError('');
     setNotice('');
   };
 
   const startEdit = (menu) => {
     setSelectedId(menu.id);
-    setForm({
+    const nextForm = {
       name: menu.name || '', sequence: menu.sequence ?? 10,
       parent_id: menu.parent_id ? String(menu.parent_id) : '',
       app_id: menu.app_id ? String(menu.app_id) : '',
@@ -144,13 +156,71 @@ export default function MenusPage() {
       web_path: menu.web_path || '', web_path_model: menu.web_path_model || '',
       action_id: menu.action_id ? String(menu.action_id) : '',
       groups_id: (menu.groups_id || []).map(String), is_hidden: Boolean(menu.is_hidden),
-    });
+    };
+    setForm(nextForm);
+    initialFormSnapshot.current = JSON.stringify(nextForm);
     setError('');
     setNotice('');
   };
 
+  const duplicateMenu = (menu) => {
+    if (!canCreate) return;
+    const nextForm = {
+      name: `${menu.name || ''} (copie)`, sequence: menu.sequence ?? 10,
+      parent_id: menu.parent_id ? String(menu.parent_id) : '',
+      app_id: menu.app_id ? String(menu.app_id) : '',
+      web_icon: menu.web_icon || '',
+      destination_type: menu.web_path ? 'route' : menu.action_id ? 'action' : 'group',
+      web_path: menu.web_path || '', web_path_model: menu.web_path_model || '',
+      action_id: menu.action_id ? String(menu.action_id) : '',
+      groups_id: (menu.groups_id || []).map(String), is_hidden: Boolean(menu.is_hidden),
+    };
+    setSelectedId(null);
+    setSelectedMenuIds([]);
+    setForm(nextForm);
+    initialFormSnapshot.current = JSON.stringify(EMPTY_FORM);
+    setError('');
+    setNotice(t('Copie préparée. Modifie le nom ou la destination avant de créer le menu.'));
+  };
+
+  const deleteSelectedMenus = async () => {
+    if (!canDelete || selectedMenus.length === 0) return;
+    if (!window.confirm(t('Supprimer {count} menu(s) sélectionné(s) ? La suppression d’un menu parent peut aussi affecter ses sous-menus.').replace('{count}', String(selectedMenus.length)))) return;
+    setSaving(true);
+    setError('');
+    setNotice('');
+    try {
+      const results = await Promise.allSettled(selectedMenus.map((menu) => apiClient.delete(`/menus/${menu.id}/`)));
+      const failed = results.filter((result) => result.status === 'rejected');
+      setSelectedMenuIds([]);
+      await load();
+      await reload();
+      if (failed.length) {
+        setError(t('{count} menu(s) n’ont pas pu être supprimés. Vérifie leurs sous-menus ou leurs droits.').replace('{count}', String(failed.length)));
+      } else {
+        setNotice(t('{count} menu(s) supprimé(s).').replace('{count}', String(results.length)));
+      }
+    } catch (exception) {
+      setError(exception?.data?.detail || exception?.message || t('Impossible de supprimer les menus sélectionnés.'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const toggleMenu = (menuId) => setSelectedMenuIds((current) => current.some((id) => String(id) === String(menuId))
+    ? current.filter((id) => String(id) !== String(menuId))
+    : [...current, menuId]);
+
+  const toggleFilteredMenus = () => {
+    const visibleIds = filteredMenus.map((menu) => menu.id);
+    setSelectedMenuIds((current) => visibleIds.every((id) => current.some((selected) => String(selected) === String(id)))
+      ? current.filter((id) => !visibleIds.some((visibleId) => String(visibleId) === String(id)))
+      : [...new Map([...current, ...visibleIds].map((id) => [String(id), id])).values()]);
+  };
+
   const save = async (event) => {
     event.preventDefault();
+    if (selectedId && !hasFormChanges) return;
     setSaving(true);
     setError('');
     setNotice('');
@@ -171,6 +241,7 @@ export default function MenusPage() {
       if (selectedId) await apiClient.patch(`/menus/${selectedId}/`, payload);
       else await apiClient.post('/menus/', payload);
       setNotice(t('Menu enregistré.'));
+      setSelectedMenuIds([]);
       await load();
       await reload();
       if (!selectedId) setForm({ ...EMPTY_FORM });
@@ -195,7 +266,8 @@ export default function MenusPage() {
   return (
     <main className="min-h-full bg-gray-50 p-4 md:p-6">
       <div className="mx-auto max-w-[1500px] space-y-5">
-        <header className="flex flex-wrap items-center justify-between gap-3">
+        <CoreToolbarPortal>
+        <header className="somane-core-custom-toolbar flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <span className="rounded-lg bg-violet-100 p-2 text-violet-700"><FiMenu size={22} /></span>
             <div>
@@ -208,6 +280,7 @@ export default function MenusPage() {
             {canCreate && <button type="button" onClick={startCreate} className="inline-flex items-center gap-2 rounded-md bg-violet-700 px-3 py-2 text-sm font-medium text-white"><FiPlus />{t('Nouveau menu')}</button>}
           </div>
         </header>
+        </CoreToolbarPortal>
 
         {error && <div role="alert" className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</div>}
         {notice && <div role="status" className="rounded-md border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</div>}
@@ -230,10 +303,27 @@ export default function MenusPage() {
                 </label>
               </div>
             </div>
+            <div className="px-4 pt-3">
+              <CoreSelectionBar
+                count={selectedMenuIds.length}
+                summaryLabel={t('menu(s)')}
+                onView={() => selectedMenus.length === 1 && setViewingMenu(selectedMenus[0])}
+                onEdit={canUpdate ? () => selectedMenus.length === 1 && startEdit(selectedMenus[0]) : undefined}
+                onDuplicate={canCreate ? () => selectedMenus.length === 1 && duplicateMenu(selectedMenus[0]) : undefined}
+                onDelete={canDelete ? deleteSelectedMenus : undefined}
+                onClear={() => setSelectedMenuIds([])}
+              />
+            </div>
             {loading ? <p className="p-6 text-sm text-gray-500">{t('Chargement…')}</p> : filteredMenus.length === 0 ? <p className="p-6 text-sm text-gray-500">{t('Aucun menu trouvé.')}</p> : (
+              <>
               <div className="divide-y divide-gray-100">
+                <div className="flex items-center gap-3 bg-gray-50 px-4 py-2 text-xs font-medium uppercase tracking-wide text-gray-500">
+                  <input type="checkbox" checked={filteredMenus.length > 0 && filteredMenus.every((menu) => selectedMenuIds.some((id) => String(id) === String(menu.id)))} onChange={toggleFilteredMenus} aria-label={t('Sélectionner les menus affichés')} />
+                  <span>{t('Sélectionner les menus affichés')}</span>
+                </div>
                 {filteredMenus.map((menu) => (
-                  <div key={menu.id} className={`flex items-center justify-between gap-3 px-4 py-3 ${menu.is_hidden ? 'bg-gray-50 text-gray-500' : ''}`}>
+                  <div key={menu.id} aria-selected={selectedMenuIds.some((id) => String(id) === String(menu.id))} className={`flex items-center gap-3 px-4 py-3 ${selectedMenuIds.some((id) => String(id) === String(menu.id)) ? 'bg-violet-50' : menu.is_hidden ? 'bg-gray-50 text-gray-500' : ''}`}>
+                    <input type="checkbox" checked={selectedMenuIds.some((id) => String(id) === String(menu.id))} onChange={() => toggleMenu(menu.id)} aria-label={t('Sélectionner le menu {name}').replace('{name}', formatMenuName(menu, byId))} />
                     <div className="min-w-0">
                       <p className="truncate text-sm font-medium text-gray-900">{formatMenuName(menu, byId)}</p>
                       <p className="mt-0.5 truncate text-xs text-gray-500">
@@ -243,10 +333,10 @@ export default function MenusPage() {
                         {menu.is_hidden ? ` · ${t('Masqué')}` : ''}
                       </p>
                     </div>
-                    {canUpdate && <button type="button" onClick={() => startEdit(menu)} title={t('Modifier le menu')} className="rounded border border-gray-300 p-2 text-gray-600 hover:bg-gray-50"><FiEdit2 /></button>}
                   </div>
                 ))}
               </div>
+              </>
             )}
           </section>
 
@@ -318,7 +408,7 @@ export default function MenusPage() {
                 <label className="flex items-center gap-2 text-sm text-gray-700"><input type="checkbox" checked={form.is_hidden} onChange={(event) => updateForm('is_hidden', event.target.checked)} />{t('Masquer ce menu')}</label>
                 <div className="flex justify-end gap-2 border-t border-gray-100 pt-3">
                   <button type="button" onClick={startCreate} className="rounded-md border border-gray-300 px-3 py-2 text-sm">{t('Réinitialiser')}</button>
-                  <button type="submit" disabled={saving || !form.name.trim()} className="inline-flex items-center gap-2 rounded-md bg-violet-700 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"><FiSave />{saving ? t('Enregistrement…') : t('Enregistrer')}</button>
+                  <button type="submit" disabled={saving || !form.name.trim() || (Boolean(selectedId) && !hasFormChanges)} className="inline-flex items-center gap-2 rounded-md bg-violet-700 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"><FiSave />{saving ? t('Enregistrement…') : t('Enregistrer')}</button>
                 </div>
               </form>
             )}
@@ -326,6 +416,18 @@ export default function MenusPage() {
         </div>
         <p className="text-xs text-gray-500">{t('Les changements de navigation sont rechargés automatiquement après enregistrement. Les pages et leurs API gardent leurs propres contrôles d’accès.')}</p>
       </div>
+      {viewingMenu && <CoreRecordDetailModal
+        title={t('Détail du menu')}
+        onClose={() => setViewingMenu(null)}
+        fields={[
+          { label: t('Nom complet'), value: formatMenuName(viewingMenu, byId) },
+          { label: t('Module'), value: modulesById.get(String(viewingMenu.app_id))?.nom_affiche || modulesById.get(String(viewingMenu.app_id))?.nom },
+          { label: t('Destination'), value: viewingMenu.web_path || (viewingMenu.action_id ? `${t('Action')} #${viewingMenu.action_id}` : t('Groupe')) },
+          { label: t('Modèle requis'), value: viewingMenu.web_path_model },
+          { label: t('Ordre'), value: viewingMenu.sequence },
+          { label: t('Masqué'), value: viewingMenu.is_hidden ? t('Oui') : t('Non') },
+        ]}
+      />}
     </main>
   );
 }

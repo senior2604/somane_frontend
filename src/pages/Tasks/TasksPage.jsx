@@ -31,6 +31,9 @@ import {
 } from "react-icons/fi";
 import { TbClock } from "react-icons/tb";
 import SomaneSelect from '../../components/SomaneSelect';
+import CoreSelectionBar from '../../components/CoreSelectionBar';
+import CoreToolbarPortal from '../../components/CoreToolbarPortal';
+import useDirtyFormState from '../../hooks/useDirtyFormState';
 import useRouteBootstrap from '../../hooks/useRouteBootstrap';
 
 export default function TasksPage() {
@@ -182,6 +185,24 @@ export default function TasksPage() {
     }
   };
 
+  const selectedTaches = taches.filter((tache) => selectedRows.includes(tache.id));
+  const handleDuplicateSelected = () => {
+    if (selectedTaches.length !== 1) return;
+    const source = selectedTaches[0];
+    setEditingTache({ ...source, id: undefined, nom: `${source.nom || 'Tâche'} (copie)` });
+    setShowForm(true);
+  };
+  const handleDeleteSelected = async () => {
+    if (!selectedTaches.length || !window.confirm(`Supprimer ${selectedTaches.length} tâche(s) sélectionnée(s) ?`)) return;
+    try {
+      await Promise.all(selectedTaches.map((tache) => apiClient.delete(`/taches/${tache.id}/`)));
+      setSelectedRows([]);
+      await fetchTaches();
+    } catch (err) {
+      setError('Erreur lors de la suppression de la sélection');
+    }
+  };
+
   const handleToggleActive = async (tache) => {
     try {
       await apiClient.patch(`/taches/${tache.id}/`, {
@@ -304,6 +325,9 @@ export default function TasksPage() {
       {/* HEADER COMPACT AVEC RECHERCHE AU CENTRE */}
       <div className="mb-6">
         {/* Barre de recherche au centre */}
+        <CoreToolbarPortal>
+        <div className="somane-core-custom-toolbar somane-core-custom-toolbar--search">
+        <h1 className="somane-core-toolbar-title">Tâches planifiées</h1>
         <div className="flex items-center justify-center gap-3 mb-4">
           <div className="relative flex items-center">
             <div className="relative flex-1">
@@ -484,6 +508,8 @@ export default function TasksPage() {
             </button>
           </div>
         </div>
+        </div>
+        </CoreToolbarPortal>
 
         {/* Statistiques en ligne compactes */}
         <div className="grid grid-cols-4 gap-2 mb-3">
@@ -571,6 +597,28 @@ export default function TasksPage() {
           </div>
         </div>
       )}
+
+      <CoreSelectionBar
+        count={selectedRows.length}
+        summaryLabel="tâche(s)"
+        onView={() => selectedTaches.length === 1 && handleShowLogs(selectedTaches[0])}
+        onEdit={() => selectedTaches.length === 1 && handleEdit(selectedTaches[0])}
+        onDuplicate={handleDuplicateSelected}
+        onDelete={handleDeleteSelected}
+        onClear={() => setSelectedRows([])}
+        extraActions={[
+          {
+            label: selectedTaches[0]?.active ? 'Désactiver' : 'Activer',
+            disabled: selectedTaches.length !== 1,
+            onClick: () => selectedTaches.length === 1 && handleToggleActive(selectedTaches[0]),
+          },
+          {
+            label: 'Exécuter maintenant',
+            disabled: selectedTaches.length !== 1 || !selectedTaches[0]?.active,
+            onClick: () => selectedTaches.length === 1 && handleExecuteNow(selectedTaches[0]),
+          },
+        ]}
+      />
 
       {/* Tableau Principal */}
       <div className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
@@ -663,9 +711,6 @@ export default function TasksPage() {
                 </th>
                 <th scope="col" className="px-3 py-2 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider border-r border-gray-300">
                   Statut
-                </th>
-                <th scope="col" className="px-3 py-2 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">
-                  Actions
                 </th>
               </tr>
             </thead>
@@ -815,55 +860,6 @@ export default function TasksPage() {
                       </div>
                     </td>
                     
-                    {/* Actions */}
-                    <td className="px-3 py-2 whitespace-nowrap">
-                      <div className="flex items-center gap-1">
-                        <button
-                          onClick={() => handleToggleActive(tache)}
-                          className={`p-1 rounded transition-all duration-200 shadow-sm hover:shadow ${
-                            tache.active
-                              ? 'bg-gradient-to-r from-orange-50 to-orange-100 text-orange-700 hover:from-orange-100 hover:to-orange-200'
-                              : 'bg-gradient-to-r from-green-50 to-green-100 text-green-700 hover:from-green-100 hover:to-green-200'
-                          }`}
-                          title={tache.active ? 'Désactiver' : 'Activer'}
-                        >
-                          {tache.active ? <FiPause size={12} /> : <FiPlay size={12} />}
-                        </button>
-                        <button
-                          onClick={() => handleExecuteNow(tache)}
-                          disabled={!tache.active}
-                          className={`p-1 rounded transition-all duration-200 shadow-sm hover:shadow ${
-                            tache.active
-                              ? 'bg-gradient-to-r from-purple-50 to-purple-100 text-purple-700 hover:from-purple-100 hover:to-purple-200'
-                              : 'bg-gradient-to-r from-gray-50 to-gray-100 text-gray-400 cursor-not-allowed'
-                          }`}
-                          title="Exécuter maintenant"
-                        >
-                          <FiPlay size={12} />
-                        </button>
-                        <button
-                          onClick={() => handleShowLogs(tache)}
-                          className="p-1 bg-gradient-to-r from-blue-50 to-blue-100 text-blue-700 rounded hover:from-blue-100 hover:to-blue-200 transition-all duration-200 shadow-sm hover:shadow"
-                          title="Voir les logs"
-                        >
-                          <FiEye size={12} />
-                        </button>
-                        <button
-                          onClick={() => handleEdit(tache)}
-                          className="p-1 bg-gradient-to-r from-violet-50 to-violet-100 text-violet-700 rounded hover:from-violet-100 hover:to-violet-200 transition-all duration-200 shadow-sm hover:shadow"
-                          title="Modifier"
-                        >
-                          <FiEdit2 size={12} />
-                        </button>
-                        <button
-                          onClick={() => handleDelete(tache)}
-                          className="p-1 bg-gradient-to-r from-red-50 to-red-100 text-red-700 rounded hover:from-red-100 hover:to-red-200 transition-all duration-200 shadow-sm hover:shadow"
-                          title="Supprimer"
-                        >
-                          <FiTrash2 size={12} />
-                        </button>
-                      </div>
-                    </td>
                   </tr>
                 ))
               )}
@@ -977,7 +973,7 @@ export default function TasksPage() {
 
 // MODAL DE FORMULAIRE TÂCHE - DESIGN MISE À JOUR
 function TacheFormModal({ tache, entites, onClose, onSuccess }) {
-  const [formData, setFormData] = useState({
+  const [formData, setFormData, hasFormChanges] = useDirtyFormState({
     nom: tache?.nom || '',
     modele_cible: tache?.modele_cible || '',
     fonction: tache?.fonction || '',
@@ -1069,11 +1065,11 @@ function TacheFormModal({ tache, entites, onClose, onSuccess }) {
         derniere_execution: null
       };
 
-      const url = tache 
+      const url = tache?.id
         ? `/taches/${tache.id}/`
         : `/taches/`;
       
-      const method = tache ? 'PUT' : 'POST';
+      const method = tache?.id ? 'PUT' : 'POST';
 
       const response = await apiClient.request(url, {
         method: method,
@@ -1345,7 +1341,7 @@ function TacheFormModal({ tache, entites, onClose, onSuccess }) {
             </button>
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || (tache?.id && !hasFormChanges)}
               className="px-4 py-1.5 bg-gradient-to-r from-violet-600 to-violet-500 text-white rounded-lg hover:from-violet-700 hover:to-violet-600 disabled:opacity-50 transition-all duration-200 font-medium flex items-center space-x-1.5 shadow hover:shadow-md text-sm"
             >
               {loading ? (

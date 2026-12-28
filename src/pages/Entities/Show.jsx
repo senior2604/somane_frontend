@@ -14,6 +14,7 @@ import {
 import { TbBuildingSkyscraper } from 'react-icons/tb';
 import { apiClient } from '../../services/apiClient';
 import RecordTraceabilityPanel from '../../components/RecordTraceabilityPanel';
+import CoreToolbarPortal from '../../components/CoreToolbarPortal';
 import { useUi } from '../../context/UiContext';
 import { can } from '../../services/securityAccess';
 import {
@@ -184,7 +185,7 @@ export default function EntityShow() {
 
   if (loading) {
     return (
-      <div className="p-4 bg-gray-50 min-h-screen">
+      <div className="somane-core-page p-4 bg-gray-50 min-h-screen">
         <div className="h-96 flex items-center justify-center">
           <div className="w-10 h-10 border-2 border-gray-200 border-t-purple-600 rounded-full animate-spin" />
         </div>
@@ -194,8 +195,8 @@ export default function EntityShow() {
 
   if (!entity && error) {
     return (
-      <div className="p-4 bg-gray-50 min-h-screen">
-        <div className="max-w-5xl mx-auto bg-white border border-gray-300 p-6">
+      <div className="somane-core-page p-4 bg-gray-50 min-h-screen">
+        <div className="w-full mx-auto bg-white border border-gray-300 p-6">
           <div className="text-red-700 bg-red-50 border border-red-200 px-3 py-2 text-sm">{error}</div>
           <button onClick={() => navigate('/entities')} className="mt-4 h-9 px-4 border border-gray-300 text-sm">Retour</button>
         </div>
@@ -204,7 +205,7 @@ export default function EntityShow() {
   }
 
   return (
-    <div className="min-h-screen bg-gray-50 p-2 md:p-3">
+    <div className="somane-core-page min-h-screen bg-gray-50 p-2 md:p-3">
       <input
         ref={logoInputRef}
         type="file"
@@ -216,7 +217,8 @@ export default function EntityShow() {
         }}
       />
       <div className="mx-auto w-full bg-white border border-gray-300">
-        <div className="border-b border-gray-300 px-4 py-2 flex items-center justify-between gap-3">
+        <CoreToolbarPortal>
+        <div className="somane-core-custom-toolbar border-b border-gray-300 px-4 py-2 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             {canCreate && (
               <button
@@ -326,7 +328,7 @@ export default function EntityShow() {
                 </button>
                 <button
                   onClick={save}
-                  disabled={saving}
+                  disabled={saving || !hasUnsavedChanges}
                   className="h-8 px-4 bg-purple-600 text-white text-xs font-semibold hover:bg-purple-700 disabled:opacity-60 flex items-center gap-2"
                 >
                   <FiCheck size={16} />
@@ -346,6 +348,7 @@ export default function EntityShow() {
             )}
           </div>
         </div>
+        </CoreToolbarPortal>
 
         <div className="grid grid-cols-4 border-b border-gray-300">
           <HeaderCell label="Raison sociale" value={formData.raison_sociale || '-'} strong />

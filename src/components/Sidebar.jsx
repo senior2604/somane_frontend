@@ -152,7 +152,7 @@ function DynamicMenuEntry({ menu, depth, location, isCollapsed, isMobile, openCa
   );
 }
 
-export function SectionSidebar({ group, currentPath }) {
+export function SectionSidebar({ group, currentPath, className = '' }) {
   if (!group) return null;
 
   const matches = (path) => currentPath === path || currentPath.startsWith(`${path}/`);
@@ -161,7 +161,7 @@ export function SectionSidebar({ group, currentPath }) {
     .sort((first, second) => second.path.length - first.path.length)[0]?.path;
 
   return (
-    <aside className="somane-sidebar flex h-full w-60 shrink-0 flex-col border-r border-gray-200 bg-white text-gray-800">
+    <aside className={`somane-sidebar flex h-full w-60 shrink-0 flex-col border-r border-gray-200 bg-white text-gray-800 ${className}`}>
       <nav aria-label={`Navigation ${group.name}`} className="flex-1 space-y-1 overflow-y-auto px-3 py-3">
         {group.links.map((item) => {
           const Icon = item.Icon;

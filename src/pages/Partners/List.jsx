@@ -4,11 +4,8 @@ import React, { useCallback, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
-  FiEdit2,
-  FiEye,
   FiPlus,
   FiRefreshCw,
-  FiTrash2,
 } from 'react-icons/fi';
 
 import { useEntity } from '../../context/EntityContext';
@@ -96,15 +93,13 @@ export default function PartnersList() {
   const partners = query.data || [];
   const loading = query.isFetching;
   const [errorDismissed, setErrorDismissed] = useState(false);
-  const [mutationError, setMutationError] = useState(null);
-  const error = errorDismissed ? null : mutationError || query.error?.response?.data?.detail || query.error?.message || null;
+  const error = errorDismissed ? null : query.error?.response?.data?.detail || query.error?.message || null;
   const [search, setSearch] = useState('');
   const [filterType, setFilterType] = useState('');
   const [filterStatus, setFilterStatus] = useState('');
 
   const fetchPartners = useCallback(async () => {
     setErrorDismissed(false);
-    setMutationError(null);
     await query.refetch();
   }, [query.refetch]);
 
@@ -119,6 +114,7 @@ export default function PartnersList() {
         partner.email,
         partner.telephone,
         partner.numero_fiscal,
+        partner.numero_compte_comptable,
         partner.registre_commerce,
       ]
         .filter(Boolean)
@@ -160,26 +156,6 @@ export default function PartnersList() {
     if (chip.id === 'type') setFilterType('');
     if (chip.id === 'status') setFilterStatus('');
   }, []);
-
-  const deletePartner = useCallback(
-    async (partner) => {
-      if (!window.confirm(`${t('Supprimer')} "${getPartnerName(partner)}" ?`)) {
-        return;
-      }
-
-      try {
-        await partnersAdapter.remove(partner.id);
-        await fetchPartners();
-      } catch (err) {
-        setMutationError(
-          err?.response?.data?.detail ||
-            err?.message ||
-            t('Suppression impossible'),
-        );
-      }
-    },
-    [fetchPartners, t],
-  );
 
   const columns = useMemo(() => {
     const configuredColumns = listFields.map((field) => ({
@@ -261,66 +237,19 @@ export default function PartnersList() {
       });
     }
 
-    configuredColumns.push({
-      id: 'actions',
-      label: t('Actions'),
-      sortable: false,
-      render: (_, partner) => (
-        <div className="flex items-center justify-center gap-1">
-          <button
-            type="button"
-            onClick={(event) => {
-              event.stopPropagation();
-              navigate(`/partners/${partner.id}`);
-            }}
-            className="rounded p-1 text-blue-600 hover:bg-blue-50"
-            title={t('Afficher')}
-            aria-label={t('Afficher')}
-          >
-            <FiEye size={14} />
-          </button>
-
-          {canWrite && (
-            <button
-              type="button"
-              onClick={(event) => {
-                event.stopPropagation();
-                navigate(`/partners/${partner.id}?edit=1`);
-              }}
-              className="rounded p-1 text-violet-700 hover:bg-violet-50"
-              title={t('Modifier')}
-              aria-label={t('Modifier')}
-            >
-              <FiEdit2 size={14} />
-            </button>
-          )}
-
-          {canDelete && (
-            <button
-              type="button"
-              onClick={(event) => {
-                event.stopPropagation();
-                void deletePartner(partner);
-              }}
-              className="rounded p-1 text-red-600 hover:bg-red-50"
-              title={t('Supprimer')}
-              aria-label={t('Supprimer')}
-            >
-              <FiTrash2 size={14} />
-            </button>
-          )}
-        </div>
-      ),
-    });
+    if (!configuredColumns.some((column) => column.id === 'numero_compte_comptable')) {
+      configuredColumns.push({
+        id: 'numero_compte_comptable',
+        label: t('Compte comptable'),
+        value: (partner) => partner.numero_compte_comptable || '—',
+        render: (value) => value || '—',
+      });
+    }
 
     return configuredColumns;
   }, [
     listFields,
     getPartnerFieldValue,
-    canWrite,
-    canDelete,
-    deletePartner,
-    navigate,
     t,
   ]);
 
@@ -336,7 +265,7 @@ export default function PartnersList() {
       rowKey="id"
       loading={loading}
       error={error || ''}
-      onDismissError={() => { setErrorDismissed(true); setMutationError(null); }}
+      onDismissError={() => { setErrorDismissed(true); }}
       emptyText={t('Aucun partenaire trouvé')}
       searchValue={search}
       onSearchChange={setSearch}
@@ -373,6 +302,32 @@ export default function PartnersList() {
           : null
       }
       trailingActions={[{ id: 'refresh', label: t('Actualiser'), icon: <FiRefreshCw size={14} />, onClick: fetchPartners }]}
+      selectionActions={[
+        {
+          id: 'edit-selected',
+          label: t('Modifier'),
+          disabled: (selected) => selected.length !== 1 || !canWrite,
+          onClick: ({ selectedRows }) => selectedRows.length === 1 && navigate(`/partners/${selectedRows[0].id}`),
+        },
+        {
+          id: 'duplicate-selected',
+          label: t('Dupliquer'),
+          disabled: (selected) => selected.length !== 1 || !canCreate,
+          onClick: ({ selectedRows }) => selectedRows.length === 1 && navigate('/partners/create', { state: { duplicatePartner: selectedRows[0] } }),
+        },
+        {
+          id: 'delete-selected',
+          label: t('Supprimer'),
+          variant: 'danger',
+          disabled: (selected) => !selected.length || !canDelete,
+          onClick: async ({ selectedRows, clearSelection }) => {
+            if (!selectedRows.length || !window.confirm(`Supprimer ${selectedRows.length} partenaire(s) sélectionné(s) ?`)) return;
+            await Promise.all(selectedRows.map((partner) => partnersAdapter.remove(partner.id)));
+            clearSelection();
+            await fetchPartners();
+          },
+        },
+      ]}
       onRowOpen={(partner) => navigate(`/partners/${partner.id}`)}
       pageSizeOptions={[15, 25, 50, 100]}
       defaultVisibleColumnIds={columns.map((column) => column.id)}

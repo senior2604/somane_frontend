@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { FiActivity, FiDatabase, FiEye, FiLayers, FiRefreshCw, FiSearch } from 'react-icons/fi';
 import { apiClient } from '../../services/apiClient';
+import CoreToolbarPortal from '../../components/CoreToolbarPortal';
 import { useLanguage } from '../../context/LanguageContext';
 
 const SOURCE_ENDPOINTS = [
@@ -214,7 +215,8 @@ export default function DynamizationOverviewPage() {
   return (
     <main className="min-h-full bg-gray-50 p-4 md:p-6">
       <div className="mx-auto max-w-[1500px] space-y-5">
-        <header className="flex flex-wrap items-center justify-between gap-4">
+        <CoreToolbarPortal>
+        <header className="somane-core-custom-toolbar flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <span className="rounded-lg bg-violet-100 p-2 text-violet-700"><FiActivity size={22} /></span>
             <div>
@@ -229,6 +231,7 @@ export default function DynamizationOverviewPage() {
             <button type="button" onClick={loadOverview} disabled={loading} className="inline-flex items-center gap-2 rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-700 hover:bg-gray-50 disabled:opacity-50"><FiRefreshCw className={loading ? 'animate-spin' : ''} /> {t('Actualiser')}</button>
           </div>
         </header>
+        </CoreToolbarPortal>
 
         {error && <div role="alert" className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{error}</div>}
         {unavailableSources.length > 0 && !error && <div role="status" className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{t('Certaines sources secondaires sont indisponibles. Les valeurs correspondantes apparaissent comme non vérifiées.')}</div>}

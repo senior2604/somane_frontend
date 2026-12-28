@@ -1,0 +1,1 @@
+(self.webpackChunksomane_frontend=self.webpackChunksomane_frontend||[]).push([[834],{1581:()=>{},1976:()=>{}}]);

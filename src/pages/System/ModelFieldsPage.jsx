@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { FiCode, FiEdit2, FiPlus, FiRefreshCw, FiSearch, FiX } from 'react-icons/fi';
 import { apiClient } from '../../services/apiClient';
@@ -6,7 +6,9 @@ import { readDeveloperMode, subscribeDeveloperMode } from '../../services/develo
 import { useUi } from '../../context/UiContext';
 import { useLanguage } from '../../context/LanguageContext';
 import ModelPicker from '../../components/ModelPicker';
+import CoreSelectionBar from '../../components/CoreSelectionBar';
 import WidgetOptionsEditor from '../../components/WidgetOptionsEditor';
+import CoreToolbarPortal from '../../components/CoreToolbarPortal';
 import {
   FIELD_DISPLAY_OPTIONS,
   getFieldDisplayOptionsForView,
@@ -448,6 +450,7 @@ export default function ModelFieldsPage() {
     searchParams.get('model_id') || '',
   );
   const [selectedField, setSelectedField] = useState(null);
+  const [selectedFieldIds, setSelectedFieldIds] = useState([]);
   const [editingField, setEditingField] = useState(null);
   const [creating, setCreating] = useState(false);
   const [search, setSearch] = useState('');
@@ -458,6 +461,7 @@ export default function ModelFieldsPage() {
   const [savingPlacementId, setSavingPlacementId] = useState(null);
 
   const [error, setError] = useState('');
+  const initialEditFormSnapshot = useRef('');
   const [notice, setNotice] = useState('');
   const [nameTouched, setNameTouched] = useState(false);
 
@@ -616,6 +620,7 @@ export default function ModelFieldsPage() {
 
   const selectModel = (value) => {
     setSelectedField(null);
+    setSelectedFieldIds([]);
     setSelectedModelId(value);
     setSearchParams(value ? { model_id: value } : {}, { replace: true });
     setNotice('');
@@ -638,6 +643,8 @@ export default function ModelFieldsPage() {
       ),
     );
   }, [fields, search]);
+  const selectedFieldRows = fields.filter((field) => selectedFieldIds.some((id) => String(id) === String(field.id)));
+  const hasEditFormChanges = JSON.stringify(editForm) !== initialEditFormSnapshot.current;
 
   const refresh = async () => {
     await Promise.all([
@@ -659,7 +666,7 @@ export default function ModelFieldsPage() {
 
     setEditingField(field);
 
-    setEditForm({
+    const nextForm = {
       field_description: field.field_description || '',
       help: field.help || '',
       required: Boolean(field.required),
@@ -677,7 +684,10 @@ export default function ModelFieldsPage() {
           options: {},
           attributes: {},
         },
-    });
+    };
+
+    setEditForm(nextForm);
+    initialEditFormSnapshot.current = JSON.stringify(nextForm);
 
     setViewWidgetDrafts({});
     setError('');
@@ -706,7 +716,7 @@ export default function ModelFieldsPage() {
   const saveEdit = async (event) => {
     event.preventDefault();
 
-    if (!editingField || !isAdministrator) return;
+    if (!editingField || !isAdministrator || !hasEditFormChanges) return;
 
     setSaving(true);
     setError('');
@@ -1019,7 +1029,8 @@ export default function ModelFieldsPage() {
   return (
     <main className="min-h-full bg-gray-50 p-4 md:p-6">
       <div className="mx-auto max-w-7xl space-y-5">
-        <header className="flex flex-wrap items-center justify-between gap-4">
+        <CoreToolbarPortal>
+        <header className="somane-core-custom-toolbar flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <span className="rounded-lg bg-violet-100 p-2 text-violet-700">
               <FiCode size={22} />
@@ -1081,6 +1092,7 @@ export default function ModelFieldsPage() {
             </button>
           </div>
         </header>
+        </CoreToolbarPortal>
 
         {!isAdministrator && (
           <p className="rounded-md border border-blue-200 bg-blue-50 p-3 text-xs text-blue-800">
@@ -1174,10 +1186,37 @@ export default function ModelFieldsPage() {
             </div>
           )}
 
+          <div className="px-4 pt-3">
+            <CoreSelectionBar
+              count={selectedFieldIds.length}
+              summaryLabel={t('champ(s)')}
+              onView={() => selectedFieldRows.length === 1 && setSelectedField({
+                ...selectedFieldRows[0],
+                selection_options: selectedFieldRows[0].selection_options || configuredField(configuration, selectedFieldRows[0].name)?.selection || [],
+                default_value: selectedFieldRows[0].default_value ?? configuredField(configuration, selectedFieldRows[0].name)?.default_value ?? null,
+              })}
+              onEdit={isAdministrator ? () => selectedFieldRows.length === 1 && openEdit(selectedFieldRows[0]) : undefined}
+              onClear={() => setSelectedFieldIds([])}
+            />
+          </div>
+
           <div className="overflow-x-auto">
             <table className="min-w-full divide-y divide-gray-200 text-left text-sm">
               <thead className="bg-gray-50 text-xs uppercase tracking-wide text-gray-600">
                 <tr>
+                  <th className="w-10 px-4 py-3">
+                    <input
+                      type="checkbox"
+                      checked={filteredFields.length > 0 && filteredFields.every((field) => selectedFieldIds.some((id) => String(id) === String(field.id)))}
+                      onChange={() => {
+                        const visibleIds = filteredFields.map((field) => String(field.id));
+                        setSelectedFieldIds((current) => visibleIds.every((id) => current.some((selected) => String(selected) === id))
+                          ? current.filter((id) => !visibleIds.includes(String(id)))
+                          : [...new Set([...current.map(String), ...visibleIds])]);
+                      }}
+                      aria-label={t('Sélectionner les champs affichés')}
+                    />
+                  </th>
                   <th className="px-4 py-3">{t('Nom technique')}</th>
                   <th className="px-4 py-3">{t('Libellé')}</th>
                   <th className="px-4 py-3">{t('Type')}</th>
@@ -1187,7 +1226,6 @@ export default function ModelFieldsPage() {
                   <th className="px-4 py-3">{t('Index SQL')}</th>
                   <th className="px-4 py-3">{t('Relation')}</th>
                   <th className="px-4 py-3">{t('Aide')}</th>
-                  <th className="px-4 py-3">{t('Action')}</th>
                 </tr>
               </thead>
 
@@ -1242,6 +1280,17 @@ export default function ModelFieldsPage() {
                       tabIndex={0}
                       className="cursor-pointer hover:bg-violet-50 focus:bg-violet-50 focus:outline-none"
                     >
+                      <td className="px-4 py-3">
+                        <input
+                          type="checkbox"
+                          checked={selectedFieldIds.some((id) => String(id) === String(field.id))}
+                          onClick={(event) => event.stopPropagation()}
+                          onChange={() => setSelectedFieldIds((current) => current.some((id) => String(id) === String(field.id))
+                            ? current.filter((id) => String(id) !== String(field.id))
+                            : [...current, field.id])}
+                          aria-label={t('Sélectionner le champ {name}').replace('{name}', field.name)}
+                        />
+                      </td>
                       <td className="whitespace-nowrap px-4 py-3 font-mono text-xs text-violet-800">
                         {field.name}
                       </td>
@@ -1294,19 +1343,6 @@ export default function ModelFieldsPage() {
                         {field.help || '—'}
                       </td>
 
-                      <td className="whitespace-nowrap px-4 py-3">
-                        <button
-                          type="button"
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            openEdit(field);
-                          }}
-                          disabled={!isAdministrator}
-                          className="inline-flex items-center gap-1 rounded border border-gray-300 px-2 py-1 text-xs text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40"
-                        >
-                          <FiEdit2 /> {t('Modifier')}
-                        </button>
-                      </td>
                     </tr>
                   ))}
 
@@ -1738,7 +1774,7 @@ export default function ModelFieldsPage() {
                 fieldType={editingField.ttype}
                 value={editForm.display_widget_options}
                 fields={fields}
-                disabled={saving}
+                disabled={saving || !hasEditFormChanges}
                 onChange={(value) =>
                   setEditForm((current) => ({
                     ...current,

@@ -29,6 +29,8 @@ import {
   useSecurityData,
 } from './SecurityShared';
 import SomaneSelect from '../../components/SomaneSelect';
+import CoreSelectionBar from '../../components/CoreSelectionBar';
+import CoreToolbarPortal from '../../components/CoreToolbarPortal';
 
 const EMPTY_SECURITY_DATA = {
   users: [],
@@ -280,6 +282,7 @@ function SecurityList() {
   const [showFilters, setShowFilters] = useState(false);
   const [savingId, setSavingId] = useState(null);
   const [deleteId, setDeleteId] = useState(null);
+  const [selectedIds, setSelectedIds] = useState([]);
 
   const currentModel = {
     users: 'core.Utilisateur',
@@ -504,6 +507,20 @@ function SecurityList() {
     const startIndex = (visiblePage - 1) * PAGE_SIZE;
     return filteredItems.slice(startIndex, startIndex + PAGE_SIZE);
   }, [filteredItems, visiblePage]);
+  const selectedItems = currentItems.filter((item) => selectedIds.some((id) => sameId(id, item.id)));
+
+  const toggleSelected = (id) => {
+    setSelectedIds((current) => current.some((itemId) => sameId(itemId, id))
+      ? current.filter((itemId) => !sameId(itemId, id))
+      : [...current, id]);
+  };
+  const togglePageSelection = () => {
+    const pageIds = pageItems.map((item) => item.id);
+    const allSelected = pageIds.length > 0 && pageIds.every((id) => selectedIds.some((itemId) => sameId(itemId, id)));
+    setSelectedIds((current) => allSelected
+      ? current.filter((id) => !pageIds.some((pageId) => sameId(pageId, id)))
+      : [...new Map([...current, ...pageIds].map((id) => [String(id), id])).values()]);
+  };
 
   const counts = {
     users: (data.users || []).length,
@@ -620,6 +637,59 @@ function SecurityList() {
     navigate(`/security/${activeTab}/${item.id}?edit=1`);
   };
 
+  const handleDeleteSelected = async () => {
+    if (!canDeleteCurrent || !selectedItems.length) return;
+    const meta = getResourceMeta(activeTab);
+    if (!window.confirm(`Supprimer ${selectedItems.length} ${meta.label.toLowerCase()} sélectionné(s) ?`)) return;
+    setDeleteId('selection');
+    try {
+      await Promise.all(selectedItems.map((item) => apiClient.delete(`/${endpointFor(activeTab)}/${item.id}/`)));
+      setSelectedIds([]);
+      await refetch();
+    } catch (err) {
+      alert('Impossible de supprimer toute la sélection. Vérifie les éléments encore utilisés.');
+      await refetch();
+    } finally {
+      setDeleteId(null);
+    }
+  };
+
+  const handleDuplicateSelected = () => {
+    if (!canCreateCurrent || selectedItems.length !== 1 || activeTab === 'permissions') return;
+    const source = selectedItems[0];
+    const duplicateItem = activeTab === 'users'
+      ? {
+          ...source,
+          email: '',
+          username: '',
+          statut: 'actif',
+          is_active: true,
+          groups: [],
+          groupes: [],
+          user_permissions: [],
+          company_id: null,
+          company_ids: [],
+          company_ids_details: [],
+          entite: null,
+        }
+      : {
+          ...source,
+          id: undefined,
+          name: `${source.name || getGroupName(source)} (copie)`,
+          members: [],
+          users: [],
+          users_details: [],
+          permissions: [],
+          permissions_fines: [],
+          permissions_details: [],
+          inherited_groups: [],
+          implied_ids: [],
+          implied_details: [],
+        };
+
+    navigate(`/security/create?type=${activeTab}`, { state: { duplicateItem } });
+  };
+
   const filterOptions = useMemo(() => {
     if (activeTab !== 'permissions') {
       return {
@@ -711,11 +781,13 @@ function SecurityList() {
     <table className="w-full border-collapse text-sm">
       <thead>
         <tr className="border-b border-gray-300 bg-gray-100">
+          <th className="w-8 border-r border-gray-300 px-2 py-2 text-center">
+            <input type="checkbox" checked={pageItems.length > 0 && pageItems.every((item) => selectedIds.some((id) => sameId(id, item.id)))} onChange={togglePageSelection} aria-label="Sélectionner les utilisateurs affichés" />
+          </th>
           <th className="border-r border-gray-300 px-2 py-2 text-left text-xs font-medium text-gray-700">Utilisateur</th>
           <th className="border-r border-gray-300 px-2 py-2 text-left text-xs font-medium text-gray-700">Email</th>
           <th className="border-r border-gray-300 px-2 py-2 text-left text-xs font-medium text-gray-700">Telephone</th>
           <th className="border-r border-gray-300 px-2 py-2 text-center text-xs font-medium text-gray-700">Statut</th>
-          <th className="px-2 py-2 text-center text-xs font-medium text-gray-700">Actions</th>
         </tr>
       </thead>
 
@@ -726,6 +798,7 @@ function SecurityList() {
           </tr>
         ) : pageItems.map((user) => (
           <tr key={user.id} className="border-b border-gray-200 hover:bg-gray-50">
+            <td className="w-8 border-r border-gray-200 px-2 py-2 text-center"><input type="checkbox" checked={selectedIds.some((id) => sameId(id, user.id))} onChange={() => toggleSelected(user.id)} aria-label={`Sélectionner ${getUserName(user)}`} /></td>
             <td className="border-r border-gray-200 px-2 py-2 text-xs font-medium">{getUserName(user)}</td>
             <td className="border-r border-gray-200 px-2 py-2 text-xs">{user.email || '-'}</td>
             <td className="border-r border-gray-200 px-2 py-2 text-xs">{user.telephone || '-'}</td>
@@ -738,33 +811,6 @@ function SecurityList() {
               ) : <StatusBadge active={user.statut !== false && user.is_active !== false} />}
             </td>
 
-            <td className="px-2 py-2">
-              <div className="flex items-center justify-center gap-2">
-                <button type="button" onClick={() => goToShow(user)} className="text-blue-600 hover:text-blue-800">
-                  <FiEye size={14} />
-                </button>
-                {canWriteCurrent && (
-                  <button type="button" onClick={() => goToEdit(user)} className="text-purple-600 hover:text-purple-800" title="Modifier">
-                    <FiEdit2 size={14} />
-                  </button>
-                )}
-                {canCreatePartner && !user.partner_id && !user.partner_details && (
-                  <button
-                    type="button"
-                    onClick={() => navigate('/partners/create', { state: { userId: user.id } })}
-                    className="text-green-600 hover:text-green-800"
-                    title="Créer le partenaire depuis cet utilisateur"
-                  >
-                    <FiUserPlus size={14} />
-                  </button>
-                )}
-                {canDeleteCurrent && (
-                  <button type="button" onClick={() => deleteItem(user)} disabled={deleteId === user.id} className="text-red-600 hover:text-red-800 disabled:opacity-50" title="Supprimer">
-                    <FiTrash2 size={14} />
-                  </button>
-                )}
-              </div>
-            </td>
           </tr>
         ))}
       </tbody>
@@ -775,11 +821,11 @@ function SecurityList() {
     <table className="w-full border-collapse text-sm">
       <thead>
         <tr className="border-b border-gray-300 bg-gray-100">
+          <th className="w-8 border-r border-gray-300 px-2 py-2 text-center"><input type="checkbox" checked={pageItems.length > 0 && pageItems.every((item) => selectedIds.some((id) => sameId(id, item.id)))} onChange={togglePageSelection} aria-label="Sélectionner les groupes affichés" /></th>
           <th className="border-r border-gray-300 px-2 py-2 text-left text-xs font-medium text-gray-700">Groupe</th>
           <th className="border-r border-gray-300 px-2 py-2 text-left text-xs font-medium text-gray-700">Description</th>
           <th className="border-r border-gray-300 px-2 py-2 text-center text-xs font-medium text-gray-700">Membres</th>
           <th className="border-r border-gray-300 px-2 py-2 text-center text-xs font-medium text-gray-700">Permissions</th>
-          <th className="px-2 py-2 text-center text-xs font-medium text-gray-700">Actions</th>
         </tr>
       </thead>
 
@@ -790,6 +836,7 @@ function SecurityList() {
           </tr>
         ) : pageItems.map((group) => (
           <tr key={group.id} className="border-b border-gray-200 hover:bg-gray-50">
+            <td className="w-8 border-r border-gray-200 px-2 py-2 text-center"><input type="checkbox" checked={selectedIds.some((id) => sameId(id, group.id))} onChange={() => toggleSelected(group.id)} aria-label={`Sélectionner ${getGroupName(group)}`} /></td>
             <td className="border-r border-gray-200 px-2 py-2 text-xs font-medium">
               {getGroupName(group)}
               <div className="text-[11px] text-gray-500">ID: {group.id}</div>
@@ -805,23 +852,6 @@ function SecurityList() {
               {group.permissions_count ?? (data.permissions || []).filter((permission) => sameId(permission.groupe, group.id)).length}
             </td>
 
-            <td className="px-2 py-2">
-              <div className="flex items-center justify-center gap-2">
-                <button type="button" onClick={() => goToShow(group)} className="text-blue-600 hover:text-blue-800">
-                  <FiEye size={14} />
-                </button>
-                {canWriteCurrent && (
-                  <button type="button" onClick={() => goToEdit(group)} className="text-purple-600 hover:text-purple-800" title="Modifier">
-                    <FiEdit2 size={14} />
-                  </button>
-                )}
-                {canDeleteCurrent && (
-                  <button type="button" onClick={() => deleteItem(group)} disabled={deleteId === group.id} className="text-red-600 hover:text-red-800 disabled:opacity-50" title="Supprimer">
-                    <FiTrash2 size={14} />
-                  </button>
-                )}
-              </div>
-            </td>
           </tr>
         ))}
       </tbody>
@@ -832,6 +862,7 @@ function SecurityList() {
     <table className="w-full border-collapse text-sm">
       <thead>
         <tr className="border-b border-gray-300 bg-gray-100">
+          <th className="w-8 border-r border-gray-300 px-2 py-2 text-center"><input type="checkbox" checked={pageItems.length > 0 && pageItems.every((item) => selectedIds.some((id) => sameId(id, item.id)))} onChange={togglePageSelection} aria-label="Sélectionner les permissions affichées" /></th>
           <th className="border-r border-gray-300 px-2 py-2 text-left text-xs font-medium text-gray-700">Permission</th>
           <th className="border-r border-gray-300 px-2 py-2 text-left text-xs font-medium text-gray-700">Type</th>
           <th className="border-r border-gray-300 px-2 py-2 text-left text-xs font-medium text-gray-700">Cible</th>
@@ -848,7 +879,6 @@ function SecurityList() {
           ))}
 
           <th className="border-r border-gray-300 px-2 py-2 text-center text-xs font-medium text-gray-700">Statut</th>
-          <th className="px-2 py-2 text-center text-xs font-medium text-gray-700">Actions</th>
         </tr>
       </thead>
 
@@ -865,6 +895,7 @@ function SecurityList() {
 
           return (
             <tr key={permission.id} className="border-b border-gray-200 hover:bg-gray-50">
+              <td className="w-8 border-r border-gray-200 px-2 py-2 text-center"><input type="checkbox" checked={selectedIds.some((id) => sameId(id, permission.id))} onChange={() => toggleSelected(permission.id)} aria-label={`Sélectionner permission ${permission.id}`} /></td>
               <td className="border-r border-gray-200 px-2 py-2 text-xs font-medium">
                 {getPermissionName(permission, data.groups, data.modules, data.users)}
                 <div className="text-[11px] text-gray-500">ID: {permission.id}</div>
@@ -919,29 +950,6 @@ function SecurityList() {
                 ) : <StatusBadge active={permission.active !== false && permission.statut !== false} />}
               </td>
 
-              <td className="px-2 py-2">
-                <div className="flex items-center justify-center gap-2">
-                  <button type="button" onClick={() => goToShow(permission)} className="text-blue-600 hover:text-blue-800">
-                    <FiEye size={14} />
-                  </button>
-                  {canWriteCurrent && (
-                    <button type="button" onClick={() => goToEdit(permission)} className="text-purple-600 hover:text-purple-800" title="Modifier">
-                      <FiEdit2 size={14} />
-                    </button>
-                  )}
-                  {canDeleteCurrent && (
-                    <button
-                      type="button"
-                      onClick={() => deleteItem(permission)}
-                      disabled={deleteId === permission.id}
-                      className="text-red-600 hover:text-red-800 disabled:opacity-50"
-                      title="Supprimer"
-                    >
-                      <FiTrash2 size={14} />
-                    </button>
-                  )}
-                </div>
-              </td>
             </tr>
           );
         })}
@@ -950,9 +958,10 @@ function SecurityList() {
   );
 
   return (
-    <div className="min-h-screen bg-gray-50 p-4">
+    <div className="somane-core-page min-h-screen bg-gray-50 p-4">
       <div className="mx-auto max-w-full border border-gray-300 bg-white">
-        <div className="border-b border-gray-300 px-4 py-2">
+        <CoreToolbarPortal>
+        <div className="somane-core-custom-toolbar border-b border-gray-300 px-4 py-2">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               <h1 className="text-lg font-bold text-gray-900">Acces et permissions</h1>
@@ -1089,6 +1098,7 @@ function SecurityList() {
             </button>}
           </div>
         </div>
+        </CoreToolbarPortal>
 
         <div className="border-b border-gray-300 px-4">
           <div className="flex gap-1">
@@ -1102,6 +1112,7 @@ function SecurityList() {
                   type="button"
                   onClick={() => {
                     setActiveTab(tab.id);
+                    setSelectedIds([]);
                     setCurrentPage(1);
                     setSearch('');
                     setActiveFilters([]);
@@ -1131,6 +1142,23 @@ function SecurityList() {
 
         <div className="border-b border-gray-300 bg-gray-50 px-4 py-2 text-xs text-gray-600">
           {filteredItems.length} resultat(s)
+        </div>
+
+        <div className="px-4 pt-3">
+          <CoreSelectionBar
+            count={selectedIds.length}
+            summaryLabel={getResourceMeta(activeTab).label.toLowerCase()}
+            onView={() => selectedItems.length === 1 && goToShow(selectedItems[0])}
+            onEdit={canWriteCurrent ? () => selectedItems.length === 1 && goToEdit(selectedItems[0]) : undefined}
+            onDuplicate={canCreateCurrent && activeTab !== 'permissions' ? handleDuplicateSelected : undefined}
+            onDelete={canDeleteCurrent ? handleDeleteSelected : undefined}
+            onClear={() => setSelectedIds([])}
+            extraActions={activeTab === 'users' && canCreatePartner ? [{
+              label: 'Créer partenaire',
+              disabled: selectedItems.length !== 1 || Boolean(selectedItems[0]?.partner_id || selectedItems[0]?.partner_details),
+              onClick: () => selectedItems.length === 1 && navigate('/partners/create', { state: { userId: selectedItems[0].id } }),
+            }] : []}
+          />
         </div>
 
         <div className="overflow-x-auto">

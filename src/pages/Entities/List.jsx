@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FiEdit2, FiEye, FiTrash2 } from 'react-icons/fi';
 import { TbBuildingSkyscraper } from 'react-icons/tb';
 import { apiClient } from '../../services/apiClient';
 import { useUi } from '../../context/UiContext';
@@ -33,6 +32,18 @@ function getEntityFieldValue(entity, fieldName) {
   if (fieldName === 'subdivision' || fieldName === 'region') return entity.subdivision_details || entity.region_details || entity.subdivision || entity.region;
   if (fieldName === 'parent_id') return entity.parent_details || entity.parent_id;
   return entity[fieldName];
+}
+
+function getEntityCountryKey(entity) {
+  const country = entity?.pays_details ?? entity?.country_details ?? entity?.pays ?? entity?.country;
+  const countryId = entity?.pays_id ?? entity?.country_id
+    ?? (country && typeof country === 'object' ? country.id : null);
+  if (countryId !== null && countryId !== undefined && countryId !== '') return `id:${countryId}`;
+
+  const countryLabel = typeof country === 'string'
+    ? country
+    : country?.nom || country?.name || entity?.pays_nom || entity?.country_name;
+  return countryLabel ? `name:${String(countryLabel).trim().toLowerCase()}` : '';
 }
 
 export default function EntitiesList() {
@@ -118,7 +129,7 @@ export default function EntitiesList() {
     {
       id: 'countries',
       label: 'Pays représentés',
-      value: new Set(filteredEntities.map((entity) => String(entity.pays_id || entity.pays || entity.country_id || '')).filter(Boolean)).size,
+      value: new Set(filteredEntities.map(getEntityCountryKey).filter(Boolean)).size,
     },
   ]), [filteredEntities]);
 
@@ -137,16 +148,6 @@ export default function EntitiesList() {
     if (chip.id === 'status') setFilterStatus('');
   }, []);
 
-  const deleteEntity = useCallback(async (entity) => {
-    if (!canDelete || !window.confirm(`Supprimer "${getEntityName(entity)}" ?`)) return;
-    try {
-      await apiClient.delete(`/entites/${entity.id}/`);
-      await fetchEntities();
-    } catch (err) {
-      setError(err?.response?.data?.detail || err?.message || 'Suppression impossible');
-    }
-  }, [canDelete, fetchEntities]);
-
   const columns = useMemo(() => [
     ...listFields.map((field) => ({
       id: field.name,
@@ -160,15 +161,7 @@ export default function EntitiesList() {
         </div>
       ) : <MetadataFieldDisplay value={value} field={field} record={entity} />,
     })),
-    {
-      id: 'actions', label: 'Actions', sortable: false,
-      render: (_, entity) => <div className="flex items-center justify-center gap-1">
-        <button type="button" onClick={(event) => { event.stopPropagation(); navigate(`/entities/${entity.id}`); }} className="rounded p-1 text-blue-600 hover:bg-blue-50" title="Afficher" aria-label="Afficher"><FiEye size={14} /></button>
-        {canWrite && <button type="button" onClick={(event) => { event.stopPropagation(); navigate(`/entities/${entity.id}?edit=1`); }} className="rounded p-1 text-violet-700 hover:bg-violet-50" title="Modifier" aria-label="Modifier"><FiEdit2 size={14} /></button>}
-        {canDelete && <button type="button" onClick={(event) => { event.stopPropagation(); void deleteEntity(entity); }} className="rounded p-1 text-red-600 hover:bg-red-50" title="Supprimer" aria-label="Supprimer"><FiTrash2 size={14} /></button>}
-      </div>,
-    },
-  ], [listFields, canWrite, canDelete, deleteEntity, navigate]);
+  ], [listFields]);
 
   return (
     <UnifiedIndexPage
@@ -207,6 +200,32 @@ export default function EntitiesList() {
       </FilterPanel>}
       primaryAction={canCreate ? { label: 'Nouvelle entité', onClick: () => navigate('/entities/create') } : null}
       trailingActions={[{ id: 'refresh', label: 'Actualiser', variant: 'default', onClick: fetchEntities }]}
+      selectionActions={[
+        {
+          id: 'edit-selected',
+          label: 'Modifier',
+          disabled: (selected) => selected.length !== 1 || !canWrite,
+          onClick: ({ selectedRows }) => selectedRows.length === 1 && navigate(`/entities/${selectedRows[0].id}`),
+        },
+        {
+          id: 'duplicate-selected',
+          label: 'Dupliquer',
+          disabled: (selected) => selected.length !== 1 || !canCreate,
+          onClick: ({ selectedRows }) => selectedRows.length === 1 && navigate('/entities/create', { state: { duplicateEntity: selectedRows[0] } }),
+        },
+        {
+          id: 'delete-selected',
+          label: 'Supprimer',
+          variant: 'danger',
+          disabled: (selected) => !selected.length || !canDelete,
+          onClick: async ({ selectedRows, clearSelection }) => {
+            if (!selectedRows.length || !window.confirm(`Supprimer ${selectedRows.length} entité(s) sélectionnée(s) ?`)) return;
+            await Promise.all(selectedRows.map((entity) => apiClient.delete(`/entites/${entity.id}/`)));
+            clearSelection();
+            await fetchEntities();
+          },
+        },
+      ]}
       onRowOpen={(entity) => navigate(`/entities/${entity.id}`)}
       pageSizeOptions={[15, 25, 50, 100]}
       defaultVisibleColumnIds={columns.map((column) => column.id)}

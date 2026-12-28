@@ -591,10 +591,10 @@ export function EntityForm({
     return (
       <div className="space-y-4">
         {configuredForm.groups.map((group) => (
-          <section key={group.title} className="border border-gray-300 p-3">
-            <h2 className="bg-gray-100 -m-3 mb-3 px-3 py-1.5 text-xs font-medium border-b border-gray-300">
-              {group.title}
-            </h2>
+          <section key={group.title} className="somane-form-section somane-form-section--metadata">
+            <header className="somane-form-section__header">
+              <h3 className="somane-form-section__title">{group.title}</h3>
+            </header>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {group.fields.map(renderConfiguredField)}
             </div>
@@ -606,10 +606,10 @@ export function EntityForm({
 
   return (
     <div className="space-y-4">
-      <div className="border border-gray-300 p-3">
-        <div className="bg-gray-100 -m-3 mb-3 px-3 py-1.5 text-xs font-medium border-b border-gray-300">
-          Identite
-        </div>
+      <section className="somane-form-section somane-form-section--metadata">
+        <header className="somane-form-section__header">
+          <h3 className="somane-form-section__title">Identité</h3>
+        </header>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="space-y-2">
           <FormField label="Raison sociale" required error={fieldErrors.raison_sociale}>
@@ -665,12 +665,12 @@ export function EntityForm({
           </FormField>
           </div>
         </div>
-      </div>
+      </section>
 
-      <div className="border border-gray-300 p-3">
-        <div className="bg-gray-100 -m-3 mb-3 px-3 py-1.5 text-xs font-medium border-b border-gray-300">
-          Contact
-        </div>
+      <section className="somane-form-section somane-form-section--metadata">
+        <header className="somane-form-section__header">
+          <h3 className="somane-form-section__title">Contact</h3>
+        </header>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="space-y-2">
           <FormField label="Email" required error={fieldErrors.email}>
@@ -691,12 +691,12 @@ export function EntityForm({
           </FormField>
           </div>
         </div>
-      </div>
+      </section>
 
-      <div className="border border-gray-300 p-3">
-        <div className="bg-gray-100 -m-3 mb-3 px-3 py-1.5 text-xs font-medium border-b border-gray-300">
-          Localisation
-        </div>
+      <section className="somane-form-section somane-form-section--metadata">
+        <header className="somane-form-section__header">
+          <h3 className="somane-form-section__title">Localisation</h3>
+        </header>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="space-y-2">
           <FormField label="Pays">
@@ -763,12 +763,12 @@ export function EntityForm({
           </FormField>
           </div>
         </div>
-      </div>
+      </section>
 
-      <div className="border border-gray-300 p-3">
-        <div className="bg-gray-100 -m-3 mb-3 px-3 py-1.5 text-xs font-medium border-b border-gray-300">
-          Fiscal et juridique
-        </div>
+      <section className="somane-form-section somane-form-section--metadata">
+        <header className="somane-form-section__header">
+          <h3 className="somane-form-section__title">Fiscal et juridique</h3>
+        </header>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="space-y-2">
           <FormField label="Numero fiscal">
@@ -805,7 +805,7 @@ export function EntityForm({
           </FormField>
           </div>
         </div>
-      </div>
+      </section>
     </div>
   );
 }

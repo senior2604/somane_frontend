@@ -3,6 +3,9 @@ import { apiClient } from '../../services/apiClient';
 import MetadataFieldDisplay from '../../components/MetadataFieldDisplay';
 import MetadataFieldInput from '../../components/MetadataFieldInput';
 import RecordTraceabilityPanel from '../../components/RecordTraceabilityPanel';
+import CoreRecordDetailModal from '../../components/CoreRecordDetailModal';
+import CoreSelectionBar from '../../components/CoreSelectionBar';
+import CoreToolbarPortal from '../../components/CoreToolbarPortal';
 import SomaneSelect from '../../components/SomaneSelect';
 import { useUi } from '../../context/UiContext';
 import {
@@ -10,6 +13,7 @@ import {
   getConfiguredModelView,
 } from '../../services/metadataViews';
 import useRouteBootstrap from '../../hooks/useRouteBootstrap';
+import useDirtyFormState from '../../hooks/useDirtyFormState';
 export default function DevisesPage() {
   const { data: routeData, consume: consumeRouteData } = useRouteBootstrap(['currencies']);
   const { configuration } = useUi();
@@ -30,6 +34,8 @@ export default function DevisesPage() {
   const [error, setError] = useState(() => routeData?.coreDataError || null);
   const [showForm, setShowForm] = useState(false);
   const [editingDevise, setEditingDevise] = useState(null);
+  const [viewingDevise, setViewingDevise] = useState(null);
+  const [selectedRows, setSelectedRows] = useState([]);
   
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage, setItemsPerPage] = useState(10);
@@ -181,6 +187,7 @@ export default function DevisesPage() {
 
   // Gestion des actions
   const handleNewDevise = () => {
+    setSelectedRows([]);
     setEditingDevise(null);
     setShowForm(true);
   };
@@ -188,6 +195,45 @@ export default function DevisesPage() {
   const handleEdit = (devise) => {
     setEditingDevise(devise);
     setShowForm(true);
+  };
+
+  const toggleSelected = (id) => {
+    setSelectedRows((current) => current.includes(id)
+      ? current.filter((selectedId) => selectedId !== id)
+      : [...current, id]);
+  };
+
+  const selectVisible = () => {
+    const visibleIds = currentDevises.map((devise) => devise.id);
+    setSelectedRows((current) => visibleIds.every((id) => current.includes(id))
+      ? current.filter((id) => !visibleIds.includes(id))
+      : [...new Set([...current, ...visibleIds])]);
+  };
+
+  const selectedDevise = devises.find((devise) => String(devise.id) === String(selectedRows[0]));
+
+  const handleDuplicateSelected = () => {
+    if (selectedRows.length !== 1 || !selectedDevise) return;
+    setEditingDevise({
+      ...selectedDevise,
+      id: undefined,
+      _duplicate: true,
+      code: '',
+      nom: `${selectedDevise.nom || 'Devise'} (copie)`,
+    });
+    setShowForm(true);
+  };
+
+  const handleDeleteSelected = async () => {
+    const selected = devises.filter((devise) => selectedRows.some((id) => String(id) === String(devise.id)));
+    if (!selected.length || !window.confirm(`Supprimer ${selected.length} devise(s) sélectionnée(s) ?`)) return;
+    try {
+      await Promise.all(selected.map((devise) => apiClient.delete(`/devises/${devise.id}/`)));
+      setSelectedRows([]);
+      await fetchDevises();
+    } catch (err) {
+      setError(err?.response?.data?.detail || err.message || 'Erreur lors de la suppression');
+    }
   };
 
   const handleDelete = async (devise) => {
@@ -231,6 +277,7 @@ export default function DevisesPage() {
   const handleFormSuccess = () => {
     setShowForm(false);
     setEditingDevise(null);
+    setSelectedRows([]);
     fetchDevises();
   };
 
@@ -250,8 +297,9 @@ export default function DevisesPage() {
   }
 
   return (
-    <div className="p-6">
-      <div className="flex justify-between items-center mb-6">
+    <div className="somane-core-page min-h-full bg-gray-50 p-2 md:p-3">
+      <CoreToolbarPortal>
+      <div className="somane-core-custom-toolbar flex justify-between items-center mb-6">
         <div>
           <h1 className="text-2xl font-bold text-gray-800">Gestion des Devises</h1>
           <p className="text-gray-600 mt-1">
@@ -280,6 +328,7 @@ export default function DevisesPage() {
           </button>
         </div>
       </div>
+      </CoreToolbarPortal>
 
       {/* Message d'erreur */}
       {error && (
@@ -361,20 +410,32 @@ export default function DevisesPage() {
         </div>
       </div>
 
+      {selectedRows.length > 0 && (
+        <CoreSelectionBar
+          count={selectedRows.length}
+          summaryLabel="devise(s)"
+          onView={() => selectedRows.length === 1 && setViewingDevise(selectedDevise)}
+          onEdit={() => selectedRows.length === 1 && handleEdit(selectedDevise)}
+          onDuplicate={handleDuplicateSelected}
+          onDelete={handleDeleteSelected}
+          onClear={() => setSelectedRows([])}
+        />
+      )}
+
       {/* Tableau */}
       <div className="bg-white rounded-lg shadow-sm border border-gray-300 overflow-hidden">
         <div className="overflow-x-auto">
           <table className="min-w-full border-collapse">
             <thead>
               <tr className="bg-gray-50 border-b border-gray-300">
+                <th className="w-10 px-3 py-4 text-center">
+                  <input type="checkbox" checked={currentDevises.length > 0 && currentDevises.every((devise) => selectedRows.includes(devise.id))} onChange={selectVisible} aria-label="Sélectionner les devises affichées" />
+                </th>
                 {columns.map((column) => (
                   <th key={column.id} className="px-6 py-4 text-left text-sm font-semibold text-gray-700 border-r border-gray-300">
                     {column.label}
                   </th>
                 ))}
-                <th className="px-6 py-4 text-left text-sm font-semibold text-gray-700">
-                  Actions
-                </th>
               </tr>
             </thead>
             <tbody>
@@ -388,42 +449,24 @@ export default function DevisesPage() {
                 currentDevises.map((devise, index) => (
                   <tr 
                     key={devise.id} 
-                    className={`${
-                      index % 2 === 0 ? 'bg-white' : 'bg-gray-50'
-                    } hover:bg-gray-100 transition-colors border-b border-gray-300`}
+                    onClick={() => toggleSelected(devise.id)}
+                    aria-selected={selectedRows.includes(devise.id)}
+                    className={`${selectedRows.includes(devise.id) ? 'bg-violet-50' : index % 2 === 0 ? 'bg-white' : 'bg-gray-50'} cursor-pointer hover:bg-gray-100 transition-colors border-b border-gray-300`}
                   >
+                    <td className="w-10 px-3 py-4 text-center" onClick={(event) => event.stopPropagation()}>
+                      <input type="checkbox" checked={selectedRows.includes(devise.id)} onChange={() => toggleSelected(devise.id)} aria-label={`Sélectionner ${devise.code} ${devise.nom}`} />
+                    </td>
                     {columns.map((column) => {
                       const value = column.value(devise);
                       return (
-                        <td key={`${devise.id}-${column.id}`} className="px-6 py-4 text-sm text-gray-600 border-r border-gray-300">
+                        <td key={`${devise.id}-${column.id}`} className="px-6 py-4 text-sm text-gray-600 border-r border-gray-300" onClick={column.id === 'actif' ? (event) => event.stopPropagation() : undefined}>
                           {column.metadataField?.widget
                             ? <MetadataFieldDisplay value={value} field={column.metadataField} record={devise} />
                             : column.render ? column.render(devise) : value}
                         </td>
                       );
                     })}
-                    <td className="px-6 py-4">
-                      <div className="flex space-x-3">
-                        <button 
-                          onClick={() => handleEdit(devise)}
-                          className="text-blue-600 hover:text-blue-800 text-sm font-medium transition-colors flex items-center gap-1"
-                        >
-                          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
-                          </svg>
-                          Éditer
-                        </button>
-                        <button 
-                          onClick={() => handleDelete(devise)}
-                          className="text-red-600 hover:text-red-800 text-sm font-medium transition-colors flex items-center gap-1"
-                        >
-                          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                          </svg>
-                          Supprimer
-                        </button>
-                      </div>
-                    </td>
+
                   </tr>
                 ))
               )}
@@ -521,6 +564,7 @@ export default function DevisesPage() {
       {showForm && (
         <DeviseFormModal
           devise={editingDevise}
+          isDuplicate={Boolean(editingDevise?._duplicate)}
           devisesCourantes={devisesCourantes}
           configuredView={configuredForm}
           onClose={() => {
@@ -530,19 +574,35 @@ export default function DevisesPage() {
           onSuccess={handleFormSuccess}
         />
       )}
+      {viewingDevise && (
+        <CoreRecordDetailModal
+          title={`Devise ${viewingDevise.code || ''}`}
+          onClose={() => setViewingDevise(null)}
+          fields={[
+            { label: 'Code', value: viewingDevise.code },
+            { label: 'Nom', value: viewingDevise.nom },
+            { label: 'Symbole', value: viewingDevise.symbole },
+            { label: 'Arrondi', value: viewingDevise.arrondi },
+            { label: 'Statut', value: viewingDevise.actif ? 'Active' : 'Inactive' },
+          ]}
+        />
+      )}
     </div>
   );
 }
 
 // Composant Modal pour le formulaire des devises
-function DeviseFormModal({ devise, devisesCourantes, configuredView, onClose, onSuccess }) {
-  const [formData, setFormData] = useState({
+function DeviseFormModal({ devise, isDuplicate = false, devisesCourantes, configuredView, onClose, onSuccess }) {
+  const initialFormData = {
     code: devise?.code || '',
     nom: devise?.nom || '',
     symbole: devise?.symbole || '',
     arrondi: devise?.arrondi || 1,
     actif: devise?.actif !== undefined ? devise.actif : true
-  });
+  };
+  const [formData, setFormData] = useDirtyFormState(initialFormData);
+  const isEditing = Boolean(devise?.id && !isDuplicate);
+  const hasFormChanges = JSON.stringify(formData) !== JSON.stringify(initialFormData);
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -619,7 +679,7 @@ function DeviseFormModal({ devise, devisesCourantes, configuredView, onClose, on
 
   // Quand le code change, mettre à jour automatiquement le nom et le symbole si la devise existe dans la liste
   useEffect(() => {
-    if (modeSelection === 'liste' && formData.code) {
+    if (!isEditing && modeSelection === 'liste' && formData.code) {
       const deviseTrouvee = devisesCourantes.find(d => d.code === formData.code);
       if (deviseTrouvee) {
         setFormData(prev => ({
@@ -629,7 +689,7 @@ function DeviseFormModal({ devise, devisesCourantes, configuredView, onClose, on
         }));
       }
     }
-  }, [formData.code, modeSelection, devisesCourantes]);
+  }, [formData.code, isEditing, modeSelection, devisesCourantes]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -653,11 +713,11 @@ function DeviseFormModal({ devise, devisesCourantes, configuredView, onClose, on
     }
 
     try {
-      const url = devise 
+      const url = isEditing
         ? `/devises/${devise.id}/`
         : `/devises/`;
       
-      const method = devise ? 'PUT' : 'POST';
+      const method = isEditing ? 'PUT' : 'POST';
 
       await apiClient.request(url, {
         method: method,
@@ -694,9 +754,9 @@ function DeviseFormModal({ devise, devisesCourantes, configuredView, onClose, on
       <div className="bg-white rounded-lg w-full max-w-2xl max-h-[90vh] overflow-y-auto somane-modal-surface">
         <div className="flex items-center justify-between gap-3 p-6 border-b border-gray-200">
           <h2 className="text-xl font-semibold text-gray-800">
-            {devise ? 'Modifier la devise' : 'Créer une nouvelle devise'}
+            {isDuplicate ? 'Dupliquer la devise' : isEditing ? 'Modifier la devise' : 'Créer une nouvelle devise'}
           </h2>
-          {devise && <RecordTraceabilityPanel model="devise" recordId={devise.id} />}
+          {isEditing && <RecordTraceabilityPanel model="devise" recordId={devise.id} />}
         </div>
         
         {error && (
@@ -712,7 +772,7 @@ function DeviseFormModal({ devise, devisesCourantes, configuredView, onClose, on
         
         <form onSubmit={handleSubmit} className="p-6 space-y-6">
           {/* Mode de sélection */}
-          {!devise && (
+          {!devise && !isDuplicate && (
             <div className="bg-gray-50 rounded-lg p-4 border border-gray-200">
               <h3 className="text-sm font-medium text-gray-700 mb-3">Mode de sélection</h3>
               <div className="flex space-x-4">
@@ -911,8 +971,8 @@ function DeviseFormModal({ devise, devisesCourantes, configuredView, onClose, on
             </button>
             <button
               type="submit"
-              disabled={loading}
-              className="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 transition-colors duration-200 flex items-center space-x-2"
+              disabled={loading || (isEditing && !hasFormChanges)}
+              className="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors duration-200 flex items-center space-x-2"
             >
               {loading && (
                 <svg className="animate-spin h-4 w-4 text-white" fill="none" viewBox="0 0 24 24">
@@ -920,7 +980,7 @@ function DeviseFormModal({ devise, devisesCourantes, configuredView, onClose, on
                   <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
                 </svg>
               )}
-              <span>{loading ? 'Sauvegarde...' : devise ? 'Mettre à jour' : 'Créer la devise'}</span>
+              <span>{loading ? 'Sauvegarde...' : isDuplicate ? 'Créer la copie' : isEditing ? 'Mettre à jour' : 'Créer la devise'}</span>
             </button>
           </div>
         </form>

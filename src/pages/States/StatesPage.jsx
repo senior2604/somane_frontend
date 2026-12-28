@@ -4,6 +4,10 @@ import MetadataFieldDisplay from '../../components/MetadataFieldDisplay';
 import { useUi } from '../../context/UiContext';
 import { applyConfiguredListColumns, getConfiguredModelView } from '../../services/metadataViews';
 import SomaneSelect from '../../components/SomaneSelect';
+import CoreSelectionBar from '../../components/CoreSelectionBar';
+import CoreToolbarPortal from '../../components/CoreToolbarPortal';
+import CoreRecordDetailModal from '../../components/CoreRecordDetailModal';
+import useDirtyFormState from '../../hooks/useDirtyFormState';
 import useRouteBootstrap from '../../hooks/useRouteBootstrap';
 
 export default function SubdivisionsPage() {
@@ -16,6 +20,8 @@ export default function SubdivisionsPage() {
   const [error, setError] = useState(() => routeData?.coreDataError || null);
   const [showForm, setShowForm] = useState(false);
   const [editingSubdivision, setEditingSubdivision] = useState(null);
+  const [viewingSubdivision, setViewingSubdivision] = useState(null);
+  const [selectedRows, setSelectedRows] = useState([]);
 
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage, setItemsPerPage] = useState(10);
@@ -118,6 +124,24 @@ export default function SubdivisionsPage() {
     }
   };
 
+  const selectedSubdivisions = subdivisions.filter((subdivision) => selectedRows.includes(subdivision.id));
+  const handleDuplicateSelected = () => {
+    if (selectedSubdivisions.length !== 1) return;
+    const source = selectedSubdivisions[0];
+    setEditingSubdivision({ ...source, id: undefined, code: '', nom: `${source.nom || 'Subdivision'} (copie)` });
+    setShowForm(true);
+  };
+  const handleDeleteSelected = async () => {
+    if (!selectedSubdivisions.length || !window.confirm(`Supprimer ${selectedSubdivisions.length} subdivision(s) sélectionnée(s) ?`)) return;
+    try {
+      await Promise.all(selectedSubdivisions.map((item) => apiClient.delete(`/subdivisions/${item.id}/`)));
+      setSelectedRows([]);
+      await fetchSubdivisions();
+    } catch (err) {
+      setError('Erreur lors de la suppression de la sélection');
+    }
+  };
+
   const handleFormSuccess = () => {
     setShowForm(false);
     setEditingSubdivision(null);
@@ -181,7 +205,8 @@ export default function SubdivisionsPage() {
 
   return (
     <div className="p-6">
-      <div className="flex justify-between items-center mb-6">
+      <CoreToolbarPortal>
+      <div className="somane-core-custom-toolbar flex justify-between items-center mb-6">
         <div>
           <h1 className="text-2xl font-bold text-gray-800">Gestion des Subdivisions</h1>
           <p className="text-gray-600 mt-1">
@@ -210,6 +235,7 @@ export default function SubdivisionsPage() {
           </button>
         </div>
       </div>
+      </CoreToolbarPortal>
 
       {/* Message d'erreur */}
       {error && (
@@ -318,25 +344,32 @@ export default function SubdivisionsPage() {
         </div>
       </div>
 
+      <CoreSelectionBar
+        count={selectedRows.length}
+        summaryLabel="subdivision(s)"
+        onView={() => selectedSubdivisions.length === 1 && setViewingSubdivision(selectedSubdivisions[0])}
+        onEdit={() => selectedSubdivisions.length === 1 && handleEdit(selectedSubdivisions[0])}
+        onDuplicate={handleDuplicateSelected}
+        onDelete={handleDeleteSelected}
+        onClear={() => setSelectedRows([])}
+      />
+
       {/* Tableau */}
       <div className="bg-white rounded-lg shadow-sm border border-gray-300 overflow-hidden">
         <div className="overflow-x-auto">
           <table className="min-w-full border-collapse">
             <thead>
               <tr className="bg-gray-50 border-b border-gray-300">
-                <th className="px-6 py-4 text-left text-sm font-semibold text-gray-700 border-r border-gray-300">
-                  ID
+                <th className="px-3 py-4 text-center text-sm font-semibold text-gray-700 border-r border-gray-300">
+                  <input type="checkbox" checked={currentSubdivisions.length > 0 && currentSubdivisions.every((item) => selectedRows.includes(item.id))} onChange={() => setSelectedRows((current) => currentSubdivisions.every((item) => current.includes(item.id)) ? current.filter((id) => !currentSubdivisions.some((item) => item.id === id)) : [...new Set([...current, ...currentSubdivisions.map((item) => item.id)])])} aria-label="Sélectionner les subdivisions affichées" />
                 </th>
                                 {columns.map((column) => <th key={column.id} className="px-6 py-4 text-left text-sm font-semibold text-gray-700 border-r border-gray-300">{column.label}</th>)}
-                <th className="px-6 py-4 text-left text-sm font-semibold text-gray-700">
-                  Actions
-                </th>
               </tr>
             </thead>
             <tbody>
               {currentSubdivisions.length === 0 ? (
                 <tr>
-                  <td colSpan={columns.length + 2} className="px-6 py-8 text-center text-gray-500 border-b border-gray-300">
+                  <td colSpan={columns.length + 1} className="px-6 py-8 text-center text-gray-500 border-b border-gray-300">
                     {subdivisions.length === 0 ? 'Aucune subdivision trouvée' : 'Aucun résultat pour votre recherche'}
                   </td>
                 </tr>
@@ -348,36 +381,14 @@ export default function SubdivisionsPage() {
                       index % 2 === 0 ? 'bg-white' : 'bg-gray-50'
                     } hover:bg-gray-100 transition-colors border-b border-gray-300`}
                   >
-                    <td className="px-6 py-4 text-sm text-gray-900 border-r border-gray-300 font-mono">
-                      {subdivision.id}
+                    <td className="px-3 py-4 text-center text-sm text-gray-900 border-r border-gray-300 font-mono">
+                      <input type="checkbox" checked={selectedRows.includes(subdivision.id)} onChange={() => setSelectedRows((current) => current.includes(subdivision.id) ? current.filter((id) => id !== subdivision.id) : [...current, subdivision.id])} aria-label={`Sélectionner ${subdivision.nom}`} />
                     </td>
                     {columns.map((column) => (
                       <td key={column.id} className="px-6 py-4 text-sm text-gray-700 border-r border-gray-300">
                         {renderConfiguredCell(column, subdivision)}
                       </td>
                     ))}
-                    <td className="px-6 py-4">
-                      <div className="flex space-x-3">
-                        <button
-                          onClick={() => handleEdit(subdivision)}
-                          className="text-blue-600 hover:text-blue-800 text-sm font-medium transition-colors flex items-center gap-1"
-                        >
-                          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
-                          </svg>
-                          Éditer
-                        </button>
-                        <button
-                          onClick={() => handleDelete(subdivision)}
-                          className="text-red-600 hover:text-red-800 text-sm font-medium transition-colors flex items-center gap-1"
-                        >
-                          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                          </svg>
-                          Supprimer
-                        </button>
-                      </div>
-                    </td>
                   </tr>
                 ))
               )}
@@ -483,13 +494,27 @@ export default function SubdivisionsPage() {
           onSuccess={handleFormSuccess}
         />
       )}
+      {viewingSubdivision && (
+        <CoreRecordDetailModal
+          title={`Subdivision ${viewingSubdivision.code || ''}`}
+          onClose={() => setViewingSubdivision(null)}
+          fields={[
+            { label: 'Code', value: viewingSubdivision.code },
+            { label: 'Nom', value: viewingSubdivision.nom },
+            { label: 'Type', value: viewingSubdivision.type_subdivision },
+            { label: 'Pays', value: viewingSubdivision.pays_nom || viewingSubdivision.pays?.nom_fr || viewingSubdivision.pays?.nom || pays.find((item) => String(item.id) === String(viewingSubdivision.pays))?.nom_fr },
+            { label: 'Latitude', value: viewingSubdivision.latitude },
+            { label: 'Longitude', value: viewingSubdivision.longitude },
+          ]}
+        />
+      )}
     </div>
   );
 }
 
 // Composant Modal pour le formulaire des subdivisions
 function SubdivisionFormModal({ subdivision, pays, onClose, onSuccess }) {
-  const [formData, setFormData] = useState({
+  const [formData, setFormData, hasFormChanges] = useDirtyFormState({
     code: subdivision?.code || '',
     nom: subdivision?.nom || '',
     type_subdivision: subdivision?.type_subdivision || 'region',
@@ -526,11 +551,11 @@ function SubdivisionFormModal({ subdivision, pays, onClose, onSuccess }) {
     }
 
     try {
-      const url = subdivision
+      const url = subdivision?.id
         ? `/subdivisions/${subdivision.id}/`
         : `/subdivisions/`;
 
-      const method = subdivision ? 'PUT' : 'POST';
+      const method = subdivision?.id ? 'PUT' : 'POST';
 
       await apiClient.request(url, {
         method: method,
@@ -722,7 +747,7 @@ function SubdivisionFormModal({ subdivision, pays, onClose, onSuccess }) {
             </button>
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || (subdivision?.id && !hasFormChanges)}
               className="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 transition-colors duration-200 flex items-center space-x-2"
             >
               {loading && (

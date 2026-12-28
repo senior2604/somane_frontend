@@ -28,6 +28,7 @@ export const partnersEntity = registerEntityDefinition({
     { name: 'telephone', label: 'Téléphone', type: 'phone', list: true },
     { name: 'email', label: 'E-mail', type: 'email', list: true, filter: true },
     { name: 'numero_fiscal', label: 'N° fiscal', type: 'text' },
+    { name: 'numero_compte_comptable', label: 'Compte comptable', type: 'text', list: true },
     { name: 'statut', label: 'Actif', type: 'boolean', list: true, filter: true, options: [
       { value: true, label: 'Actif' },
       { value: false, label: 'Inactif' },

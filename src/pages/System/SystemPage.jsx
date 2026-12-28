@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { apiClient } from '../../services/apiClient';
+import CoreToolbarPortal from '../../components/CoreToolbarPortal';
 import { 
   FiRefreshCw, 
   FiAlertCircle, 
@@ -226,7 +227,10 @@ export default function SystemPage() {
   return (
     <div className="p-4 bg-gradient-to-br from-gray-50 to-white min-h-screen">
       {/* Header avec gradient */}
-      <div className="mb-6">
+      <div className="mb-0">
+        <CoreToolbarPortal>
+        <div className="somane-core-custom-toolbar">
+        <h1 className="somane-core-toolbar-title">État du système</h1>
         <div className="flex items-center justify-between mb-3">
           
           <div className="flex items-center gap-2">
@@ -239,6 +243,8 @@ export default function SystemPage() {
             </button>
           </div>
         </div>
+        </div>
+        </CoreToolbarPortal>
       </div>
 
       {/* Message d'erreur principal */}
