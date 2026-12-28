@@ -543,7 +543,7 @@
     align-items: center;
     gap: 6px;
   }
-  .somane-list-title-row h1 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .somane-list-title-row h1 { flex: 1 1 auto; min-width: 0; overflow: visible; overflow-wrap: normal; text-overflow: clip; white-space: normal; line-height: 1.15; }
 
   .somane-list-toolbar .somane-list-search {
     justify-self: stretch;
@@ -1742,13 +1742,21 @@
   }
   .somane-list-table__header > th:hover { background: var(--somane-primary-light); color: var(--somane-primary); }
   .somane-list-table__header > th[data-numeric="true"] { text-align: end; }
+  .somane-list-table__header > th.somane-column--numeric { text-align: right !important; }
+  .somane-list-table__header > th.somane-column--numeric > button { justify-content: flex-end !important; }
+  .somane-list-table__header > th.somane-column--text { text-align: left !important; }
+  .somane-list-table__header > th.somane-column--date,
+  .somane-list-table__header > th.somane-column--status { text-align: center !important; }
+  .somane-list-table__header > th.somane-column--date > button,
+  .somane-list-table__header > th.somane-column--status > button { justify-content: center !important; }
   .somane-list-table__header > th[data-column-select],
   .somane-list-table__header > th[data-column-actions] { padding-inline: 4px; text-align: center; }
 
   .somane-list-table__heading {
     position: relative;
     box-sizing: border-box;
-    height: 44px;
+    height: auto;
+    min-height: 44px;
     border-inline-end: 1px solid var(--somane-border);
     cursor: pointer;
   }
@@ -1756,20 +1764,36 @@
     display: flex;
     width: 100%;
     min-width: 0;
-    height: 100%;
+    height: auto;
+    min-height: 44px;
     align-items: center;
     gap: 4px;
     overflow: hidden;
     box-sizing: border-box;
-    padding-inline-end: 16px;
+    padding: 5px 12px 5px 0;
     cursor: pointer;
     color: inherit;
     text-align: inherit;
   }
   .somane-list-table__heading > button:hover { color: var(--somane-primary); }
   .somane-list-table__heading > button:disabled { cursor: default; }
-  .somane-list-table__heading > button > span,
-  .somane-list-table__heading > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .somane-list-table__heading-label {
+    display: block;
+    flex: 1 1 auto;
+    min-width: 0;
+    max-height: 2.4em;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    text-overflow: clip;
+    white-space: normal;
+    line-height: 1.2;
+  }
+  .somane-list-table__heading-label > .inline-flex {
+    min-width: 0;
+    flex-wrap: wrap;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
   .somane-list-table__heading[data-numeric="true"] > button { justify-content: flex-end; }
   .somane-list-table__sort-icon { flex: 0 0 auto; color: var(--somane-primary); }
   .somane-list-table__sort-hint { flex: 0 0 auto; color: var(--somane-text-muted, var(--somane-text-secondary)); opacity: .72; transition: color var(--somane-transition-fast), opacity var(--somane-transition-fast); }
@@ -1824,6 +1848,11 @@
     transition: background-color var(--somane-transition-fast), color var(--somane-transition-fast);
   }
 
+  .somane-list-table__row--wrapped-content,
+  .somane-list-table__row--wrapped-content .somane-list-table__cell {
+    height: auto;
+  }
+
   .somane-list-table__row.is-striped { background: color-mix(in srgb, var(--somane-bg-subtle) 48%, var(--somane-bg-elevated)); }
   .somane-list-table__row:not(.is-selected):hover { background: color-mix(in srgb, var(--somane-primary-light) 58%, var(--somane-bg-elevated)); }
   .somane-list-table__row.is-selected { background: var(--somane-primary-light); color: var(--somane-text); }
@@ -1840,6 +1869,75 @@
     padding: 0 8px;
     vertical-align: middle;
     white-space: nowrap;
+  }
+  :is(th, td).somane-column--numeric {
+    text-align: right !important;
+    font-variant-numeric: tabular-nums;
+  }
+  :is(th, td).somane-column--text { text-align: left !important; }
+  :is(th, td).somane-column--date,
+  :is(th, td).somane-column--status { text-align: center !important; }
+  td.somane-column--status { overflow: hidden; }
+  .somane-list-table__cell.somane-column--numeric {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+  .somane-list-table__cell.somane-column--text { text-align: left; }
+  .somane-list-table__cell.somane-column--date,
+  .somane-list-table__cell.somane-column--status {
+    overflow: hidden;
+    text-align: center;
+  }
+  .somane-column-content--status {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .somane-list-table tbody .somane-list-table__cell > .somane-column-content--status {
+    width: 100%;
+    min-width: 0;
+    max-height: none;
+    overflow: hidden;
+    white-space: normal;
+    text-overflow: clip;
+  }
+  .somane-list-table .somane-column-content--status > * {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .somane-column--status .somane-status-badge {
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+  .somane-monetary {
+    display: inline-grid;
+    width: 100%;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: baseline;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+    white-space: nowrap;
+  }
+  .somane-monetary__integer { justify-self: end; }
+  .somane-monetary__fraction,
+  .somane-monetary__currency { justify-self: start; }
+
+  .somane-list-table__cell-content--wrap {
+    display: -webkit-box;
+    min-width: 0;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    white-space: normal;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-height: 1.25;
+  }
+
+  .somane-list-table__row--wrapped-content .somane-list-table__cell {
+    min-height: 44px;
+    padding-block: 6px;
   }
 
   .somane-list-group-row th {
@@ -1869,6 +1967,17 @@
     line-height: 20px;
     white-space: nowrap;
     text-overflow: ellipsis;
+  }
+  .somane-list-table tbody .somane-list-table__cell > .somane-list-table__cell-content--wrap {
+    display: -webkit-box;
+    max-height: 2.5em;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    line-height: 1.25;
+    text-overflow: clip;
+    white-space: normal;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
   }
 
   .somane-list-table tbody .somane-list-table__cell.somane-list-table__cell--entity-logo > div {
@@ -2482,8 +2591,8 @@
     .somane-list-search__input { min-width: 0; flex-basis: 100px; }
     .somane-list-search__selection,
     .somane-list-search__chip { max-width: min(42vw, 180px); }
-    .somane-list-header-left > .flex.min-w-0.flex-1 { overflow: hidden; }
-    .somane-list-header-left h1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .somane-list-header-left > .flex.min-w-0.flex-1 { overflow: visible; }
+    .somane-list-header-left h1 { overflow: visible; overflow-wrap: normal; text-overflow: clip; white-space: normal; }
 
     .somane-list-header-right {
       grid-column: 1;
@@ -2540,6 +2649,8 @@
   }
 
   .somane-list-pagination__label {
+    border: 0;
+    background: transparent;
     min-width: 0;
     max-width: 100%;
     flex: 0 1 auto;
@@ -2550,6 +2661,22 @@
     overflow-wrap: anywhere;
     text-align: center;
     white-space: normal;
+    cursor: text;
+  }
+  .somane-list-pagination__label:hover { color: var(--somane-primary); }
+  .somane-list-pagination__input {
+    box-sizing: border-box;
+    width: 108px;
+    min-width: 0;
+    height: 28px;
+    margin-inline: 2px;
+    border: 1px solid var(--somane-border-focus);
+    border-radius: var(--somane-radius-sm);
+    background: var(--somane-bg-elevated);
+    padding-inline: 6px;
+    color: var(--somane-text);
+    font-size: var(--somane-text-xs);
+    text-align: center;
   }
 
   .somane-list-pagination .somane-list-page-button {
@@ -3229,7 +3356,7 @@
   .somane-modal__header { position: relative; display: flex; min-height: 72px; align-items: center; justify-content: space-between; gap: 16px; border-bottom: 1px solid var(--somane-border); background: var(--somane-bg-elevated); padding: 16px 24px; }
   .somane-contextual-panel__heading { min-width: 0; }
   .somane-contextual-panel__heading h2,
-  .somane-modal__header h2 { margin: 0; overflow-wrap: anywhere; color: var(--somane-text); font-size: var(--somane-text-lg); font-weight: var(--somane-weight-semibold); line-height: var(--somane-leading-tight); }
+  .somane-modal__header h2 { margin: 0; overflow-wrap: anywhere; color: var(--somane-text); font-size: calc(var(--somane-text-lg) * var(--somane-title-scale, 1)); font-weight: var(--somane-weight-semibold); line-height: var(--somane-leading-tight); }
   .somane-contextual-panel__heading p,
   .somane-modal__header p { margin: 4px 0 0; color: var(--somane-text-secondary); font-size: var(--somane-text-sm); line-height: var(--somane-leading-normal); }
   .somane-contextual-panel__close,
@@ -3253,7 +3380,9 @@
   .somane-contextual-panel__spinner { width: 14px; height: 14px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: somane-contextual-spin 700ms linear infinite; }
   .somane-related-record-link { display: grid; width: 100%; min-width: 0; gap: 2px; border: 0; background: transparent; padding: 0; color: inherit; text-align: start; cursor: pointer; }
   .somane-related-record-link__name,
-  .somane-related-record-link__detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .somane-related-record-link__detail { min-width: 0; overflow: hidden; overflow-wrap: anywhere; white-space: normal; }
+  .somane-related-record-link__name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  .somane-related-record-link__detail { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; }
   .somane-related-record-link__name { color: var(--somane-text); font-size: var(--somane-text-xs); font-weight: var(--somane-weight-medium); }
   .somane-related-record-link__detail { color: var(--somane-text-muted); font-size: 10px; }
   .somane-related-record-link:hover .somane-related-record-link__name { color: var(--somane-primary); text-decoration: underline; text-underline-offset: 2px; }
@@ -3381,10 +3510,21 @@
   .somane-nav-menu__item.is-active { background: var(--somane-primary-light); color: var(--somane-primary-dark); }
   .somane-page-header-band { min-width: 0; color: var(--somane-text); }
   .somane-page-header-row { min-width: 0; }
-  .somane-list-header-left { overflow: hidden; }
-  .somane-list-header-left h1,
-  .somane-page-header-row > :first-child h1,
-  .somane-page-header-row > :first-child > div h1 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .somane-list-header-left { overflow: visible; }
+  .somane-list-header-left h1 {
+    min-width: 0;
+    overflow: visible;
+    overflow-wrap: normal;
+    text-overflow: clip;
+    white-space: normal;
+  }
+  html[data-theme] .somane-list-header-left h1 {
+    font-size: clamp(
+      calc(1.1rem * var(--somane-title-scale, 1)),
+      calc(1.3rem * var(--somane-title-scale, 1)),
+      calc(1.5rem * var(--somane-title-scale, 1))
+    );
+  }
   .somane-form-base-actions { min-width: 0; }
   .somane-form-base-actions > button { flex: 0 0 auto; }
 
@@ -3733,7 +3873,7 @@
   .somane-document-layout__choices { display: flex; min-width: 0; flex-wrap: wrap; align-items: flex-start; gap: 6px; }
   .somane-document-layout__choice { min-height: 32px; border: 1px solid var(--somane-border); border-radius: var(--somane-radius-sm); background: var(--somane-bg-elevated); padding: 5px 7px; color: var(--somane-text); font-size: var(--somane-text-xs); }
   .somane-document-layout__choice[aria-pressed="true"] { border-color: var(--somane-primary); background: var(--somane-primary-light); color: var(--somane-primary-dark); }
-  .somane-document-layout__field-row { display: grid; min-width: 0; grid-template-columns: minmax(100px, .34fr) minmax(0, 1fr); align-items: center; gap: 12px; color: var(--somane-text-secondary); font-size: var(--somane-text-sm); }
+  .somane-document-layout__field-row { display: grid; min-width: 0; grid-template-columns: minmax(100px, .34fr) minmax(0, 1fr); align-items: center; gap: 12px; color: var(--somane-text-secondary); font-size: calc(var(--somane-text-sm) * var(--somane-label-scale, 1)); }
   .somane-document-layout__label { color: var(--somane-text); font-weight: var(--somane-weight-medium); }
   .somane-document-layout__field-row input,
   .somane-document-layout__field-row select,
@@ -3888,21 +4028,22 @@
   .somane-invoice-document--folder .somane-invoice-document__heading h1 { border-inline-start: 4px solid var(--somane-print-accent, #243f91); background: color-mix(in srgb, var(--somane-print-accent, #243f91) 9%, white); padding: 7px 10px; }
   .somane-invoice-document--folder .somane-invoice-document__lines th { border-bottom: 2px solid var(--somane-print-accent, #243f91); }
   .somane-invoice-document--soft { background: #fbfcfe; }
-  .somane-invoice-document--preview { box-sizing: border-box; height: 100%; min-height: 0; width: 100%; overflow: auto; border-top-width: 3px; padding: 0 24px 22px; font-size: 9px; }
+  .somane-invoice-document--preview { box-sizing: border-box; height: 100%; min-height: 0; width: 100%; overflow: auto; border-top-width: 3px; padding: 0 24px 22px; font-size: var(--somane-text-sm); }
   .somane-invoice-document--preview .somane-invoice-document__masthead { gap: 12px; padding: 18px 0 14px; }
   .somane-invoice-document--preview .somane-invoice-document__logo { max-width: 140px; max-height: 68px; }
-  .somane-invoice-document--preview .somane-invoice-document__heading h1 { font-size: 18px; }
-  .somane-invoice-document--preview .somane-invoice-document__heading { font-size: 9px; }
-  .somane-invoice-document--preview .somane-invoice-document__issuer-details { font-size: 7px; }
-  .somane-invoice-document--preview .somane-invoice-document__issuer-details strong { font-size: 9px; }
+  .somane-invoice-document--preview .somane-invoice-document__heading h1 { font-size: calc(var(--somane-text-xl) * var(--somane-title-scale, 1)); }
+  .somane-invoice-document--preview .somane-invoice-document__heading { font-size: var(--somane-text-xs); }
+  .somane-invoice-document--preview .somane-invoice-document__issuer-details { font-size: var(--somane-text-xs); }
+  .somane-invoice-document--preview .somane-invoice-document__issuer-details strong { font-size: var(--somane-text-sm); }
   .somane-invoice-document--preview .somane-invoice-document__parties { grid-template-columns: minmax(0, 1fr) minmax(0, .9fr); gap: 16px; padding: 16px 0; }
   .somane-invoice-document--preview .somane-invoice-document__facts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
-  .somane-invoice-document--preview .somane-invoice-document__facts dd { font-size: 9px; }
+  .somane-invoice-document--preview .somane-invoice-document__facts dd { font-size: var(--somane-text-xs); }
   .somane-invoice-document--preview .somane-invoice-document__lines th,
-  .somane-invoice-document--preview .somane-invoice-document__lines td { padding: 6px 5px; font-size: 8px; }
+  .somane-invoice-document--preview .somane-invoice-document__lines td { padding: 6px 5px; font-size: calc(var(--somane-text-xs) * var(--somane-table-scale, 1)); }
+  .somane-invoice-document--preview .somane-invoice-document__lines th { padding: 6px 5px; font-size: calc(var(--somane-text-xs) * var(--somane-table-scale, 1)); }
   .somane-invoice-document--preview .somane-invoice-document__summary { grid-template-columns: minmax(0, 1fr) minmax(0, .9fr); gap: 16px; margin-top: 16px; }
   .somane-invoice-document--preview .somane-invoice-document__footer { margin-top: 24px; }
-  .somane-invoice-document--preview .somane-invoice-document__signature { font-size: 7px; }
+  .somane-invoice-document--preview .somane-invoice-document__signature { font-size: var(--somane-text-xs); }
   .somane-invoice-document__loading { display: grid; min-height: 360px; place-items: center; color: var(--somane-text-secondary); }
   .somane-invoice-document__preview-count { margin: 10px 0 0; color: var(--somane-text-secondary); font-size: var(--somane-text-xs); text-align: center; }
   .somane-data-transfer { display: grid; min-width: 0; gap: var(--somane-space-4); }
@@ -4463,7 +4604,7 @@
       overflow: visible;
     }
     .somane-list-header-left > .flex.min-w-0.flex-1 { min-height: var(--somane-control-height); overflow: visible; }
-    .somane-list-header-left h1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .somane-list-header-left h1 { overflow: visible; overflow-wrap: anywhere; text-overflow: clip; white-space: normal; }
     .somane-list-toolbar .somane-page-header-row .somane-list-search,
     .somane-list-toolbar .somane-page-header-row .somane-list-search--has-chips {
       grid-column: 1;
@@ -4531,10 +4672,10 @@
 
   @media (min-width: 1025px) and (max-width: 1499px) {
     .somane-list-toolbar .somane-page-header-row.has-page-summary {
-      grid-template-columns: minmax(220px, .8fr) minmax(220px, .9fr) minmax(260px, 1fr) minmax(270px, .95fr);
+      grid-template-columns: minmax(320px, 1.2fr) minmax(200px, .8fr) minmax(240px, .95fr) minmax(270px, .95fr);
     }
     .somane-list-toolbar .somane-page-header-row.has-page-summary.has-search-chips {
-      grid-template-columns: minmax(200px, .7fr) minmax(200px, .8fr) minmax(240px, .95fr) minmax(270px, .95fr);
+      grid-template-columns: minmax(300px, 1.1fr) minmax(200px, .8fr) minmax(240px, .95fr) minmax(270px, .95fr);
     }
     .somane-list-toolbar .somane-page-header-row:not(.has-page-summary) { grid-template-columns: minmax(220px, .8fr) minmax(220px, .9fr) minmax(260px, 1fr) minmax(270px, .95fr); }
     .somane-list-toolbar .somane-page-header-row:not(.has-page-summary).has-search-chips { grid-template-columns: minmax(200px, .7fr) minmax(200px, .8fr) minmax(240px, .95fr) minmax(270px, .95fr); }

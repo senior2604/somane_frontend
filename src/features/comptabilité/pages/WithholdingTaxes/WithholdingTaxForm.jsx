@@ -7,7 +7,7 @@ import {
   FiCheck,
   FiClock,
   FiCopy,
-  FiMoreVertical,
+  FiSettings,
   FiPlus,
   FiTrash2,
 } from 'react-icons/fi';
@@ -705,8 +705,8 @@ export default function WithholdingTaxForm({ mode = 'create' }) {
 
   const actionsMenu = (
     <div ref={actionsRef} className="relative">
-      <button type="button" onClick={() => setActionsOpen((open) => !open)} className="flex h-8 items-center gap-1 border border-gray-300 px-3 text-xs text-gray-700 transition-all hover:border-purple-500 hover:bg-purple-50 hover:text-purple-700">
-        <FiMoreVertical size={13} /> Actions
+      <button type="button" onClick={() => setActionsOpen((open) => !open)} aria-label="Actions" title="Actions" className="somane-form-actions-trigger flex h-8 items-center gap-1 border border-gray-300 px-3 text-xs text-gray-700 transition-all hover:border-purple-500 hover:bg-purple-50 hover:text-purple-700">
+        <FiSettings size={16} aria-hidden="true" />
       </button>
       {actionsOpen && (
         <div className="absolute right-0 top-9 z-[95] w-48 border border-gray-300 bg-white shadow-xl">
@@ -781,6 +781,7 @@ export default function WithholdingTaxForm({ mode = 'create' }) {
     <UnifiedFormPage
       title="Retenues à la source"
       recordLabel={recordId ? (form.name || 'Retenue') : (form.name || 'Nouvelle retenue')}
+      recordStatus={recordId ? (form.active === false ? 'inactive' : 'active') : 'new'}
       pageLabel={recordId ? 'Détail de la retenue' : 'Création d’une retenue'}
       mode={recordId ? 'show' : 'create'}
       fallbackPath="/comptabilite/withholding-taxes"

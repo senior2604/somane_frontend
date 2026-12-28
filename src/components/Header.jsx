@@ -119,7 +119,6 @@ const MODULES_CONFIG = [
           { label: "Référentiels comptables", path: "/comptabilite/frameworks" },
           { label: "Classes / Groupes", path: "/comptabilite/groups" },
           { label: "Types / Natures de comptes", path: "/comptabilite/types" },
-          { label: "Comptes comptables", path: "/comptabilite/accounts" },
           { label: "Import comptes", path: "/comptabilite/accounts/import" },
           { label: "Journaux", path: "/comptabilite/journaux" },
           { label: "Taxes", path: "/comptabilite/taux-fiscaux" },

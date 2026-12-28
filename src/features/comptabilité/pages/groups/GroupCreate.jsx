@@ -154,6 +154,7 @@ export default function GroupCreate() {
     <UnifiedFormPage
       title="Classes / Groupes"
       recordLabel={recordLabel}
+      recordStatus="new"
       pageLabel="Création d’une classe comptable"
       mode="create"
       fallbackPath="/comptabilite/groups"

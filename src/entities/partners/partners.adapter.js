@@ -29,6 +29,7 @@ export function buildPartnerPayload(formData) {
     site_web: formData.site_web?.trim() || '',
     notes: formData.notes?.trim() || '',
     numero_fiscal: formData.numero_fiscal?.trim() || '',
+    numero_compte_comptable: formData.numero_compte_comptable?.trim() || '',
     vat: formData.vat?.trim() || '',
     registre_commerce: formData.registre_commerce?.trim() || '',
     securite_sociale: formData.securite_sociale?.trim() || '',
@@ -95,5 +96,29 @@ export const partnersAdapter = Object.freeze({
 export const partnersListQueryOptions = (entityId) => ({
   queryKey: [businessCacheKey('core.partners:list', entityId)],
   queryFn: () => partnersAdapter.list({ entityId }),
+  staleTime: 30_000,
+});
+
+export const partnerCreateUsersQueryOptions = (entityId) => ({
+  queryKey: [businessCacheKey('core.partners:unlinked-users', entityId)],
+  queryFn: () => partnersAdapter.listUnlinkedUsers(),
+  staleTime: 30_000,
+});
+
+export const partnerDetailQueryOptions = (entityId, id) => ({
+  queryKey: [businessCacheKey('core.partners:detail', entityId, { id })],
+  queryFn: () => partnersAdapter.get(id),
+  staleTime: 30_000,
+});
+
+export const partnerGroupsQueryOptions = (entityId) => ({
+  queryKey: [businessCacheKey('core.partners:groups', entityId)],
+  queryFn: async () => {
+    try {
+      return await partnersAdapter.listGroups();
+    } catch {
+      return [];
+    }
+  },
   staleTime: 30_000,
 });

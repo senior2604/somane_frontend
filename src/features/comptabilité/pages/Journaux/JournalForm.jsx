@@ -2127,10 +2127,11 @@ const handleSave = async (silent = false) => {
         <button
           type="button"
           onClick={() => setShowActionsMenu(previous => !previous)}
-          className="flex h-8 items-center gap-1 border border-gray-300 px-3 text-xs text-gray-700 transition-all duration-200 hover:scale-105 hover:bg-gray-50 hover:shadow-md active:scale-95"
+          aria-label="Actions"
+          title="Actions"
+          className="somane-form-actions-trigger flex h-8 items-center gap-1 border border-gray-300 px-3 text-xs text-gray-700 transition-all duration-200 hover:scale-105 hover:bg-gray-50 hover:shadow-md active:scale-95"
         >
-          <FiSettings size={12} />
-          <span>Actions</span>
+          <FiSettings size={16} aria-hidden="true" />
         </button>
       </Tooltip>
       {showActionsMenu && (
@@ -2206,6 +2207,7 @@ const handleSave = async (silent = false) => {
     <UnifiedFormPage
       title="Journal"
       recordLabel={journalDisplayName}
+      recordStatus={!journalRecord ? 'new' : storedDraftName ? 'draft' : (formData.active === false ? 'inactive' : 'active')}
       pageLabel={isShowMode ? 'Détail du journal' : 'Création du journal'}
       mode={mode}
       fallbackPath="/comptabilite/journaux"

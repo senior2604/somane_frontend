@@ -11,13 +11,11 @@ import {
   FiFileText,
   FiGrid,
   FiPackage,
-  FiRefreshCw,
   FiSearch,
   FiSettings,
   FiShoppingCart,
   FiTrendingUp,
   FiUsers,
-  FiZap,
 } from "react-icons/fi";
 
 import { useUi } from "../../context/UiContext";
@@ -222,7 +220,6 @@ export default function DashboardPage() {
     configuration,
     loading,
     error,
-    reload,
   } = useUi();
 
   const [search, setSearch] = useState("");
@@ -331,19 +328,7 @@ export default function DashboardPage() {
 
       <div className="mb-8 text-center">
 
-        <div className="mb-3 inline-flex items-center gap-3">
-
-          <div className="rounded-xl bg-gradient-to-r from-violet-500 to-purple-600 p-3 shadow-md">
-
-            <FiZap className="text-2xl text-white" />
-
-          </div>
-
-          <h1 className="text-3xl font-bold text-gray-800">
-            Modules ERP
-          </h1>
-
-        </div>
+        <h1 className="mb-3 text-3xl font-bold text-gray-800">Mes Modules</h1>
 
         <p className="text-gray-500">
           Accédez aux applications autorisées de votre système
@@ -352,44 +337,19 @@ export default function DashboardPage() {
       </div>
 
 
-      {/* Recherche et actualisation */}
-
-      <div className="mx-auto mb-10 flex max-w-xl items-center gap-2">
-
-        <label className="flex flex-1 items-center rounded-xl border border-gray-200 bg-white px-3 shadow-sm transition focus-within:border-violet-400 focus-within:ring-2 focus-within:ring-violet-100">
-
-          <FiSearch className="shrink-0 text-gray-400" />
-
+      {/* Recherche */}
+      <div className="mx-auto mb-10 w-full max-w-[var(--somane-list-search-max-width)]">
+        <label className="somane-list-search">
+          <FiSearch className="somane-list-search__icon" size={17} aria-hidden="true" />
           <input
             type="search"
+            aria-label="Rechercher une application ou une rubrique…"
             value={search}
-            onChange={(event) =>
-              setSearch(event.target.value)
-            }
+            onChange={(event) => setSearch(event.target.value)}
             placeholder="Rechercher une application ou une rubrique…"
-            className="w-full bg-transparent px-3 py-2.5 text-sm text-gray-700 outline-none placeholder:text-gray-400"
+            className="somane-list-search__input"
           />
-
         </label>
-
-
-        <button
-          type="button"
-          onClick={reload}
-          title="Actualiser les applications"
-          className="rounded-xl border border-gray-200 bg-white p-3 text-violet-600 shadow-sm transition hover:bg-violet-50"
-        >
-
-          <FiRefreshCw
-            className={
-              loading
-                ? "animate-spin"
-                : ""
-            }
-          />
-
-        </button>
-
       </div>
 
 

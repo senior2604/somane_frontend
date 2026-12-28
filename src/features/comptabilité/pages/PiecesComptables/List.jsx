@@ -11,6 +11,7 @@ import React, {
 import { useNavigate } from 'react-router-dom';
 import { FiBarChart2, FiCalendar, FiClock, FiCopy, FiDownload, FiGrid, FiPlus, FiPrinter, FiRotateCcw, FiTrash2, FiUpload } from 'react-icons/fi';
 import UnifiedIndexPage from '../../../../components/UnifiedIndexPage';
+import Monetary from '../../../../components/Monetary';
 import EntityCard from '../../../../components/entities/EntityCard';
 import DataToolsDropdown from '../../../../components/DataToolsDropdown';
 import MetadataFieldDisplay from '../../../../components/MetadataFieldDisplay';
@@ -21,6 +22,7 @@ import { useContextualPanel } from '../../../../context/ContextualPanelContext';
 import { useUi } from '../../../../context/UiContext';
 import { applyConfiguredListColumns, getConfiguredModelView } from '../../../../services/metadataViews';
 import { resolveIndexViewConfiguration } from '../../../../services/indexViewRegistry';
+import { formatCurrency } from '../../../../utils/format';
 import { partenairesService, piecesService } from '../../services';
 import { copyTextToClipboard } from '../../../../utils/copyTextToClipboard';
 import PiecesDataToolsPanel from './PiecesDataToolsPanel';
@@ -253,12 +255,6 @@ const loadRemainingPiecePages = async (entityId, pageCount, force = false) => {
   return pageResults.flat();
 };
 
-const formatAmount = (value) => {
-  const number = Number.parseFloat(value);
-  if (!Number.isFinite(number)) return '0';
-  return Math.round(number).toLocaleString('fr-FR');
-};
-
 const formatCompactAmount = (value) => new Intl.NumberFormat('fr-FR', {
   notation: 'compact',
   maximumFractionDigits: 1,
@@ -457,13 +453,6 @@ const getPartnerDisplay = (piece) => {
   return null;
 };
 
-const getCurrencyCode = (piece) => {
-  if (piece?.currency_detail?.code) return piece.currency_detail.code;
-  if (piece?.currency && typeof piece.currency === 'object') return piece.currency.code || 'XOF';
-  if (typeof piece?.currency === 'string') return piece.currency;
-  return 'XOF';
-};
-
 const StateBadge = ({ piece }) => {
   const state = normalizeMoveState(piece?.state);
   const config = {
@@ -584,9 +573,7 @@ const AmountDisplay = ({ value, currency, tone = 'default' }) => {
     total: 'text-red-700',
   };
   return (
-    <span className={`whitespace-nowrap text-xs font-medium ${tones[tone]}`}>
-      {formatAmount(value)} <span className="text-[10px] font-normal text-gray-400">{currency}</span>
-    </span>
+    <Monetary value={value} currency={currency} className={`whitespace-nowrap text-xs font-medium ${tones[tone]}`} />
   );
 };
 
@@ -601,11 +588,10 @@ const getEntityCurrencyCode = (entity, entityId) => {
   const cachedCurrency = currencyId
     ? referentialValueCache.get(businessCacheKey('pieces:referentials', entityId))?.currenciesMap?.[String(currencyId)]
     : null;
-  return entityCurrency?.code
-    || entityCurrency?.symbole
-    || cachedCurrency?.code
-    || cachedCurrency?.symbole
-    || 'XOF';
+  const rawEntityCurrency = typeof entity?.devise === 'string' ? entity.devise
+    : (typeof entity?.currency === 'string' ? entity.currency : null);
+  const code = entityCurrency?.code || cachedCurrency?.code || rawEntityCurrency;
+  return /^[A-Z]{3}$/i.test(String(code || '')) ? String(code).toUpperCase() : 'XOF';
 };
 
 const buildReferentialData = (partnersResponse, journalsResponse, currenciesResponse, taxesResponse) => {
@@ -939,7 +925,7 @@ export default function PiecesComptablesList() {
       id,
       label,
       value: `${formatCompactAmount(totals[field])} ${systemCurrency}`,
-      title: `${formatAmount(totals[field])} ${systemCurrency}`,
+      title: formatCurrency(totals[field], { currency: systemCurrency }),
     }));
   }, [activeEntity, entityId, filteredPieces]);
 
@@ -1071,7 +1057,8 @@ export default function PiecesComptablesList() {
           </span>
         </span>
       ),
-      minWidth: 112,
+      minWidth: 200,
+      resizeMinWidth: 144,
       value: (piece) => getPieceDateByMode(piece, dateDisplayMode),
       sortValue: (piece) => getPieceDateByMode(piece, dateDisplayMode),
       render: (_, piece) => (configuredDateField?.display_widget || configuredDateField?.widget)
@@ -1081,7 +1068,8 @@ export default function PiecesComptablesList() {
     {
       id: 'numero',
       label: 'N° Pièce',
-      minWidth: 120,
+      minWidth: 100,
+      resizeMinWidth: 96,
       value: (piece) => piece.name || '',
       render: (_, piece) => (
         <div className="min-w-0 leading-tight" title={piece.name || '—'}>
@@ -1102,10 +1090,11 @@ export default function PiecesComptablesList() {
     {
       id: 'journal_name',
       label: 'Nom du journal',
-      minWidth: 120,
+      minWidth: 160,
+      wrapContent: true,
       value: getJournalName,
       render: (_, piece) => (
-        <span className="block truncate text-xs" title={getJournalName(piece)}>
+        <span className="block text-xs" title={getJournalName(piece)}>
           {getJournalName(piece)}
         </span>
       ),
@@ -1113,7 +1102,7 @@ export default function PiecesComptablesList() {
     {
       id: 'journal_prefix',
       label: 'Préfixe',
-      minWidth: 70,
+      minWidth: 90,
       value: getJournalCode,
       render: (_, piece) => (
         <span className="whitespace-nowrap font-mono text-xs font-semibold text-gray-700">
@@ -1124,14 +1113,16 @@ export default function PiecesComptablesList() {
     {
       id: 'reference',
       label: 'Référence',
-      minWidth: 90,
+      minWidth: 130,
+      wrapContent: true,
       value: (piece) => piece.ref || '',
-      render: (_, piece) => <span className="block truncate text-xs" title={piece.ref || '—'}>{piece.ref || '—'}</span>,
+      render: (_, piece) => <span className="block text-xs" title={piece.ref || '—'}>{piece.ref || '—'}</span>,
     },
     {
       id: 'partenaire',
       label: 'Partenaire',
-      minWidth: 130,
+      minWidth: 160,
+      wrapContent: true,
       value: (piece) => getPartnerDisplay(piece)?.displayName || '',
       render: (_, piece) => {
         const partner = getPartnerDisplay(piece);
@@ -1157,41 +1148,41 @@ export default function PiecesComptablesList() {
     {
       id: 'montant_ht',
       label: 'HT',
-      minWidth: 105,
+      minWidth: 85,
       align: 'right',
       value: (piece) => piece.amount_untaxed || 0,
       sortValue: (piece) => Number(piece.amount_untaxed) || 0,
-      render: (_, piece) => <AmountDisplay value={piece.amount_untaxed} currency={getCurrencyCode(piece)} />,
+      render: (_, piece) => <AmountDisplay value={piece.amount_untaxed} currency={getEntityCurrencyCode(activeEntity, entityId)} />,
     },
     {
       id: 'montant_taxes',
       label: 'Taxes',
-      minWidth: 105,
+      minWidth: 85,
       align: 'right',
       value: (piece) => piece.amount_tax || 0,
       sortValue: (piece) => Number(piece.amount_tax) || 0,
-      render: (_, piece) => <AmountDisplay value={piece.amount_tax} currency={getCurrencyCode(piece)} tone="tax" />,
+      render: (_, piece) => <AmountDisplay value={piece.amount_tax} currency={getEntityCurrencyCode(activeEntity, entityId)} tone="tax" />,
     },
     {
       id: 'montant_ttc',
       label: 'TTC',
-      minWidth: 105,
+      minWidth: 85,
       align: 'right',
       value: (piece) => piece.amount_total || 0,
       sortValue: (piece) => Number(piece.amount_total) || 0,
-      render: (_, piece) => <AmountDisplay value={piece.amount_total} currency={getCurrencyCode(piece)} tone="total" />,
+      render: (_, piece) => <AmountDisplay value={piece.amount_total} currency={getEntityCurrencyCode(activeEntity, entityId)} tone="total" />,
     },
     {
       id: 'etat',
       label: 'État',
-      minWidth: 110,
+      minWidth: 80,
       value: (piece) => [normalizeMoveState(piece.state), ...(piece._business_statuses || getPieceBusinessStatuses(piece))].join(' '),
       render: (_, piece) => <StateBadge piece={piece} />,
     },
     {
       id: 'paiement',
       label: 'Paiement',
-      minWidth: 82,
+      minWidth: 106,
       value: (piece) => piece.payment_state || '',
       render: (_, piece) => <PaymentBadge state={piece.payment_state} />,
     },

@@ -2,6 +2,7 @@
 // VERSION 15.2 — CORRECTION TOTALE DES ERREURS JSX
 
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   FiPlus, FiTrash2, FiCheck, FiPaperclip, FiUpload,
@@ -20,8 +21,9 @@ import { copyTextToClipboard } from '../../../../utils/copyTextToClipboard';
 import { appendEditableRowOnTab } from '../../../../utils/appendEditableRowOnTab';
 import { PartnerQuickCreateForm } from '../../../../pages/Partners/PartnerShared';
 import PiecesDataToolsPanel from './PiecesDataToolsPanel';
-import { businessCacheKey, registerBusinessCacheClearer } from '../../../../services/businessCacheScope';
-import { accountBelongsToEntity } from './pieceFormOptions';
+import { businessCacheKey } from '../../../../services/businessCacheScope';
+import { shouldConfirmUnsavedChanges as canConfirmUnsavedChanges } from '../../../../utils/unsavedChanges';
+import { pieceFormOptionsQueryOptions } from './pieceFormData';
 
 // =============================================================================
 // IMPORT DU HELPER POUR LA LOGIQUE DYNAMIQUE
@@ -369,16 +371,6 @@ const DEFAULT_LINE_COLUMN_WIDTHS = {
   actions: 44,
 };
 
-// Cache module-level: it survives page unmounts while the React application
-// stays open. Large account and partner lists are therefore fetched once per
-// entity instead of again on every Create/Show navigation.
-const PIECE_REFERENCE_CACHE = new Map();
-const PIECE_REFERENCE_REQUESTS = new Map();
-registerBusinessCacheClearer(() => {
-  PIECE_REFERENCE_CACHE.clear();
-  PIECE_REFERENCE_REQUESTS.clear();
-});
-
 // =============================================================================
 // COMPOSANT PRINCIPAL
 // =============================================================================
@@ -387,17 +379,22 @@ export default function PieceForm({ mode = 'create' }) {
   const location = useLocation();
   const { id: routeId } = useParams();
   const { activeEntity } = useEntity();
+  const pieceOptionsQuery = useQuery({
+    ...pieceFormOptionsQueryOptions(activeEntity?.id),
+    enabled: Boolean(activeEntity?.id),
+  });
+  const initialPieceOptions = pieceOptionsQuery.data;
   const { preferences } = useAppearancePreferences();
   const { openContextualPanel } = useContextualPanel();
   const isShowMode = mode === 'show';
   const [loading, setLoading] = useState(false);
-  const [optionsLoaded, setOptionsLoaded] = useState(false);
-  const [journals, setJournals] = useState([]);
-  const [accounts, setAccounts] = useState([]);
-  const [partners, setPartners] = useState([]);
-  const [devises, setDevises] = useState([]);
-  const [taxes, setTaxes] = useState([]);
-  const [withholdingTaxes, setWithholdingTaxes] = useState([]);
+  const [optionsLoaded, setOptionsLoaded] = useState(() => Boolean(initialPieceOptions));
+  const [journals, setJournals] = useState(() => initialPieceOptions?.journals || []);
+  const [accounts, setAccounts] = useState(() => initialPieceOptions?.accounts || []);
+  const [partners, setPartners] = useState(() => initialPieceOptions?.partners || []);
+  const [devises, setDevises] = useState(() => initialPieceOptions?.devises || []);
+  const [taxes, setTaxes] = useState(() => initialPieceOptions?.taxes || []);
+  const [withholdingTaxes, setWithholdingTaxes] = useState(() => initialPieceOptions?.withholdingTaxes || []);
   const [taxRepartitionsCache, setTaxRepartitionsCache] = useState({});
   const [error, setError] = useState(null);
   const [success, setSuccess] = useState(null);
@@ -419,7 +416,7 @@ export default function PieceForm({ mode = 'create' }) {
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [attachmentsList, setAttachmentsList] = useState([]);
   const [uploadingFiles, setUploadingFiles] = useState(false);
-  const [fiscalPositions, setFiscalPositions] = useState([]);
+  const [fiscalPositions, setFiscalPositions] = useState(() => initialPieceOptions?.fiscalPositions || []);
   const [showTraceabilityPanel, setShowTraceabilityPanel] = useState(true);
   const [traceabilityLogs, setTraceabilityLogs] = useState([]);
   const [traceabilityLoading, setTraceabilityLoading] = useState(false);
@@ -450,7 +447,6 @@ export default function PieceForm({ mode = 'create' }) {
   const columnsMenuPopupRef = useRef(null);
   const returnedContextKeyRef = useRef('');
   const loadedPieceKeyRef = useRef('');
-  const optionsEntityRef = useRef('');
   const lineColumnResizeRef = useRef(null);
   const quickPartnerFormRef = useRef(null);
 
@@ -578,125 +574,31 @@ export default function PieceForm({ mode = 'create' }) {
     };
   }, [location.search, location.state]);
 
-  const loadOptions = useCallback(async () => {
-    if (!activeEntity) return;
-    const entityKey = businessCacheKey('piece-form-options', activeEntity.id);
-    const normalize = (data) => {
-      if (!data) return [];
-      if (Array.isArray(data)) return data;
-      if (Array.isArray(data.results)) return data.results;
-      return [];
-    };
-    const normalizeAccounts = (data) => normalize(data).filter((account) => (
-      accountBelongsToEntity(account, activeEntity.id)
-    ));
-    const applyCoreOptions = (core) => {
-      if (!core || optionsEntityRef.current !== entityKey) return;
-      setJournals(core.journals);
-      setAccounts(core.accounts);
-      setPartners(core.partners);
-      setOptionsLoaded(true);
-    };
-    const applySecondaryOptions = (secondary) => {
-      if (!secondary || optionsEntityRef.current !== entityKey) return;
-      setDevises(secondary.devises);
-      setTaxes(secondary.taxes);
-      setWithholdingTaxes(secondary.withholdingTaxes);
-      setFiscalPositions(secondary.fiscalPositions);
-      if (secondary.devises.length > 0) {
-        const defaultCurrency = secondary.devises.find(d => d.code === 'XOF') || secondary.devises[0];
-        setFormData(prev => prev.currency_id ? prev : ({
-          ...prev,
-          currency_id: defaultCurrency.id,
-          currency_label: `${defaultCurrency.code}${defaultCurrency.symbole ? ` (${defaultCurrency.symbole})` : ''}`,
-        }));
-      }
-    };
-
-    const cached = PIECE_REFERENCE_CACHE.get(entityKey);
-    if (cached?.core) {
-      applyCoreOptions(cached.core);
-      if (cached.secondary) {
-        applySecondaryOptions(cached.secondary);
-        return;
-      }
-    } else {
-      setOptionsLoaded(false);
-    }
-
-    try {
-      if (!cached?.core) {
-        const coreRequestKey = `${entityKey}:core`;
-        let coreRequest = PIECE_REFERENCE_REQUESTS.get(coreRequestKey);
-        if (!coreRequest) {
-          coreRequest = Promise.all([
-            piecesService.getJournals(activeEntity.id),
-            piecesService.getOperationalAccounts
-              ? piecesService.getOperationalAccounts(activeEntity.id)
-              : piecesService.getAccounts(activeEntity.id),
-            piecesService.getPartners(activeEntity.id),
-          ]).then(([journalsData, accountsData, partnersData]) => ({
-            journals: normalize(journalsData),
-            accounts: normalizeAccounts(accountsData),
-            partners: normalize(partnersData),
-          }));
-          PIECE_REFERENCE_REQUESTS.set(coreRequestKey, coreRequest);
-        }
-        const core = await coreRequest;
-        PIECE_REFERENCE_REQUESTS.delete(coreRequestKey);
-        PIECE_REFERENCE_CACHE.set(entityKey, {
-          ...(PIECE_REFERENCE_CACHE.get(entityKey) || {}),
-          core,
-        });
-        applyCoreOptions(core);
-      }
-
-      const currentCache = PIECE_REFERENCE_CACHE.get(entityKey);
-      if (currentCache?.secondary) {
-        applySecondaryOptions(currentCache.secondary);
-        return;
-      }
-
-      const secondaryRequestKey = `${entityKey}:secondary`;
-      let secondaryRequest = PIECE_REFERENCE_REQUESTS.get(secondaryRequestKey);
-      if (!secondaryRequest) {
-        secondaryRequest = Promise.all([
-          piecesService.getDevises(activeEntity.id),
-          piecesService.getTaxes?.(activeEntity.id) || Promise.resolve([]),
-          piecesService.getWithholdingTaxes?.(activeEntity.id) || Promise.resolve([]),
-          piecesService.getFiscalPositions?.(activeEntity.id) || Promise.resolve([]),
-        ]).then(([devisesData, taxesData, withholdingData, fiscalData]) => ({
-          devises: normalize(devisesData),
-          taxes: normalize(taxesData),
-          withholdingTaxes: normalize(withholdingData),
-          fiscalPositions: normalize(fiscalData),
-        }));
-        PIECE_REFERENCE_REQUESTS.set(secondaryRequestKey, secondaryRequest);
-      }
-      void secondaryRequest.then((secondary) => {
-        PIECE_REFERENCE_REQUESTS.delete(secondaryRequestKey);
-        PIECE_REFERENCE_CACHE.set(entityKey, {
-          ...(PIECE_REFERENCE_CACHE.get(entityKey) || {}),
-          secondary,
-        });
-        applySecondaryOptions(secondary);
-      }).catch(() => {
-        PIECE_REFERENCE_REQUESTS.delete(secondaryRequestKey);
-      });
-    } catch (err) {
-      PIECE_REFERENCE_REQUESTS.delete(`${entityKey}:core`);
-      setOptionsLoaded(true);
-      setError('Erreur chargement donnees');
-    }
-  }, [activeEntity]);
-
   useEffect(() => {
-    if (!activeEntity) return;
-    const entityKey = businessCacheKey('piece-form-options', activeEntity.id);
-    if (optionsEntityRef.current === entityKey) return;
-    optionsEntityRef.current = entityKey;
-    void loadOptions();
-  }, [activeEntity, optionsLoaded, loadOptions]);
+    if (pieceOptionsQuery.error) {
+      setOptionsLoaded(true);
+      setError(pieceOptionsQuery.error?.message || 'Erreur chargement donnees');
+      return;
+    }
+    const options = pieceOptionsQuery.data;
+    if (!options) return;
+    setJournals(options.journals);
+    setAccounts(options.accounts);
+    setPartners(options.partners);
+    setDevises(options.devises);
+    setTaxes(options.taxes);
+    setWithholdingTaxes(options.withholdingTaxes);
+    setFiscalPositions(options.fiscalPositions);
+    setOptionsLoaded(true);
+    if (options.devises.length > 0) {
+      const defaultCurrency = options.devises.find((item) => item.code === 'XOF') || options.devises[0];
+      setFormData((previous) => previous.currency_id ? previous : ({
+        ...previous,
+        currency_id: defaultCurrency.id,
+        currency_label: `${defaultCurrency.code}${defaultCurrency.symbole ? ` (${defaultCurrency.symbole})` : ''}`,
+      }));
+    }
+  }, [pieceOptionsQuery.data, pieceOptionsQuery.error]);
 
   useEffect(() => {
     const suppliedRecords = location.state?.recordNavigatorRecords;
@@ -2050,6 +1952,25 @@ export default function PieceForm({ mode = 'create' }) {
     return true;
   }, [getMissingRequiredFields]);
 
+  // An incomplete draft should be corrected first; only a complete draft can
+  // trigger the leave-and-save confirmation.
+  const shouldConfirmUnsavedChanges = canConfirmUnsavedChanges({
+    dirty: hasUnsavedChanges,
+    missingRequired: getMissingRequiredFields(),
+  });
+  const requestPieceExit = useCallback((target) => {
+    if (getMissingRequiredFields().length > 0) {
+      showMissingRequiredFields();
+      return;
+    }
+    if (hasUnsavedChanges) {
+      setPendingNavigatorTarget(target || { path: '/comptabilite/pieces' });
+      setShowConfirmDialog(true);
+      return;
+    }
+    navigate(target?.path || '/comptabilite/pieces', { state: target?.state });
+  }, [getMissingRequiredFields, hasUnsavedChanges, navigate, showMissingRequiredFields]);
+
   const isReadyForValidation = useCallback(() => {
     if (getMissingRequiredFields().length > 0) return false;
     return !formData.lines.some(line => (
@@ -2114,10 +2035,10 @@ export default function PieceForm({ mode = 'create' }) {
   }, [formData, activeEntity, accounts]);
 
   useEffect(() => {
-    const handleBeforeUnload = (e) => { if (hasUnsavedChanges) { e.preventDefault(); e.returnValue = ''; } };
+    const handleBeforeUnload = (e) => { if (shouldConfirmUnsavedChanges) { e.preventDefault(); e.returnValue = ''; } };
     window.addEventListener('beforeunload', handleBeforeUnload);
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
-  }, [hasUnsavedChanges]);
+  }, [shouldConfirmUnsavedChanges]);
 
   const handleSave = async (silent = false) => {
     if (!activeEntity) { setError('Vous devez sélectionner une entité'); return false; }
@@ -2686,7 +2607,8 @@ export default function PieceForm({ mode = 'create' }) {
       <UnifiedFormPage
         className="piece-print-root"
         title="Pièces comptables"
-        recordLabel={formData.name || (isDraft ? 'Brouillon' : 'Comptabilisée')}
+        recordLabel={formData.name || ''}
+        recordStatus={!pieceId ? 'new' : isDraft ? 'draft' : 'posted'}
         pageLabel={isShowMode ? 'Détail' : 'Création'}
         mode={isShowMode ? 'show' : 'create'}
         fallbackPath="/comptabilite/pieces"
@@ -2705,7 +2627,14 @@ export default function PieceForm({ mode = 'create' }) {
         saving={loading}
         saveDisabled={!isDraft}
         autoReturnAfterSave
-        hasUnsavedChanges={hasUnsavedChanges}
+        hasUnsavedChanges={shouldConfirmUnsavedChanges}
+        onExitWithoutPrompt={() => {
+          if (hasUnsavedChanges && getMissingRequiredFields().length > 0) {
+            showMissingRequiredFields();
+            return false;
+          }
+          return true;
+        }}
         exitSaveLabel="Enregistrer"
         rememberForm={false}
         feedback={feedback}
@@ -2725,12 +2654,7 @@ export default function PieceForm({ mode = 'create' }) {
               path: `/comptabilite/pieces/${record.id}`,
               state: { recordNavigatorRecords },
             };
-            if (hasUnsavedChanges) {
-              setPendingNavigatorTarget(target);
-              setShowConfirmDialog(true);
-            } else {
-              navigate(target.path, { state: target.state });
-            }
+            requestPieceExit(target);
           },
         } : undefined}
       >
@@ -2740,12 +2664,12 @@ export default function PieceForm({ mode = 'create' }) {
           <div className="flex items-start justify-between mb-2">
             <div className="flex items-start gap-3">
               <Tooltip text="Créer une nouvelle pièce">
-                <button onClick={() => { if (hasUnsavedChanges) setShowConfirmDialog(true); else navigate('/comptabilite/pieces/create'); }} className="h-12 px-4 bg-purple-600 text-white text-sm hover:bg-purple-700 transition-all flex items-center gap-1 font-medium">
+                <button onClick={() => requestPieceExit({ path: '/comptabilite/pieces/create' })} className="h-12 px-4 bg-purple-600 text-white text-sm hover:bg-purple-700 transition-all flex items-center gap-1 font-medium">
                   <FiPlus size={16} /><span>Nouveau</span>
                 </button>
               </Tooltip>
               <div className="flex flex-col h-12 justify-center">
-                <div className="text-lg font-bold text-gray-900 cursor-pointer hover:text-purple-600 transition-colors" onClick={() => { if (hasUnsavedChanges) setShowConfirmDialog(true); else navigate('/comptabilite/pieces'); }}>Pièces comptables</div>
+                <div className="text-lg font-bold text-gray-900 cursor-pointer hover:text-purple-600 transition-colors" onClick={() => requestPieceExit({ path: '/comptabilite/pieces' })}>Pièces comptables</div>
                 <span className={`px-2 py-0.5 text-xs font-medium w-fit ${isDraft ? 'bg-yellow-100 text-yellow-800' : 'bg-green-100 text-green-800'}`}>{isDraft ? 'Brouillon' : 'Comptabilisé'}</span>
               </div>
             </div>

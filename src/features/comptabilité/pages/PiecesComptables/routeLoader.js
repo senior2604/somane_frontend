@@ -6,9 +6,12 @@ import { queryClient } from '../../../../services/queryClient';
 import { bootstrapQueryOptions } from '../../../../services/bootstrapQuery';
 import { readEntryLinesIndexConfig } from '../../../../entities/accounting/backendIndexConfig';
 import { resolveDataPlan, resolveResourceDataPlan } from '../../../../services/resolveDataPlan';
-import { partnersListQueryOptions } from '../../../../entities/partners/partners.adapter';
+import { partnerCreateUsersQueryOptions, partnerDetailQueryOptions, partnerGroupsQueryOptions, partnersListQueryOptions } from '../../../../entities/partners/partners.adapter';
+import { recordTraceabilityQueryOptions } from '../../../../components/RecordTraceabilityPanel';
 import { loadPiecesIndexBootstrap } from './piecesIndexData';
 import { loadAccountsIndexBootstrap } from '../accounts/accountsIndexData';
+import { pieceFormOptionsQueryOptions } from './pieceFormData';
+import { accountFormInitialQueryOptions } from '../accounts/accountFormData';
 import { NavigationTimeoutError, runWithNavigationTimeout } from '../../../../services/navigationTimeout';
 import { redirect } from 'react-router-dom';
 
@@ -35,7 +38,7 @@ const readActiveEntityId = () => {
 };
 
 const fetchPaymentRows = async (entityId) => {
-  const result = await queryClient.ensureQueryData(resolveResourceDataPlan('accounting.payments', {
+  const result = await queryClient.fetchQuery(resolveResourceDataPlan('accounting.payments', {
     entityId,
     params: {
       company: entityId || undefined,
@@ -79,8 +82,19 @@ const loadPieceRouteData = async (pieceId) => {
 /** Charge les données de la destination demandée avant son affichage. */
 export async function loadAccountingRoute(pathname) {
   const pieceMatch = pathname.match(/^\/comptabilite\/pieces\/(\d+)(?:\/edit)?\/?$/);
+  const entity = getActiveEntity();
+  const entityId = entity?.id ?? entity;
+  if (/^\/comptabilite\/pieces\/create\/?$/.test(pathname) && entityId) {
+    await queryClient.fetchQuery(pieceFormOptionsQueryOptions(entityId));
+    return;
+  }
   if (pieceMatch) {
-    await loadPieceRouteData(pieceMatch[1]);
+    if (entityId) {
+      await Promise.all([
+        queryClient.fetchQuery(pieceFormOptionsQueryOptions(entityId)),
+        loadPieceRouteData(pieceMatch[1]),
+      ]);
+    }
     return;
   }
 
@@ -214,7 +228,7 @@ async function loadCoreListRoute(pathname, { request } = {}) {
         const [endpoint, params] = accountingRouteEndpoints[name];
         const resource = resourceByName[name];
         if (!resource) return apiClient.get(endpoint, { params, signal: request?.signal });
-        return queryClient.ensureQueryData(resolveResourceDataPlan(resource, { entityId, params }));
+        return queryClient.fetchQuery(resolveResourceDataPlan(resource, { entityId, params }));
       }));
       return {
         ...Object.fromEntries(names.map((name, index) => [name, responses[index]?.rows || normalizeRouteList(responses[index])])),
@@ -269,7 +283,7 @@ async function loadCoreListRoute(pathname, { request } = {}) {
         entityId,
         params: { page_size: 500, ordering: 'code' },
       });
-      const frameworks = (await queryClient.ensureQueryData(frameworksPlan)).rows;
+      const frameworks = (await queryClient.fetchQuery(frameworksPlan)).rows;
       const sessionKey = routePath.endsWith('/groups')
         ? 'group_list_selected_framework'
         : 'type_list_selected_framework';
@@ -287,7 +301,7 @@ async function loadCoreListRoute(pathname, { request } = {}) {
         entityId,
         params: { framework: frameworkId, page_size: 500 },
       });
-      const records = (await queryClient.ensureQueryData(typePlan)).rows;
+      const records = (await queryClient.fetchQuery(typePlan)).rows;
       return { frameworks, frameworkId: String(frameworkId), [key]: records };
     } catch (error) {
       if (request?.signal?.aborted) throw error;
@@ -320,7 +334,7 @@ async function loadCoreListRoute(pathname, { request } = {}) {
         entityId,
         params: { page_size: 500 },
       });
-      const frameworks = (await queryClient.ensureQueryData(frameworksPlan)).rows;
+      const frameworks = (await queryClient.fetchQuery(frameworksPlan)).rows;
       const url = new URL(request?.url || window.location.href);
       const storedFramework = readFrameworkSelection('plan_list_selected_framework', frameworks, entityId);
       const requestedFrameworkId = url.searchParams.get('framework') || storedFramework;
@@ -332,13 +346,49 @@ async function loadCoreListRoute(pathname, { request } = {}) {
         entityId,
         params: { framework: frameworkId },
       });
-      const planData = await queryClient.ensureQueryData(plan);
+      const planData = await queryClient.fetchQuery(plan);
       return { frameworks, frameworkId, plan: planData.summary };
     } catch (error) {
       if (request?.signal?.aborted) throw error;
       return { frameworks: [], frameworkId: '', plan: { groups: [], accounts: [] }, accountingDataError: error?.message || 'Impossible de charger le plan comptable.', navigationStatus: navigationErrorStatus(error) };
     }
   }
+}
+
+async function loadPartnerCreateRoute() {
+  const entity = getActiveEntity();
+  const entityId = String(entity?.id ?? entity ?? '');
+  await queryClient.fetchQuery(partnerCreateUsersQueryOptions(entityId));
+  return { companyId: entityId };
+}
+
+async function loadPartnerShowRoute(pathname) {
+  const match = pathname.match(/^\/(?:partners|comptabilite\/partenaires)\/(\d+)\/?$/);
+  if (!match) return;
+  const entity = getActiveEntity();
+  const entityId = String(entity?.id ?? entity ?? '');
+  const partnerId = match[1];
+  await Promise.all([
+    queryClient.fetchQuery(partnerDetailQueryOptions(entityId, partnerId)),
+    queryClient.fetchQuery(partnerGroupsQueryOptions(entityId)),
+    queryClient.fetchQuery(recordTraceabilityQueryOptions('partenaire', partnerId, entityId)),
+  ]);
+  return { companyId: entityId, partnerId };
+}
+
+async function loadAccountFormRoute(pathname) {
+  const match = pathname.match(/^\/comptabilite\/accounts\/(new|\d+)(?:\/edit)?\/?$/);
+  if (!match) return;
+  const entity = getActiveEntity();
+  const entityId = String(entity?.id ?? entity ?? '');
+  const id = match[1] === 'new' ? '' : match[1];
+  const mode = id ? 'show' : 'create';
+  const preferredFrameworkId = readFrameworkSelection('account_list_selected_framework', null, entityId);
+  await Promise.all([
+    queryClient.fetchQuery(accountFormInitialQueryOptions(entityId, id, mode, preferredFrameworkId)),
+    queryClient.fetchQuery(partnersListQueryOptions(entityId)),
+  ]);
+  return { companyId: entityId, accountId: id || null, accountFormMode: mode };
 }
 
 function normalizeRouteList(payload) {
@@ -360,7 +410,7 @@ async function prepareAccountingNavigation({ request }) {
     const entity = getActiveEntity();
     const entityId = String(entity?.id ?? entity ?? '');
     try {
-      await queryClient.ensureQueryData(partnersListQueryOptions(entityId));
+      await queryClient.fetchQuery(partnersListQueryOptions(entityId));
       return { pathname, companyId: entityId };
     } catch (error) {
       rethrowNavigationFailure(error, request);
@@ -373,13 +423,13 @@ async function prepareAccountingNavigation({ request }) {
     const entityId = String(entity?.id ?? entity ?? '');
     const moveIdFilter = new URL(request.url).searchParams.get('move_id') || '';
     try {
-      const bootstrap = await queryClient.ensureQueryData(bootstrapQueryOptions(entityId));
+      const bootstrap = await queryClient.fetchQuery(bootstrapQueryOptions(entityId));
       const { config, fieldMetadata, access } = readEntryLinesIndexConfig(bootstrap);
       const plan = resolveDataPlan(config, {
         entityId,
         params: { ...config.data.initial_params, move_id: moveIdFilter || undefined },
       });
-      await queryClient.ensureQueryData(plan);
+      await queryClient.fetchQuery(plan);
       return {
         pathname,
         search: new URL(request.url).search,
@@ -403,7 +453,7 @@ async function prepareAccountingNavigation({ request }) {
     const entityId = String(entity?.id ?? entity ?? '');
     try {
       const [bootstrap] = await Promise.all([
-        queryClient.ensureQueryData(bootstrapQueryOptions(entityId)),
+        queryClient.fetchQuery(bootstrapQueryOptions(entityId)),
         loadPiecesIndexBootstrap(entityId),
       ]);
       return { pathname, companyId: entityId, piecesIndexReady: true, uiBootstrapReady: Boolean(bootstrap) };
@@ -494,7 +544,15 @@ export function consumePieceRouteData(entityId, pieceId) {
 
 registerRouteLoader('/comptabilite/pieces/:id', loadAccountingRoute);
 registerRouteLoader('/comptabilite/pieces/:id/edit', loadAccountingRoute);
+registerRouteLoader('/comptabilite/pieces/create', loadAccountingRoute);
 registerRouteLoader('/comptabilite/paiements', loadAccountingRoute);
+registerRouteLoader('/partners/create', loadPartnerCreateRoute);
+registerRouteLoader('/comptabilite/partenaires/create', loadPartnerCreateRoute);
+registerRouteLoader('/partners/:id', loadPartnerShowRoute);
+registerRouteLoader('/comptabilite/partenaires/:id', loadPartnerShowRoute);
+registerRouteLoader('/comptabilite/accounts/new', loadAccountFormRoute);
+registerRouteLoader('/comptabilite/accounts/:id', loadAccountFormRoute);
+registerRouteLoader('/comptabilite/accounts/:id/edit', loadAccountFormRoute);
 registerRouteLoader('/entities', loadCoreListRoute);
 registerRouteLoader('/partners', loadCoreListRoute);
 registerRouteLoader('/comptabilite/partenaires', loadCoreListRoute);

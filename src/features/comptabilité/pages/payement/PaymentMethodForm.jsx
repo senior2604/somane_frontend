@@ -108,10 +108,11 @@ function ActionsMenu({
       <button
         type="button"
         onClick={() => setOpen((value) => !value)}
-        className="flex h-8 items-center gap-1 border border-gray-300 px-3 text-xs text-gray-700 transition-all hover:border-purple-500 hover:bg-purple-50 hover:text-purple-700"
+        aria-label="Actions"
+        title="Actions"
+        className="somane-form-actions-trigger flex h-8 items-center gap-1 border border-gray-300 px-3 text-xs text-gray-700 transition-all hover:border-purple-500 hover:bg-purple-50 hover:text-purple-700"
       >
-        <FiSettings size={13} />
-        Actions
+        <FiSettings size={16} aria-hidden="true" />
       </button>
       {open && (
         <div className="absolute right-0 top-full z-[120] mt-1 w-48 border border-gray-300 bg-white py-1 shadow-lg">
@@ -488,6 +489,7 @@ export default function PaymentMethodForm({ mode = 'create' }) {
     <UnifiedFormPage
       title="Méthodes de paiement"
       recordLabel={formData.name || 'Nouvelle méthode'}
+      recordStatus={isShowMode ? (formData.active === false ? 'inactive' : 'active') : 'new'}
       pageLabel={isShowMode ? 'Détail de la méthode de paiement' : 'Création d’une méthode de paiement'}
       mode={isShowMode ? 'show' : 'create'}
       fallbackPath="/comptabilite/methodes-paiement"

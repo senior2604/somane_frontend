@@ -1,6 +1,7 @@
 // C:\python\django\somane_frontend\src\pages\Partners\Create.jsx
 import React, { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import {
   FiPlus,
   FiSettings,
@@ -13,7 +14,7 @@ import {
   FiBriefcase,
   FiInfo,
 } from 'react-icons/fi';
-import { partnersAdapter } from '../../entities/partners/partners.adapter';
+import { partnerCreateUsersQueryOptions, partnersAdapter } from '../../entities/partners/partners.adapter';
 import { useEntity } from '../../context/EntityContext';
 import { useUi } from '../../context/UiContext';
 import { useLanguage } from '../../context/LanguageContext';
@@ -30,6 +31,7 @@ import {
   getRequiredPartnerCustomFields,
   validatePartnerForm,
   validateRequiredPartnerCustomFields,
+  partnerToForm,
 } from './PartnerShared';
 import SomaneSelect from '../../components/SomaneSelect';
 
@@ -92,7 +94,12 @@ export default function PartnerCreate() {
   const requiredCustomFields = getRequiredPartnerCustomFields(configuration);
   const partnerFieldDefaults = getPartnerFieldDefaults(configuration);
 
-  const [formData, setFormData] = useState(INITIAL_FORM);
+  const [formData, setFormData] = useState(() => {
+    const duplicate = location.state?.duplicatePartner;
+    if (!duplicate) return INITIAL_FORM;
+    const copied = partnerToForm(duplicate);
+    return { ...INITIAL_FORM, ...copied, nom: `${copied.nom || 'Partenaire'} (copie)` };
+  });
   const [fieldErrors, setFieldErrors] = useState({});
   const [activeTab, setActiveTab] = useState('fiche');
   const [error, setError] = useState(null);
@@ -101,7 +108,12 @@ export default function PartnerCreate() {
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [showActionsMenu, setShowActionsMenu] = useState(false);
   const [showConfirmDialog, setShowConfirmDialog] = useState(false);
-  const [users, setUsers] = useState([]);
+  const usersQuery = useQuery({
+    ...partnerCreateUsersQueryOptions(activeEntity?.id),
+    enabled: Boolean(activeEntity?.id),
+  });
+  const users = usersQuery.data || [];
+  const displayError = error || usersQuery.error?.response?.data?.detail || usersQuery.error?.message || null;
   const [selectedUserId, setSelectedUserId] = useState(location.state?.userId ? String(location.state.userId) : '');
   const [showTraceabilityPanel, setShowTraceabilityPanel] = useState(() => (
     typeof window !== 'undefined' && window.innerWidth >= 1160
@@ -128,17 +140,6 @@ export default function PartnerCreate() {
       return next;
     });
   }, [configuration, partnerFieldDefaults, hasUnsavedChanges]);
-
-  useEffect(() => {
-    let mounted = true;
-    partnersAdapter.listUnlinkedUsers().then((eligibleUsers) => {
-      if (!mounted) return;
-      setUsers(eligibleUsers);
-    }).catch((err) => {
-      if (mounted) setError(err?.data?.detail || err?.message || 'Impossible de charger les utilisateurs.');
-    });
-    return () => { mounted = false; };
-  }, []);
 
   useEffect(() => {
     const handleClickOutside = (e) => {
@@ -204,6 +205,7 @@ export default function PartnerCreate() {
       if (selectedUser) {
         const response = await partnersAdapter.createFromUser(selectedUser.id, {
             type_partenaire: formData.type_partenaire,
+            numero_compte_comptable: formData.numero_compte_comptable?.trim() || '',
             custom_fields: buildPartnerPayload(formData).custom_fields,
         });
         savedPartner = normalizeSavedPartner(response?.partenaire || response, formData);
@@ -304,8 +306,8 @@ export default function PartnerCreate() {
 
   const actionsMenu = (
     <div className="relative" ref={actionsMenuRef}>
-      <button type="button" onClick={() => setShowActionsMenu((open) => !open)} className="flex h-8 items-center gap-1 border border-gray-300 px-3 text-xs text-gray-700 hover:bg-gray-50">
-        <FiSettings size={12} /><span>{t('Actions')}</span>
+      <button type="button" onClick={() => setShowActionsMenu((open) => !open)} aria-label={t('Actions')} title={t('Actions')} className="somane-form-actions-trigger flex h-8 items-center gap-1 border border-gray-300 px-3 text-xs text-gray-700 hover:bg-gray-50">
+        <FiSettings size={16} aria-hidden="true" />
       </button>
       {showActionsMenu && <div className="absolute right-0 z-50 mt-1 w-48 border border-gray-300 bg-white shadow-lg">
         <button type="button" onClick={handleDuplicate} className="flex w-full items-center gap-2 border-b border-gray-100 px-3 py-2 text-left text-xs hover:bg-gray-50"><FiCopy size={12} />{t('Dupliquer un partenaire')}</button>
@@ -364,12 +366,12 @@ export default function PartnerCreate() {
     <UnifiedFormPage
       title={t('Partenaires')}
       recordLabel={t('Nouveau partenaire')}
+      recordStatus="new"
       pageLabel={t('Création partenaire')}
       mode="create"
       fallbackPath="/partners"
       pullToHeader={0}
       primaryAction={{ label: t('Nouveau'), onClick: handleNewPartner }}
-      onTitleClick={({ requestExit }) => requestExit()}
       actionsMenu={actionsMenu}
       onSave={() => submit(false)}
       saving={loading}
@@ -392,7 +394,7 @@ export default function PartnerCreate() {
         content: traceabilityContent,
         headerToggle: true,
       }}
-      feedback={error ? { type: 'error', message: t(error) } : success ? { type: 'success', message: t(success) } : null}
+      feedback={displayError ? { type: 'error', message: t(displayError) } : success ? { type: 'success', message: t(success) } : null}
       onDismissFeedback={() => { setError(null); setSuccess(null); }}
     >
     <div className="min-h-full bg-gray-50">
@@ -487,10 +489,10 @@ export default function PartnerCreate() {
                   </span>
                 </Tooltip>
 
-                {error ? (
+                {displayError ? (
                   <div className="flex items-center gap-1 text-xs text-red-600">
                     <FiAlertCircle size={14} />
-                    <span>{error}</span>
+                    <span>{displayError}</span>
                   </div>
                 ) : !isReady ? (
                   <div className="flex items-center gap-1 text-xs text-amber-600">
@@ -612,6 +614,21 @@ export default function PartnerCreate() {
                     {PARTNER_TYPES.map((type) => <option key={type.value} value={type.value}>{type.label}</option>)}
                   </SomaneSelect>
                 </div>
+                <div className="mt-3">
+                  <label className="mb-1 block text-xs font-medium text-gray-700">
+                    Numéro de compte comptable
+                  </label>
+                  <input
+                    value={formData.numero_compte_comptable || ''}
+                    onChange={(event) => updateForm((previous) => ({ ...previous, numero_compte_comptable: event.target.value }))}
+                    maxLength={64}
+                    placeholder="Ex. 4110000001"
+                    className="w-full border border-gray-300 px-2 py-1.5 text-xs focus:border-blue-500 focus:outline-none"
+                  />
+                  <p className="mt-1 text-[11px] text-gray-500">
+                    Le type de partenaire fournit la racine par défaut ; ce numéro précise le compte auxiliaire.
+                  </p>
+                </div>
               </div>
               <div className="bg-blue-50 border border-blue-200 px-3 py-2 text-xs text-blue-800">
                 Le nom, l'email, le téléphone, le pays, la région et la ville ne sont pas ressaisis : ils sont copiés depuis l'utilisateur par l'API.
@@ -633,13 +650,13 @@ export default function PartnerCreate() {
         </div>
 
         {/* Messages */}
-        {(error || success) && (
+        {(displayError || success) && (
           <div className={`hidden px-4 py-3 text-sm border-t border-gray-300 transition-all duration-300 ${
-            error ? 'bg-red-50 text-red-700' : 'bg-green-50 text-green-700'
+            displayError ? 'bg-red-50 text-red-700' : 'bg-green-50 text-green-700'
           }`}>
             <div className="flex items-center gap-2">
-              {error ? <FiAlertCircle size={14} /> : <FiCheck size={14} />}
-              <span>{error || success}</span>
+              {displayError ? <FiAlertCircle size={14} /> : <FiCheck size={14} />}
+              <span>{displayError || success}</span>
             </div>
           </div>
         )}

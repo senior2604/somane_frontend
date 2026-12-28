@@ -8,6 +8,7 @@ import React, {
 } from 'react';
 import { createPortal } from 'react-dom';
 import HoverPreviewCard from './HoverPreviewCard';
+import CoreToolbarPortal from './CoreToolbarPortal';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useNotifications } from '../context/NotificationContext';
 import { useOptionalUi } from '../context/UiContext';
@@ -16,7 +17,10 @@ import { businessCacheKey, businessContextStorageKey } from '../services/busines
 import MetadataFieldDisplay from './MetadataFieldDisplay';
 import DataToolsDropdown from './DataToolsDropdown';
 import { resolveIndexViewConfiguration } from '../services/indexViewRegistry';
+import { isCorePage } from '../services/pageModule';
 import { exportRowsToCsv } from '../utils/exportTableRows';
+import { parsePagerInput } from '../utils/parsePagerInput';
+import { getIndexColumnKind, getIndexColumnMinimumWidth } from '../utils/indexColumnPresentation';
 import { FeedbackState } from './FeedbackPrimitives';
 import { BiSortAlt2 } from 'react-icons/bi';
 import {
@@ -46,7 +50,7 @@ const NAVIGATION_HISTORY_KEY = 'somane:navigation:history';
 const NAVIGATION_CHANGED_EVENT = 'somane:navigation-history-changed';
 const scopedNavigationKey = (key) => businessContextStorageKey('somane:navigation', key);
 const DEFAULT_COLUMN_WIDTH = 120;
-const MIN_COLUMN_WIDTH = 56;
+const MIN_COLUMN_WIDTH = 36;
 const SELECT_COLUMN_WIDTH = 44;
 const ACTION_COLUMN_WIDTH = 32;
 const FILTER_PANEL_WIDTH_EXTRA = 112;
@@ -406,8 +410,9 @@ export default function UnifiedIndexPage({
     : metadataViewConfiguration?.resolvedViews || [];
   const navigate = useNavigate();
   const location = useLocation();
-  const effectivePullToHeader = 24;
   const isAccountingModulePage = location.pathname.startsWith('/comptabilite/');
+  const isCoreModulePage = isCorePage(location.pathname);
+  const effectivePullToHeader = isCoreModulePage ? 0 : 24;
   const currentPagePath = `${location.pathname}${location.search}`;
   const resolvePreviousPages = useCallback(() => {
     const chronologicalPages = readPreviousPages(currentPagePath);
@@ -448,6 +453,8 @@ export default function UnifiedIndexPage({
   const rowPreviewCloseTimerRef = useRef(null);
   const rowPreviewRequestRef = useRef(0);
   const rowPreviewAbortRef = useRef(null);
+  const suppressHeaderSortClickRef = useRef(false);
+  const lastResizedColumnRef = useRef(null);
   const [activeRowPreview, setActiveRowPreview] = useState(null);
   const restoreScrollRef = useRef(null);
   const stateSnapshotRef = useRef(null);
@@ -522,6 +529,8 @@ export default function UnifiedIndexPage({
     }
   }, [availableViewModes, effectiveDefaultViewMode, modelName, viewMode]);
   const [showFilters, setShowFilters] = useState(false);
+  const [editingPager, setEditingPager] = useState(false);
+  const [pagerInput, setPagerInput] = useState('');
   const [showColumns, setShowColumns] = useState(false);
   const [filterPanelPosition, setFilterPanelPosition] = useState({ top: 0, left: 0, width: 0 });
   const [columnsPanelPosition, setColumnsPanelPosition] = useState({ top: 0, left: 0 });
@@ -703,6 +712,16 @@ export default function UnifiedIndexPage({
     onPageChange?.(normalized);
     if (tableScrollRef.current) tableScrollRef.current.scrollTop = 0;
   }, [onPageChange, page, totalPages]);
+
+  const commitPagerInput = useCallback(() => {
+    const targetPage = parsePagerInput(pagerInput, {
+      total: totalItems,
+      pageSize: currentPageSize,
+    });
+    setEditingPager(false);
+    setPagerInput('');
+    if (targetPage !== null) changePage(targetPage);
+  }, [changePage, currentPageSize, pagerInput, totalItems]);
 
   const setVisibleIds = useCallback((ids) => {
     if (visibleColumnIds === undefined) setInternalVisibleIds(ids);
@@ -1194,9 +1213,10 @@ export default function UnifiedIndexPage({
     if (!allowColumnResize) return;
     event.preventDefault();
     event.stopPropagation();
+    suppressHeaderSortClickRef.current = true;
     const startX = event.clientX;
     const headings = Array.from(fixedHeaderScrollRef.current?.querySelectorAll('.somane-list-table__heading') || []);
-    const startWidths = activeColumns.map((column, index) => (
+    const measuredWidths = activeColumns.map((column, index) => (
       headings[index]?.getBoundingClientRect().width
       || Number(columnWidths[column.id])
       || Number(column.width)
@@ -1204,46 +1224,77 @@ export default function UnifiedIndexPage({
       || DEFAULT_COLUMN_WIDTH
     ));
     const columnIndex = activeColumns.findIndex((column) => column.id === columnId);
-    const totalWidth = startWidths.reduce((sum, width) => sum + width, 0);
-    const minWidth = Math.min(MIN_COLUMN_WIDTH, totalWidth / Math.max(1, activeColumns.length));
+    lastResizedColumnRef.current = columnId;
+    const fixedWidth = (selectable ? SELECT_COLUMN_WIDTH : 0)
+      + (allowColumnVisibility ? ACTION_COLUMN_WIDTH : 0);
+    const availableWidth = Math.max(0, (tableViewportWidth || tableScrollRef.current?.clientWidth || 1200) - fixedWidth);
+    const rawMinimums = activeColumns.map((item) => Math.max(MIN_COLUMN_WIDTH, getIndexColumnMinimumWidth(item)));
+    const minimumTotal = rawMinimums.reduce((sum, width) => sum + width, 0);
+    const minimumScale = minimumTotal > availableWidth && minimumTotal > 0
+      ? (availableWidth * 0.9) / minimumTotal
+      : 1;
+    const effectiveMinimums = rawMinimums.map((width) => width * minimumScale);
+    const minWidth = effectiveMinimums[columnIndex] || 0;
+    const startWidths = [...measuredWidths];
+    let startExcess = startWidths.reduce((sum, width) => sum + width, 0) - availableWidth;
+    while (startExcess > 0.01) {
+      const capacities = startWidths.map((width, index) => Math.max(0, width - effectiveMinimums[index]));
+      const capacityTotal = capacities.reduce((sum, capacity) => sum + capacity, 0);
+      if (capacityTotal <= 0.01) break;
+      const reduction = Math.min(startExcess, capacityTotal);
+      startWidths.forEach((width, index) => {
+        startWidths[index] -= reduction * capacities[index] / capacityTotal;
+      });
+      startExcess -= reduction;
+    }
     const startWidth = startWidths[columnIndex] || minWidth;
+    const maxWidth = Math.max(minWidth, availableWidth - effectiveMinimums.reduce((sum, width, index) => (
+      index === columnIndex ? sum : sum + width
+    ), 0));
     const onMouseMove = (moveEvent) => {
       if (columnIndex < 0) return;
-      const maxWidth = Math.max(minWidth, totalWidth - (activeColumns.length - 1) * minWidth);
       const nextWidth = Math.min(maxWidth, Math.max(minWidth, startWidth + moveEvent.clientX - startX));
-      const remainingIndexes = startWidths.map((_, index) => index).filter((index) => index !== columnIndex);
+      const delta = nextWidth - startWidth;
       const nextWidths = [...startWidths];
       nextWidths[columnIndex] = nextWidth;
-      let flexibleIndexes = [...remainingIndexes];
-      let flexibleWidth = totalWidth - nextWidth;
-
-      while (flexibleIndexes.length) {
-        const weightTotal = flexibleIndexes.reduce((sum, index) => sum + startWidths[index], 0) || flexibleIndexes.length;
-        const widthToShare = flexibleWidth;
-        const totalWeight = weightTotal;
-        const constrainedIndexes = flexibleIndexes.filter((index) => (
-          widthToShare * startWidths[index] / totalWeight < minWidth
-        ));
-        if (!constrainedIndexes.length) {
-          flexibleIndexes.forEach((index) => {
-            nextWidths[index] = widthToShare * startWidths[index] / totalWeight;
+      if (delta > 0) {
+        const otherIndexes = activeColumns.map((_, index) => index).filter((index) => index !== columnIndex);
+        let amountToFree = delta;
+        while (amountToFree > 0.01) {
+          const capacities = otherIndexes.map((index) => Math.max(0, nextWidths[index] - effectiveMinimums[index]));
+          const capacityTotal = capacities.reduce((sum, capacity) => sum + capacity, 0);
+          if (capacityTotal <= 0.01) break;
+          const reduction = Math.min(amountToFree, capacityTotal);
+          otherIndexes.forEach((index, position) => {
+            nextWidths[index] -= reduction * capacities[position] / capacityTotal;
           });
-          break;
+          amountToFree -= reduction;
         }
-        for (const index of constrainedIndexes) {
-          nextWidths[index] = minWidth;
-          flexibleWidth -= minWidth;
-        }
-        flexibleIndexes = flexibleIndexes.filter((index) => !constrainedIndexes.includes(index));
+      } else if (delta < 0) {
+        const otherIndexes = activeColumns.map((_, index) => index).filter((index) => index !== columnIndex);
+        const numericIndexes = otherIndexes.filter((index) => getIndexColumnKind(activeColumns[index]) === 'numeric');
+        const recipients = numericIndexes.length ? numericIndexes : otherIndexes;
+        const weights = recipients.map((index) => {
+          const configuredWeight = Number(activeColumns[index].resizePriority);
+          if (Number.isFinite(configuredWeight) && configuredWeight > 0) return configuredWeight;
+          return getIndexColumnKind(activeColumns[index]) === 'numeric' ? 4 : 1;
+        });
+        const weightTotal = weights.reduce((sum, weight) => sum + weight, 0) || recipients.length;
+        recipients.forEach((index, position) => {
+          nextWidths[index] += (-delta) * weights[position] / weightTotal;
+        });
       }
-
-      setColumnWidths(Object.fromEntries(activeColumns.map((column, index) => [column.id, nextWidths[index]])));
+      setColumnWidths((current) => ({
+        ...current,
+        ...Object.fromEntries(activeColumns.map((column, index) => [column.id, nextWidths[index]])),
+      }));
     };
     const onMouseUp = () => {
       document.removeEventListener('mousemove', onMouseMove);
       document.removeEventListener('mouseup', onMouseUp);
       document.body.style.cursor = '';
       document.body.style.userSelect = '';
+      window.setTimeout(() => { suppressHeaderSortClickRef.current = false; }, 0);
     };
     document.body.style.cursor = 'col-resize';
     document.body.style.userSelect = 'none';
@@ -1251,19 +1302,78 @@ export default function UnifiedIndexPage({
     document.addEventListener('mouseup', onMouseUp);
   };
 
-  const columnWidthStyle = useCallback((column) => {
-    const widthBasis = activeColumns.map((item) => (
-      Number(columnWidths[item.id]) || Number(item.width) || Number(item.minWidth) || DEFAULT_COLUMN_WIDTH
-    ));
-    const totalBasis = widthBasis.reduce((sum, width) => sum + width, 0) || activeColumns.length;
+  const columnWidthStyles = useMemo(() => {
     const fixedWidth = (selectable ? SELECT_COLUMN_WIDTH : 0)
       + (allowColumnVisibility ? ACTION_COLUMN_WIDTH : 0);
     const tableWidth = tableViewportWidth || tableScrollRef.current?.clientWidth || 1200;
-    const availableWidth = Math.max(activeColumns.length, tableWidth - fixedWidth);
-    const index = activeColumns.findIndex((item) => item.id === column.id);
-    const width = availableWidth * (widthBasis[index] || 1) / totalBasis;
-    return { width, minWidth: 0, maxWidth: width };
+    const availableWidth = Math.max(0, tableWidth - fixedWidth);
+    const rawMinimums = activeColumns.map((column) => Math.max(MIN_COLUMN_WIDTH, getIndexColumnMinimumWidth(column)));
+    const minimumTotal = rawMinimums.reduce((sum, width) => sum + width, 0);
+    const minimumScale = minimumTotal > availableWidth && minimumTotal > 0
+      ? (availableWidth * 0.9) / minimumTotal
+      : 1;
+    const minimums = rawMinimums.map((width) => width * minimumScale);
+    const widths = activeColumns.map((column, index) => {
+      const storedWidth = Number(columnWidths[column.id]);
+      const preferredWidth = Number.isFinite(storedWidth) && storedWidth > 0
+        ? storedWidth
+        : Number(column.width) || Number(column.minWidth) || DEFAULT_COLUMN_WIDTH;
+      return Math.max(minimums[index], preferredWidth);
+    });
+    let excess = widths.reduce((sum, width) => sum + width, 0) - availableWidth;
+
+    const shrinkToMinimums = (indexes) => {
+      while (excess > 0.01) {
+        const capacities = indexes.map((index) => Math.max(0, widths[index] - minimums[index]));
+        const capacityTotal = capacities.reduce((sum, capacity) => sum + capacity, 0);
+        if (capacityTotal <= 0.01) break;
+        const reduction = Math.min(excess, capacityTotal);
+        indexes.forEach((index, position) => {
+          widths[index] -= reduction * capacities[position] / capacityTotal;
+        });
+        excess -= reduction;
+      }
+    };
+
+    if (excess > 0) {
+      const flexibleIndexes = activeColumns.map((column, index) => ({ column, index }))
+        .filter(({ column }) => !(Number(columnWidths[column.id]) > 0))
+        .map(({ index }) => index);
+      shrinkToMinimums(flexibleIndexes);
+      if (excess > 0.01) shrinkToMinimums(activeColumns.map((_, index) => index));
+    } else if (excess < 0 && widths.length) {
+      const resizedIndexes = activeColumns
+        .map((column, index) => ({ column, index }))
+        .filter(({ column }) => Number(columnWidths[column.id]) > 0)
+        .map(({ index }) => index);
+      const hasManualWidths = resizedIndexes.length > 0;
+      const preferredIndexes = hasManualWidths && lastResizedColumnRef.current
+        ? activeColumns.map((column, index) => column.id !== lastResizedColumnRef.current ? index : -1).filter((index) => index >= 0)
+        : activeColumns.map((_, index) => index);
+      const growthIndexes = preferredIndexes.length ? preferredIndexes : activeColumns.map((_, index) => index);
+      const growthWeights = growthIndexes.map((index) => {
+        const column = activeColumns[index];
+        const kind = getIndexColumnKind(column);
+        const configuredWeight = Number(column.resizePriority);
+        if (hasManualWidths && Number.isFinite(configuredWeight) && configuredWeight > 0) return configuredWeight;
+        if (hasManualWidths && kind === 'numeric') return 4;
+        if (hasManualWidths && (kind === 'date' || kind === 'status')) return 0.5;
+        return Math.max(widths[index], 1);
+      });
+      const totalGrowthWeight = growthWeights.reduce((sum, weight) => sum + weight, 0) || growthIndexes.length;
+      growthIndexes.forEach((index, position) => {
+        widths[index] += (-excess) * growthWeights[position] / totalGrowthWeight;
+      });
+    }
+
+    return Object.fromEntries(activeColumns.map((column, index) => [column.id, {
+      width: widths[index],
+      minWidth: minimums[index],
+      maxWidth: widths[index],
+    }]));
   }, [activeColumns, allowColumnVisibility, columnWidths, selectable, tableViewportWidth]);
+
+  const columnWidthStyle = useCallback((column) => columnWidthStyles[column.id], [columnWidthStyles]);
 
   const renderHeaderRow = (interactive) => (
     <tr className="somane-list-table__header">
@@ -1280,20 +1390,29 @@ export default function UnifiedIndexPage({
           )}
         </th>
       )}
-      {activeColumns.map((column) => (
+      {activeColumns.map((column) => {
+        const columnKind = getIndexColumnKind(column);
+        return (
         <th
           key={column.id}
           style={columnWidthStyle(column)}
           data-numeric={column.numeric || undefined}
-          onClick={() => changeSort(column)}
+          onClick={() => {
+            if (suppressHeaderSortClickRef.current) {
+              suppressHeaderSortClickRef.current = false;
+              return;
+            }
+            changeSort(column);
+          }}
           aria-sort={currentSortColumn === column.id
             ? (currentSortDirection === 'desc' ? 'descending' : 'ascending')
             : (allowColumnSort && column.sortable !== false ? 'none' : undefined)}
           className={classNames(
             'somane-list-table__heading',
+            `somane-column--${columnKind}`,
             column.headerClassName,
           )}
-          title={column.label}
+          title={getColumnLabelText(column)}
         >
           {allowColumnSort && column.sortable !== false ? (
             <button
@@ -1312,7 +1431,7 @@ export default function UnifiedIndexPage({
                   ? `Trier ${column.label} par ordre décroissant`
                   : `Annuler le tri de ${column.label}`}
             >
-              <span className="truncate">{column.label}</span>
+              <span className="somane-list-table__heading-label">{column.label}</span>
               {currentSortColumn === column.id ? (
                 currentSortDirection === 'desc'
                   ? <FiArrowDown className="somane-list-table__sort-icon" size={12} />
@@ -1322,19 +1441,21 @@ export default function UnifiedIndexPage({
               )}
             </button>
           ) : (
-            <span>{column.label}</span>
+            <span className="somane-list-table__heading-label">{column.label}</span>
           )}
           {interactive && allowColumnResize && (
             <button
               type="button"
-              aria-label={`Redimensionner ${column.label}`}
+              aria-label={`Redimensionner ${getColumnLabelText(column)}`}
               onMouseDown={(event) => startColumnResize(event, column.id)}
+              onClick={(event) => event.stopPropagation()}
               className="somane-list-table__resize-handle"
             >
             </button>
           )}
         </th>
-      ))}
+        );
+      })}
       {allowColumnVisibility && (
         <th data-column-actions="true" style={{ width: ACTION_COLUMN_WIDTH, minWidth: ACTION_COLUMN_WIDTH, maxWidth: ACTION_COLUMN_WIDTH }} className="somane-list-table__actions-cell">
           {interactive && (
@@ -1365,6 +1486,7 @@ export default function UnifiedIndexPage({
         tabIndex={effectiveRowPreview ? 0 : undefined}
           className={classNames(
           'somane-list-table__row',
+          activeColumns.some((column) => column.wrapContent) && 'somane-list-table__row--wrapped-content',
           selected ? 'is-selected' : (stripedRows && rowIndex % 2 === 1 ? 'is-striped' : ''),
           (onRowOpen || onRowClick || onRowDoubleClick) && 'cursor-pointer',
           getRowClassName?.(row, rowIndex),
@@ -1384,6 +1506,7 @@ export default function UnifiedIndexPage({
         )}
         {activeColumns.map((column) => {
           const value = getValue(row, column);
+          const columnKind = getIndexColumnKind(column);
           // Le rendu du widget configuré sur le modèle appartient au conteneur.
           // Sans cela, chaque page devait réimplémenter renderRow (5 copies).
           const content = column.metadataField?.widget
@@ -1399,13 +1522,14 @@ export default function UnifiedIndexPage({
               style={columnWidthStyle(column)}
               className={classNames(
                 'somane-list-table__cell',
-                column.numeric && 'text-right tabular-nums',
+                `somane-column--${columnKind}`,
                 column.className,
               )}
               title={column.title ? column.title(value, row) : titleValue}
             >
               <div className={classNames(
-                'truncate',
+                column.wrapContent ? 'somane-list-table__cell-content--wrap' : 'truncate',
+                `somane-column-content--${columnKind}`,
                 column.numeric && !column.dataType && 'somane-data-number',
                 column.dataType && `somane-data-${column.dataType}`,
               )}>{content}</div>
@@ -1769,6 +1893,7 @@ export default function UnifiedIndexPage({
       className={classNames(
         'somane-page-layout unified-index-root',
         isAccountingModulePage && 'somane-page-layout--accounting',
+        isCoreModulePage && 'somane-page-layout--core',
         className,
       )}
       data-index-contract={indexDefinition?.entity || undefined}
@@ -1783,7 +1908,12 @@ export default function UnifiedIndexPage({
       `}</style>
 
       <section className="somane-page-layout__surface somane-list-shell">
-        <div className={classNames('somane-page-header-band somane-list-toolbar relative z-30 shrink-0', toolbarClassName)}>
+        <CoreToolbarPortal enabled={isCoreModulePage}>
+          <div className={classNames(
+            'somane-page-header-band somane-list-toolbar relative z-30 shrink-0',
+            isCoreModulePage && 'somane-list-toolbar--core',
+            toolbarClassName,
+          )}>
           <div
             className={classNames(
               'somane-page-header-row',
@@ -1848,7 +1978,7 @@ export default function UnifiedIndexPage({
                 </div>
               )}
               <div className="somane-list-title-row">
-                <h1 className="min-w-0 truncate whitespace-nowrap text-base font-bold leading-tight text-gray-900">{title}</h1>
+                <h1 className="min-w-0 text-base font-bold leading-tight text-gray-900">{title}</h1>
                 {titleActions.map((action) => (
                   <React.Fragment key={action.id || action.label}>
                     {action.render ? action.render() : action}
@@ -1987,9 +2117,33 @@ export default function UnifiedIndexPage({
             <div className="somane-list-results-control">
               <div className="somane-list-pagination" role="group" aria-label="Pagination">
                 <button type="button" onClick={() => changePage(safePage - 1)} disabled={safePage === 1} className="somane-list-page-button" aria-label="Page précédente"><FiChevronLeft size={14} /></button>
-                <span className="somane-list-pagination__label">
-                  {totalItems === 0 ? '0' : `${(safePage - 1) * currentPageSize + 1}–${Math.min(safePage * currentPageSize, totalItems)}`} sur {totalItems}
-                </span>
+                {editingPager ? (
+                  <input
+                    autoFocus
+                    type="text"
+                    inputMode="numeric"
+                    aria-label="Aller à une ligne ou une plage"
+                    placeholder="20 ou 16-30"
+                    value={pagerInput}
+                    onChange={(event) => setPagerInput(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') commitPagerInput();
+                      if (event.key === 'Escape') { setEditingPager(false); setPagerInput(''); }
+                    }}
+                    onBlur={commitPagerInput}
+                    className="somane-list-pagination__input"
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    className="somane-list-pagination__label"
+                    aria-label={`Pagination : ${(safePage - 1) * currentPageSize + 1} à ${Math.min(safePage * currentPageSize, totalItems)} sur ${totalItems}. Cliquer pour saisir une ligne ou une plage`}
+                    title="Cliquer pour aller à une ligne ou une plage"
+                    onClick={() => { setPagerInput(''); setEditingPager(true); }}
+                  >
+                    {totalItems === 0 ? '0' : `${(safePage - 1) * currentPageSize + 1}–${Math.min(safePage * currentPageSize, totalItems)}`} sur {totalItems}
+                  </button>
+                )}
                 <button type="button" onClick={() => changePage(safePage + 1)} disabled={safePage === totalPages} className="somane-list-page-button" aria-label="Page suivante"><FiChevronRight size={14} /></button>
               </div>
             </div>
@@ -2033,7 +2187,8 @@ export default function UnifiedIndexPage({
               </div>
             </div>
           )}
-        </div>
+          </div>
+        </CoreToolbarPortal>
 
         {renderContent ? (
           <div
@@ -2076,8 +2231,12 @@ export default function UnifiedIndexPage({
               }) || <FeedbackState kind="empty" title="Vue indisponible" description="Cette vue n’est pas encore configurée pour cette page." />}
           </div>
         ) : <>
-          <div ref={fixedHeaderScrollRef} className="shrink-0 overflow-hidden">
-            <table className="somane-list-table w-full table-fixed border-collapse text-sm">
+          <div
+            ref={fixedHeaderScrollRef}
+            className="shrink-0 overflow-hidden"
+            style={{ width: tableViewportWidth ? `${tableViewportWidth}px` : '100%' }}
+          >
+            <table className="somane-list-table w-full table-fixed border-collapse text-sm" style={{ width: '100%', minWidth: '100%', maxWidth: '100%' }}>
               <thead>{renderHeaderRow(true)}</thead>
             </table>
           </div>
@@ -2090,7 +2249,7 @@ export default function UnifiedIndexPage({
             }}
             className="unified-index-scroll somane-list-scroll somane-list-table-scroll relative min-h-0 flex-1 overscroll-contain overflow-auto"
           >
-            <table ref={bodyTableRef} className="somane-list-table w-full table-fixed border-collapse text-sm">
+            <table ref={bodyTableRef} className="somane-list-table w-full table-fixed border-collapse text-sm" style={{ width: '100%', minWidth: '100%', maxWidth: '100%' }}>
               <thead aria-hidden="true" style={{ visibility: 'collapse' }}>
                 {renderHeaderRow(false)}
               </thead>

@@ -1532,7 +1532,7 @@ const isProfileComplete = (p) =>
             <thead className="bg-gray-50 border-b border-gray-200">
               <tr>
                 {['Nom', 'Type', 'Contact', 'Compte', 'Statut', 'Actions'].map(h => (
-                  <th key={h} className="text-left py-3 px-4 text-sm font-medium text-gray-700">{h}</th>
+                  <th key={h} className={`somane-column--${h === 'Statut' ? 'status' : h === 'Actions' ? 'status' : 'text'} py-3 px-4 text-sm font-medium text-gray-700`}>{h}</th>
                 ))}
               </tr>
             </thead>
@@ -1562,7 +1562,7 @@ const isProfileComplete = (p) =>
                   <tr key={partner.id} className="hover:bg-gray-50">
 
                     {/* Nom */}
-                    <td className="py-3 px-4">
+                    <td className="somane-column--text py-3 px-4">
                       <p className="font-medium text-gray-900">{partner.nom || 'Non spécifié'}</p>
                       <p className="text-xs text-gray-500">ID: {partner.id}</p>
                       {/* Alerte profil incomplet dans la liste */}
@@ -1574,7 +1574,7 @@ const isProfileComplete = (p) =>
                     </td>
 
                     {/* Type */}
-                    <td className="py-3 px-4">
+                    <td className="somane-column--text py-3 px-4">
                       <div className="flex items-center gap-2">
                         {getTypeIcon(partner.type_partenaire)}
                         <span className={`px-2 py-1 rounded text-xs font-medium capitalize ${getTypeColor(partner.type_partenaire)}`}>
@@ -1584,7 +1584,7 @@ const isProfileComplete = (p) =>
                     </td>
 
                     {/* Contact */}
-                    <td className="py-3 px-4">
+                    <td className="somane-column--text py-3 px-4">
                       <div className="space-y-1">
                         {partner.email ? (
                           <div className="flex items-center gap-2 text-sm">
@@ -1610,7 +1610,7 @@ const isProfileComplete = (p) =>
                     </td>
 
                     {/* Compte */}
-                    <td className="py-3 px-4">
+                    <td className="somane-column--text py-3 px-4">
                       {partner.utilisateur_details ? (
                         <div className="flex items-center gap-2">
                           <FiCheckCircle className="w-4 h-4 text-green-500" />
@@ -1627,7 +1627,7 @@ const isProfileComplete = (p) =>
                     </td>
 
                     {/* Statut */}
-                    <td className="py-3 px-4">
+                    <td className="somane-column--status py-3 px-4">
                       <span className={`px-2 py-1 rounded text-xs font-medium ${
                         partner.statut ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'
                       }`}>
@@ -1636,8 +1636,8 @@ const isProfileComplete = (p) =>
                     </td>
 
                     {/* Actions */}
-                    <td className="py-3 px-4">
-                      <div className="flex items-center gap-2">
+                    <td className="somane-column--status py-3 px-4">
+                      <div className="somane-column-content--status flex items-center gap-2">
                         <button
                           onClick={() => { setSelectedPartner(partner); setShowDetailModal(true); }}
                           className="p-1.5 text-gray-600 hover:text-violet-600 hover:bg-violet-50 rounded"

@@ -11,11 +11,10 @@ import { createPortal } from 'react-dom';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   FiCheck,
-  FiChevronDown,
   FiClock,
   FiCopy,
   FiInfo,
-  FiMoreVertical,
+  FiSettings,
   FiPlus,
   FiTrash2,
 } from 'react-icons/fi';
@@ -895,9 +894,11 @@ export default function TaxForm({ mode = 'create', taxId: explicitTaxId = null }
       <button
         type="button"
         onClick={() => setActionsOpen((open) => !open)}
-        className="flex h-8 items-center gap-1 border border-gray-300 px-3 text-xs text-gray-700 transition-all hover:border-purple-500 hover:bg-purple-50 hover:text-purple-700"
+        aria-label="Actions"
+        title="Actions"
+        className="somane-form-actions-trigger flex h-8 items-center gap-1 border border-gray-300 px-3 text-xs text-gray-700 transition-all hover:border-purple-500 hover:bg-purple-50 hover:text-purple-700"
       >
-        <FiMoreVertical size={13} /> Actions <FiChevronDown size={12} />
+        <FiSettings size={16} aria-hidden="true" />
       </button>
       {actionsOpen && (
         <div className="absolute right-0 z-[80] mt-1 w-52 border border-gray-300 bg-white shadow-xl">
@@ -986,6 +987,7 @@ export default function TaxForm({ mode = 'create', taxId: explicitTaxId = null }
     <UnifiedFormPage
       title="Taux fiscaux"
       recordLabel={recordId ? (form.name || 'Taux fiscal') : 'Nouvelle taxe'}
+      recordStatus={recordId ? (form.active === false ? 'inactive' : 'active') : 'new'}
       pageLabel={recordId ? 'Détail du taux fiscal' : 'Création d’un taux fiscal'}
       mode={recordId ? 'show' : 'create'}
       fallbackPath="/comptabilite/taux-fiscaux"

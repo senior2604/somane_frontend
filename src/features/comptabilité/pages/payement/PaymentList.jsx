@@ -5,6 +5,7 @@ import { FiCheck, FiEye, FiPlus, FiX } from 'react-icons/fi';
 import { useLocation, useNavigate } from 'react-router-dom';
 
 import UnifiedIndexPage from '../../../../components/UnifiedIndexPage';
+import Monetary from '../../../../components/Monetary';
 import { paymentsIndex } from '../../../../entities/accounting/lot2Indexes';
 import {
   FilterClear,
@@ -72,10 +73,6 @@ const currencyCode = (payment) => (
   || payment.currency_id_label?.split(' - ')[0]
   || 'XOF'
 );
-const formatAmount = (payment) => (
-  `${new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2 }).format(Number(payment.amount || 0))} ${currencyCode(payment)}`
-);
-
 const StateBadge = ({ state }) => {
   const normalized = ['cancelled', 'canceled'].includes(state) ? 'cancel' : (state || 'draft');
   return <StatusBadge status={normalized} label={STATES[normalized] || normalized} />;
@@ -220,7 +217,7 @@ export default function PaymentList() {
     {
       id: 'amount', label: 'Montant', minWidth: 145, numeric: true,
       value: (row) => Number(row.amount || 0),
-      render: (_, row) => <span className="font-semibold tabular-nums">{formatAmount(row)}</span>,
+      render: (_, row) => <Monetary value={row.amount} className="font-semibold" />,
     },
     {
       id: 'state', label: 'État', width: 105,

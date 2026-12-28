@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   FiAlertCircle,
@@ -16,7 +17,7 @@ import {
   FiUserPlus,
   FiX,
 } from 'react-icons/fi';
-import { partnersAdapter } from '../../entities/partners/partners.adapter';
+import { partnerDetailQueryOptions, partnerGroupsQueryOptions, partnersAdapter } from '../../entities/partners/partners.adapter';
 import UnifiedFormPage from '../../components/UnifiedFormPage';
 import {
   RecordTraceabilityContent,
@@ -109,14 +110,25 @@ export default function PartnerShow() {
   const canDeletePartner = can(security, 'core.Partenaire', 'delete');
   const canCreateUser = can(security, 'core.Utilisateur', 'create');
   const canReadGroups = can(security, 'core.Groupe', 'read');
+  const canReadPartner = can(security, 'core.Partenaire', 'read');
+  const partnerQuery = useQuery({
+    ...partnerDetailQueryOptions(activeEntity?.id, id),
+    enabled: Boolean(id && canReadPartner),
+  });
+  const { refetch: refetchPartner } = partnerQuery;
+  const groupsQuery = useQuery({
+    ...partnerGroupsQueryOptions(activeEntity?.id),
+    enabled: Boolean(canCreateUser && canReadGroups),
+  });
+  const initialPartner = partnerQuery.data || null;
 
-  const [partner, setPartner] = useState(null);
-  const [formData, setFormData] = useState(null);
+  const [partner, setPartner] = useState(initialPartner);
+  const [formData, setFormData] = useState(() => initialPartner ? partnerToForm(initialPartner) : null);
   const [fieldErrors, setFieldErrors] = useState({});
   const [activeTab, setActiveTab] = useState(
     searchParams.get('tab') === 'user' ? 'utilisateur' : 'fiche'
   );
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !initialPartner);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
   const [success, setSuccess] = useState(null);
@@ -127,7 +139,7 @@ export default function PartnerShow() {
     typeof window !== 'undefined' && window.innerWidth >= 1160
   ));
 
-  const [groups, setGroups] = useState([]);
+  const groups = groupsQuery.data || [];
 
   const [userForm, setUserForm] = useState({
     first_name: '',
@@ -184,27 +196,30 @@ export default function PartnerShow() {
     markAsModified();
   };
 
+  const applyPartner = useCallback((data) => {
+    if (!data) return;
+    setPartner(data);
+    setFormData(partnerToForm(data));
+    setHasUnsavedChanges(false);
+    const parts = (data?.nom || '').split(' ');
+    setUserForm((prev) => ({
+      ...prev,
+      first_name: parts[0] || '',
+      last_name: parts.slice(1).join(' ') || '',
+      telephone: data?.telephone || '',
+    }));
+  }, []);
+
   const loadPartner = useCallback(async () => {
-    if (!can(security, 'core.Partenaire', 'read')) return;
+    if (!canReadPartner) return;
 
     setLoading(true);
     setError(null);
 
     try {
-      const data = await partnersAdapter.get(id);
-
-      setPartner(data);
-      setFormData(partnerToForm(data));
-      setHasUnsavedChanges(false);
-
-      const parts = (data?.nom || '').split(' ');
-
-      setUserForm((prev) => ({
-        ...prev,
-        first_name: parts[0] || '',
-        last_name: parts.slice(1).join(' ') || '',
-        telephone: data?.telephone || '',
-      }));
+      const result = await refetchPartner();
+      if (result.error) throw result.error;
+      applyPartner(result.data);
     } catch (err) {
       setError(
         err?.response?.data?.detail ||
@@ -214,19 +229,7 @@ export default function PartnerShow() {
     } finally {
       setLoading(false);
     }
-  }, [id, security]);
-
-  useEffect(() => {
-    loadPartner();
-  }, [loadPartner]);
-
-  useEffect(() => {
-    if (!canCreateUser || !canReadGroups) return;
-
-    partnersAdapter.listGroups()
-      .then((groupsData) => setGroups(groupsData))
-      .catch(() => {});
-  }, [canCreateUser, canReadGroups]);
+  }, [applyPartner, canReadPartner, refetchPartner]);
 
   const isReady = formData
     ? Object.keys(validatePartnerForm(formData, requiredCustomFields)).length === 0
@@ -505,10 +508,11 @@ export default function PartnerShow() {
       <button
         type="button"
         onClick={() => setShowActionsMenu((open) => !open)}
-        className="flex h-8 items-center gap-1 border border-gray-300 px-3 text-xs text-gray-700 hover:bg-gray-50"
+        aria-label={t('Actions')}
+        title={t('Actions')}
+        className="somane-form-actions-trigger flex h-8 items-center gap-1 border border-gray-300 px-3 text-xs text-gray-700 hover:bg-gray-50"
       >
-        <FiSettings size={12} />
-        <span>{t('Actions')}</span>
+        <FiSettings size={16} aria-hidden="true" />
       </button>
 
       {showActionsMenu && (
@@ -632,6 +636,7 @@ export default function PartnerShow() {
     <UnifiedFormPage
       title={t('Partenaires')}
       recordLabel={getPartnerName(partner)}
+      recordStatus="record"
       pageLabel={t('Fiche partenaire')}
       mode="show"
       fallbackPath="/partners"
@@ -641,7 +646,6 @@ export default function PartnerShow() {
           ? { label: t('Nouveau'), onClick: handleNewPartner }
           : null
       }
-      onTitleClick={({ requestExit }) => requestExit()}
       actionsMenu={actionsMenu}
       onSave={canWritePartner ? () => save() : undefined}
       saving={saving}
