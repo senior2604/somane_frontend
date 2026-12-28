@@ -46,6 +46,10 @@ test('print settings update the paper preview and multi-piece preview navigates 
   });
   await page.route('**/api/**', async (route) => {
     const url = new URL(route.request().url());
+    if (/\/security\/me\/$/.test(url.pathname)) {
+      await route.fulfill({ json: { user: { id: 1, is_superuser: true }, subscribed_modules: ['comptabilite'] } });
+      return;
+    }
     if (/\/compta\/moves\/$/.test(url.pathname)) {
       await route.fulfill({ json: { count: pieces.length, results: pieces } });
       return;
@@ -58,6 +62,30 @@ test('print settings update the paper preview and multi-piece preview navigates 
   await page.getByRole('button', { name: 'Impression, import et export' }).click();
   await page.getByRole('menuitem', { name: 'Imprimer' }).click();
   await expect(page.getByRole('heading', { name: 'Mise en page du document' })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).fontSize)).toBe('16px');
+  const preview = page.locator('.somane-invoice-document--preview');
+  await expect.poll(() => preview.evaluate((element) => getComputedStyle(element).fontSize)).toBe('13px');
+  await expect.poll(() => page.locator('.somane-invoice-document__heading h1').evaluate((element) => getComputedStyle(element).fontSize)).toBe('22px');
+  await expect.poll(() => page.locator('.somane-invoice-document__lines td').first().evaluate((element) => getComputedStyle(element).fontSize)).toBe('12px');
+
+  const scaledPreview = await page.evaluate(() => {
+    const root = document.documentElement;
+    root.style.setProperty('--somane-root-font-size', '20px');
+    const previewElement = document.querySelector('.somane-invoice-document--preview');
+    const heading = document.querySelector('.somane-invoice-document__heading h1');
+    const cell = document.querySelector('.somane-invoice-document__lines td');
+    const result = {
+      preview: getComputedStyle(previewElement).fontSize,
+      heading: getComputedStyle(heading).fontSize,
+      cell: getComputedStyle(cell).fontSize,
+    };
+    root.style.setProperty('--somane-root-font-size', '16px');
+    root.style.setProperty('--somane-title-scale', '0.8');
+    result.scaledHeading = getComputedStyle(heading).fontSize;
+    root.style.removeProperty('--somane-title-scale');
+    return result;
+  });
+  expect(scaledPreview).toEqual({ preview: '16.25px', heading: '27.5px', cell: '15px', scaledHeading: '17.6px' });
 
   await page.getByLabel('Format').selectOption('A5');
   await page.getByLabel('Orientation').selectOption('landscape');

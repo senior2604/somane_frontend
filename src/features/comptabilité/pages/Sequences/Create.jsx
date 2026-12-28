@@ -235,6 +235,7 @@ export default function SequencesCreate() {
     <UnifiedFormPage
       title="Séquences"
       recordLabel={selectedType?.label || 'Nouvelle séquence'}
+      recordStatus="new"
       pageLabel="Création d’une séquence"
       fallbackPath="/comptabilite/sequences"
       primaryAction={{ label: 'Nouveau', path: '/comptabilite/sequences/create' }}

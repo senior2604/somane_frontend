@@ -7,7 +7,7 @@ import {
   FiCheck,
   FiClock,
   FiCopy,
-  FiMoreVertical,
+  FiSettings,
   FiPlus,
   FiTrash2,
 } from 'react-icons/fi';
@@ -496,9 +496,11 @@ export default function TaxGroupForm({ mode = 'create' }) {
       <button
         type="button"
         onClick={() => setActionsOpen((open) => !open)}
-        className="flex h-8 items-center gap-1 border border-gray-300 px-3 text-xs text-gray-700 transition-all hover:border-purple-500 hover:bg-purple-50 hover:text-purple-700"
+        aria-label="Actions"
+        title="Actions"
+        className="somane-form-actions-trigger flex h-8 items-center gap-1 border border-gray-300 px-3 text-xs text-gray-700 transition-all hover:border-purple-500 hover:bg-purple-50 hover:text-purple-700"
       >
-        <FiMoreVertical size={13} />
+        <FiSettings size={16} aria-hidden="true" />
         Actions
       </button>
       {actionsOpen && (
@@ -580,6 +582,7 @@ export default function TaxGroupForm({ mode = 'create' }) {
     <UnifiedFormPage
       title="Groupes de taxes"
       recordLabel={recordId ? (form.name || 'Groupe de taxes') : (form.name || 'Nouveau groupe')}
+      recordStatus={recordId ? (form.active === false ? 'inactive' : 'active') : 'new'}
       pageLabel={recordId ? 'Détail du groupe de taxes' : 'Création d’un groupe de taxes'}
       mode={recordId ? 'show' : 'create'}
       fallbackPath="/comptabilite/tax-groups"

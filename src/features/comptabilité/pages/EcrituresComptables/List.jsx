@@ -8,6 +8,7 @@ import {
   FiPlus,
 } from 'react-icons/fi';
 import UnifiedIndexPage from '../../../../components/UnifiedIndexPage';
+import Monetary, { getEntityCurrencyCode } from '../../../../components/Monetary';
 import EntityCard from '../../../../components/entities/EntityCard';
 import {
   FilterClear,
@@ -17,7 +18,7 @@ import {
   FilterSection,
 } from '../../../../components/shared/FilterPanel';
 import { useEntity } from '../../../../context/EntityContext';
-import { formatDate } from '../../../../utils/format';
+import { formatCurrency, formatDate } from '../../../../utils/format';
 import { entryLinesEntity } from '../../../../entities/accounting/entryLines.entity';
 import { entryLinesIndex } from '../../../../entities/accounting/entryLines.index';
 import { piecesPreviewAdapter } from '../../adapters/piecesPreviewAdapter';
@@ -54,14 +55,6 @@ const normalizeText = (value) => String(value || '')
   .toLowerCase()
   .normalize('NFD')
   .replace(/[\u0300-\u036f]/g, '');
-
-const formatAmount = (value, currency = 'XOF') => {
-  const amount = Number(value || 0);
-  const formatted = Number.isFinite(amount)
-    ? Math.round(amount).toLocaleString('fr-FR')
-    : '0';
-  return `${formatted} ${currency || 'XOF'}`;
-};
 
 const getObjectId = (value) => (typeof value === 'object' ? value?.id : value);
 
@@ -278,8 +271,8 @@ export default function EcrituresComptablesList() {
     },
     { id: 'partner', label: 'Partenaire', width: 170, minWidth: 120, value: getPartnerName, render: (value) => <span className="block truncate" title={value}>{value}</span> },
     { id: 'label', label: 'Libellé', width: 235, minWidth: 140, value: (line) => line?.name || '', render: (value) => <span className="block truncate" title={value}>{value || '—'}</span> },
-    { id: 'debit', label: 'Débit', width: 145, minWidth: 120, align: 'right', value: (line) => Number(line?.debit || 0), render: (value, line) => <span className="whitespace-nowrap">{formatAmount(value, line?.currency_code || line?.currency?.name)}</span> },
-    { id: 'credit', label: 'Crédit', width: 145, minWidth: 120, align: 'right', value: (line) => Number(line?.credit || 0), render: (value, line) => <span className="whitespace-nowrap">{formatAmount(value, line?.currency_code || line?.currency?.name)}</span> },
+    { id: 'debit', label: 'Débit', width: 145, minWidth: 120, align: 'right', numeric: true, value: (line) => Number(line?.debit || 0), render: (value) => <Monetary value={value} /> },
+    { id: 'credit', label: 'Crédit', width: 145, minWidth: 120, align: 'right', numeric: true, value: (line) => Number(line?.credit || 0), render: (value) => <Monetary value={value} /> },
     { id: 'reconcile', label: 'Lettrage', width: 115, minWidth: 95, value: getReconcileLabel, render: (_, line) => <span className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-medium ${getReconcileClass(line)}`}>{getReconcileLabel(line)}</span> },
     { id: 'state', label: 'État', width: 120, minWidth: 95, value: (line) => getStateLabel(getLineState(line)), render: (_, line) => <span className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-medium ${getStateClass(getLineState(line))}`}>{getStateLabel(getLineState(line))}</span> },
   ], [navigate]);
@@ -378,8 +371,8 @@ export default function EcrituresComptablesList() {
 
   const summaryValues = {
     'entry-count': filteredLines.length,
-    'entry-debit': formatAmount(filteredLines.reduce((sum, line) => sum + Number(line?.debit || 0), 0)),
-    'entry-credit': formatAmount(filteredLines.reduce((sum, line) => sum + Number(line?.credit || 0), 0)),
+    'entry-debit': formatCurrency(filteredLines.reduce((sum, line) => sum + Number(line?.debit || 0), 0), { currency: getEntityCurrencyCode(activeEntity) }),
+    'entry-credit': formatCurrency(filteredLines.reduce((sum, line) => sum + Number(line?.credit || 0), 0), { currency: getEntityCurrencyCode(activeEntity) }),
   };
 
   return <UnifiedIndexPage

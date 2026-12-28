@@ -5,6 +5,7 @@ import { FiAlertCircle, FiCheck, FiEye, FiPlus, FiRefreshCw, FiTrash2, FiX } fro
 import { useLocation, useNavigate } from 'react-router-dom';
 
 import UnifiedIndexPage from '../../../../components/UnifiedIndexPage';
+import Monetary from '../../../../components/Monetary';
 import { loansIndex } from '../../../../entities/accounting/lot3Indexes';
 import { FilterField, FilterGrid, FilterPanel, FilterSelect } from '../../../../components/shared/FilterPanel';
 import StatusBadge from '../../../../components/StatusBadge';
@@ -52,10 +53,6 @@ const PERIODICITIES = {
   semiannual: 'Semestre',
   annual: 'Année',
 };
-
-const formatMoney = (value, currency = 'XOF') => (
-  `${new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2 }).format(Number(value || 0))} ${currency || 'XOF'}`
-);
 
 const partnerLabel = (loan) => (
   loan.partner_name
@@ -284,22 +281,22 @@ export default function LoanList() {
     {
       id: 'amount', label: 'Montant emprunté', minWidth: 160, numeric: true,
       value: (row) => Number(row.loan_amount || 0),
-      render: (_, row) => <span className="font-semibold tabular-nums">{formatMoney(row.loan_amount, row.currency_code)}</span>,
+      render: (_, row) => <Monetary value={row.loan_amount} className="font-semibold" />,
     },
     {
       id: 'declared_total_interest', label: 'Total des intérêts', minWidth: 155, numeric: true,
       value: (row) => Number(row.declared_total_interest ?? row.rate ?? 0),
-      render: (_, row) => formatMoney(row.declared_total_interest ?? row.rate, row.currency_code),
+      render: (_, row) => <Monetary value={row.declared_total_interest ?? row.rate} />,
     },
     {
       id: 'total_interest', label: 'Intérêts calculés', minWidth: 155, numeric: true,
       value: (row) => Number(row.total_interest || 0),
-      render: (_, row) => formatMoney(row.total_interest, row.currency_code),
+      render: (_, row) => <Monetary value={row.total_interest} />,
     },
     {
       id: 'outstanding_balance', label: 'Solde impayé', minWidth: 155, numeric: true,
       value: (row) => Number(row.outstanding_balance ?? row.loan_amount ?? 0),
-      render: (_, row) => formatMoney(row.outstanding_balance ?? row.loan_amount, row.currency_code),
+      render: (_, row) => <Monetary value={row.outstanding_balance ?? row.loan_amount} />,
     },
     { id: 'interest_rate', label: "Taux d'intérêt", width: 125, numeric: true, value: (row) => Number(row.interest_rate || 0), render: (value) => Number(value || 0).toLocaleString('fr-FR') + ' %' },
     { id: 'periodicity', label: 'Périodicité', width: 125, value: (row) => PERIODICITIES[row.periodicity] || row.periodicity || '-' },
@@ -313,7 +310,7 @@ export default function LoanList() {
     {
       id: 'payment_amount', label: 'Échéance', minWidth: 145, numeric: true,
       value: (row) => Number(row.payment_amount || 0),
-      render: (_, row) => formatMoney(row.payment_amount, row.currency_code),
+      render: (_, row) => <Monetary value={row.payment_amount} />,
     },
     { id: 'journal', label: 'Journal', minWidth: 135, value: (row) => row.journal_name || '-' },
     { id: 'state', label: 'État', width: 105, value: (row) => loanStateLabel(row.state), render: (_, row) => <StateBadge state={row.state} /> },

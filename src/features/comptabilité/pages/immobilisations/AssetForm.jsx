@@ -801,7 +801,7 @@ export default function AssetForm({ mode = 'create' }) {
 
   const actionsMenu = (
     <div className="relative" ref={menuRef}>
-      <button type="button" onClick={() => setMenuOpen((value) => !value)} className="flex h-8 items-center gap-1 border border-gray-300 px-3 text-xs text-gray-700 hover:border-purple-500 hover:bg-purple-50 hover:text-purple-700"><FiSettings size={12} />Actions</button>
+      <button type="button" onClick={() => setMenuOpen((value) => !value)} aria-label="Actions" title="Actions" className="somane-form-actions-trigger flex h-8 items-center gap-1 border border-gray-300 px-3 text-xs text-gray-700 hover:border-purple-500 hover:bg-purple-50 hover:text-purple-700"><FiSettings size={16} aria-hidden="true" /></button>
       {menuOpen && <div className="absolute right-0 z-[80] mt-1 w-60 border border-gray-300 bg-white shadow-lg">
         <button type="button" onClick={() => navigate('/comptabilite/immobilisations')} className="w-full border-b border-gray-100 px-3 py-2 text-left text-xs hover:bg-purple-50">Liste des immobilisations</button>
         <button type="button" onClick={() => navigate('/comptabilite/categories-immobilisations')} className="w-full border-b border-gray-100 px-3 py-2 text-left text-xs hover:bg-purple-50">Catégories d'immobilisations</button>
@@ -959,6 +959,7 @@ export default function AssetForm({ mode = 'create' }) {
       <UnifiedFormPage
         title="Immobilisations"
         recordLabel={form.name || 'Brouillon'}
+        recordStatus={isShow ? (form.state || 'draft') : 'new'}
         pageLabel={isShow ? "Détail de l'immobilisation" : "Création d'une immobilisation"}
         mode={isShow ? 'show' : 'create'}
         fallbackPath="/comptabilite/immobilisations"

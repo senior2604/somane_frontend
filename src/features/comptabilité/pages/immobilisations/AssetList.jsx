@@ -4,6 +4,7 @@ import { FiCheck, FiEye, FiFolder, FiPause, FiPlus, FiTrash2, FiX } from 'react-
 import { useLocation, useNavigate } from 'react-router-dom';
 
 import UnifiedIndexPage from '../../../../components/UnifiedIndexPage';
+import Monetary from '../../../../components/Monetary';
 import { assetsIndex } from '../../../../entities/accounting/lot3Indexes';
 import { FilterField, FilterGrid, FilterPanel, FilterSelect } from '../../../../components/shared/FilterPanel';
 import axiosInstance from '../../../../config/axiosInstance';
@@ -17,7 +18,6 @@ import {
   METHODS,
   StateBadge,
   formatDate,
-  formatMoney,
   getActionErrorMessage,
   getActiveEntityId,
   normalizeText,
@@ -28,8 +28,6 @@ const MEMORY_KEY = 'comptabilite:assets:index:v1';
 const DEFAULT_COLUMNS = ['code', 'name', 'category', 'original_value', 'book_value', 'acquisition_date', 'method', 'state'];
 
 const categoryName = (asset) => asset.category_name || asset.category_id_label || asset.category?.name || '-';
-const currencyCode = (asset) => asset.currency_code || asset.currency_id_label || asset.currency?.code || 'XOF';
-
 export default function AssetList() {
   const { configuration } = useUi();
   const configuredList = useMemo(() => getConfiguredModelView(configuration, 'comptabilite.AccountAsset', 'list', {
@@ -151,10 +149,10 @@ export default function AssetList() {
     { id: 'name', label: 'Immobilisation', minWidth: 220, value: (row) => row.name || '-' },
     { id: 'category', label: 'Catégorie', minWidth: 190, value: categoryName },
     { id: 'nature', label: 'Nature', minWidth: 150, value: (row) => ASSET_TYPES.find((item) => item.id === row.asset_type)?.label || row.asset_type || '-' },
-    { id: 'original_value', label: "Valeur d'origine", minWidth: 155, numeric: true, value: (row) => Number(row.original_value || 0), render: (_, row) => formatMoney(row.original_value, currencyCode(row)) },
-    { id: 'depreciated_value', label: 'Amortissements', minWidth: 150, numeric: true, value: (row) => Number(row.depreciated_value || 0), render: (_, row) => formatMoney(row.depreciated_value, currencyCode(row)) },
-    { id: 'book_value', label: 'Valeur comptable', minWidth: 155, numeric: true, value: (row) => Number(row.book_value || 0), render: (_, row) => <span className="font-semibold tabular-nums">{formatMoney(row.book_value, currencyCode(row))}</span> },
-    { id: 'residual', label: 'Valeur amortissable', minWidth: 165, numeric: true, value: (row) => Number(row.value_residual || 0), render: (_, row) => formatMoney(row.value_residual, currencyCode(row)) },
+    { id: 'original_value', label: "Valeur d'origine", minWidth: 155, numeric: true, value: (row) => Number(row.original_value || 0), render: (_, row) => <Monetary value={row.original_value} /> },
+    { id: 'depreciated_value', label: 'Amortissements', minWidth: 150, numeric: true, value: (row) => Number(row.depreciated_value || 0), render: (_, row) => <Monetary value={row.depreciated_value} /> },
+    { id: 'book_value', label: 'Valeur comptable', minWidth: 155, numeric: true, value: (row) => Number(row.book_value || 0), render: (_, row) => <Monetary value={row.book_value} className="font-semibold" /> },
+    { id: 'residual', label: 'Valeur amortissable', minWidth: 165, numeric: true, value: (row) => Number(row.value_residual || 0), render: (_, row) => <Monetary value={row.value_residual} /> },
     { id: 'acquisition_date', label: "Date d'acquisition", width: 130, value: (row) => row.acquisition_date, render: formatDate },
     { id: 'method', label: 'Méthode', minWidth: 160, value: (row) => METHODS.find((item) => item.id === row.depreciate_method)?.label || row.depreciate_method || '-' },
     { id: 'state', label: 'État', width: 130, value: (row) => ASSET_STATES[row.state] || row.state, render: (_, row) => <StateBadge state={row.state} /> },

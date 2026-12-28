@@ -6,9 +6,73 @@ import { useNavigate } from "react-router-dom";
 import { authService } from "../../services/authService";
 import { securityService } from "../../services/securityAccess";
 import { API_CONFIG } from "../../config/api";
+import { useEntity } from "../../context/EntityContext";
+
+const extractList = (response) => {
+  const data = response?.data ?? response;
+  if (Array.isArray(data)) return data;
+  if (Array.isArray(data?.results)) return data.results;
+  if (Array.isArray(data?.data)) return data.data;
+  return [];
+};
+
+const isEnabled = (value) => value === true || value === 1 || String(value).toLowerCase() === 'true';
+
+const getRelatedId = (value) => {
+  if (value && typeof value === 'object') {
+    const related = value.entite ?? value.entity ?? value.company ?? value.entite_details;
+    if (related && related !== value) return getRelatedId(related);
+    return value.entite_id ?? value.entity_id ?? value.company_id
+      ?? value.id ?? value.pk ?? value.value ?? null;
+  }
+  return value ?? null;
+};
+
+const getProfileEntity = (link) => {
+  if (!link) return null;
+  const related = link.entite_details ?? link.entite ?? link.entity ?? link.company;
+  if (related && typeof related === 'object') {
+    const id = getRelatedId(related);
+    return id == null ? null : { ...related, id };
+  }
+
+  const id = getRelatedId(link);
+  if (id == null) return null;
+  const name = link.raison_sociale ?? link.nom ?? link.name ?? '';
+  return { id, raison_sociale: name, nom: name, statut: true };
+};
+
+const findProfileDefaultEntity = (user, entities) => {
+  if (!user || user.default_entity_invalid || user.default_entity_configured === false) return null;
+  const links = Array.isArray(user.entites) ? user.entites : [];
+  const defaultLink = links.find((link) => isEnabled(link.defaut ?? link.est_defaut));
+  const profileEntity = getProfileEntity(defaultLink);
+  if (!profileEntity) return null;
+
+  const configuredId = user.entite_active ?? user.company_id ?? null;
+  if (configuredId != null && String(configuredId) !== String(profileEntity.id)) return null;
+  return entities.find((entity) => String(entity.id) === String(profileEntity.id)) || profileEntity;
+};
+
+const persistActiveEntity = (entity, selectEntity) => {
+  if (entity?.id === undefined || entity?.id === null) return;
+
+  selectEntity(entity);
+  localStorage.setItem('entite_active', String(entity.id));
+  localStorage.setItem('entiteSelectedAt', new Date().toISOString());
+
+  const user = authService.getUser();
+  if (user) {
+    authService.setUser({ ...user, company_id: entity.id, entite_active: entity.id });
+  }
+  authService.setActiveEntite(entity.id);
+  window.dispatchEvent(new Event('somane:auth-changed'));
+  window.dispatchEvent(new CustomEvent('somane:entity-changed', { detail: entity }));
+};
 
 export default function LoginPage() {
   const navigate = useNavigate();
+  const { selectEntity } = useEntity();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -38,14 +102,17 @@ if (resp.data?.access) {
     authService.setRefreshToken(resp.data.refresh);
   }
 
+    // Une nouvelle connexion doit recalculer l'entité à partir des affiliations
+    // de ce compte, sans réutiliser le choix d'un précédent utilisateur.
+    localStorage.removeItem('currentEntite');
+    localStorage.removeItem('entiteActive');
+    localStorage.removeItem('entite_active');
+    localStorage.removeItem('entiteSelectedAt');
+    localStorage.removeItem('userEntites');
+    window.dispatchEvent(new CustomEvent('somane:entity-changed', { detail: null }));
+
     if (resp.data.user) {
       authService.setUser(resp.data.user);
-
-      if (resp.data.user.entite_active) {
-        authService.setActiveEntite(resp.data.user.entite_active);
-      }
-
-      localStorage.setItem("entiteActive", resp.data.user.entite_active || "");
     }
 
     // Prévenir AuthProvider / les écrans abonnés que la session vient de changer.
@@ -60,7 +127,7 @@ if (resp.data?.access) {
     }
 
     console.log("✅ Connexion réussie avec JWT");
-    await fetchUserEntites(resp.data.access);
+    await fetchUserEntites(resp.data.access, resp.data.user);
   }
      else {
       setError("Connexion réussie mais aucun token JWT reçu.");
@@ -90,7 +157,7 @@ if (resp.data?.access) {
   }
 };
 
-  const fetchUserEntites = async (accessToken) => {
+  const fetchUserEntites = async (accessToken, loginUser = null) => {
     try {
       // ✅ Endpoint correct selon vos logs : /api/entites/
       const response = await axios.get(`${API_CONFIG.BASE_URL}/entites/`, {
@@ -101,48 +168,79 @@ if (resp.data?.access) {
         timeout: 10000,
       });
 
-      // ✅ Gestion flexible du format de réponse
-      let userEntites = [];
-      if (Array.isArray(response.data)) {
-        userEntites = response.data;
-      } else if (response.data && Array.isArray(response.data.results)) {
-        userEntites = response.data.results;
-      } else if (response.data && Array.isArray(response.data.data)) {
-        userEntites = response.data.data;
-      }
+      const activeEntites = extractList(response).filter((entity) => isEnabled(entity.statut));
 
-      // ✅ Ne garder que les entités actives
-      const activeEntites = userEntites.filter(e => e.statut);
-
-      // Stocker dans localStorage
       localStorage.setItem("userEntites", JSON.stringify(activeEntites));
-      
-      // Démarrer le workflow de sélection
-      handleEntiteWorkflow(activeEntites);
+
+      const user = authService.getUser() || loginUser;
+      const configuredId = user?.entite_active ?? user?.company_id ?? null;
+      const defaultEntity = findProfileDefaultEntity(user, activeEntites)
+        || (user?.default_entity_configured === false ? null : activeEntites.find((entity) => (
+          isEnabled(entity.est_defaut)
+          && (configuredId == null || String(entity.id) === String(configuredId))
+        )))
+        || null;
+
+      handleEntiteWorkflow(activeEntites, user, defaultEntity);
       
     } catch (err) {
       console.error("Erreur lors de la récupération des entités:", err);
-      
-      // En cas d'erreur API, aller au dashboard
-      // (ProtectedLayout redirigera si nécessaire)
-      navigate("/dashboard");
+
+      // La réponse de connexion contient déjà l'affiliation par défaut. Si la
+      // liste détaillée des entités est indisponible, conserver cette entité.
+      const profileEntities = Array.isArray(loginUser?.entites) ? loginUser.entites : [];
+      const profileDefault = findProfileDefaultEntity(loginUser, []);
+      const onlyProfileEntity = profileEntities.length === 1
+        ? getProfileEntity(profileEntities[0])
+        : null;
+      const fallbackEntity = profileDefault || onlyProfileEntity;
+      const isSuperuser = isEnabled(loginUser?.is_superuser)
+        || isEnabled(authService.getSecurity()?.user?.is_superuser);
+
+      if (loginUser?.default_entity_invalid) {
+        navigate('/select-entite', { state: { invalidDefault: true }, replace: true });
+      } else if (profileEntities.length > 1 && isSuperuser) {
+        navigate('/select-entite', { replace: true });
+      } else if (fallbackEntity) {
+        persistActiveEntity(fallbackEntity, selectEntity);
+        localStorage.setItem('userEntites', JSON.stringify(
+          profileEntities.map(getProfileEntity).filter(Boolean)
+        ));
+        navigate('/dashboard', { replace: true });
+      } else {
+        navigate('/select-entite', { replace: true });
+      }
     }
   };
 
-  const handleEntiteWorkflow = (entites) => {
+  const handleEntiteWorkflow = (entites, loginUser = null, preferredEntity = null) => {
     if (!entites || entites.length === 0) {
-      // Aucune entité → rediriger vers création
-      navigate("/no-entite");
-    } else if (entites.length === 1) {
-      // Une seule entité → sélection automatique
-      const entite = entites[0];
-      localStorage.setItem("currentEntite", JSON.stringify(entite));
-      localStorage.setItem("entiteActive", entite.id.toString());
-      navigate("/dashboard");
-    } else {
-      // Plusieurs entités → page de sélection
-      navigate("/select-entite");
+      localStorage.removeItem('currentEntite');
+      navigate('/no-entite', { replace: true });
+      return;
     }
+
+    if (loginUser?.default_entity_invalid) {
+      navigate('/select-entite', { state: { invalidDefault: true }, replace: true });
+      return;
+    }
+
+    const isSuperuser = isEnabled(loginUser?.is_superuser)
+      || isEnabled(authService.getSecurity()?.user?.is_superuser);
+    const entite = entites.length === 1
+      ? entites[0]
+      : (isSuperuser ? null : preferredEntity);
+
+    if (entite) {
+      persistActiveEntity(entite, selectEntity);
+      navigate('/dashboard', { replace: true });
+      return;
+    }
+
+    localStorage.removeItem('currentEntite');
+    localStorage.removeItem('entiteActive');
+    localStorage.removeItem('entite_active');
+    navigate('/select-entite', { replace: true });
   };
 
   return (

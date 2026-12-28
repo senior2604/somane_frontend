@@ -3,6 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useNavigate, useRevalidator } from 'react-router-dom';
 import { FiDownload, FiEye, FiPlus, FiTrash2, FiUpload } from 'react-icons/fi';
 import UnifiedIndexPage from '../../../../components/UnifiedIndexPage';
+import Monetary from '../../../../components/Monetary';
 import Badge from '../../../../components/shared/Badge';
 import {
   FilterClear,
@@ -182,7 +183,7 @@ export default function AccountList() {
 
   const baseColumns = useMemo(() => [
     {
-      id: 'number', label: 'Numéro de compte', minWidth: 145, value: (row) => row.code || '',
+      id: 'number', label: 'Numéro de compte', minWidth: 170, value: (row) => row.code || '',
       render: (_, row) => <span className="font-mono font-semibold text-purple-700">{row.code || '-'}</span>,
     },
     { id: 'name', label: 'Libellé', minWidth: 220, value: (row) => row.name || '-' },
@@ -200,7 +201,7 @@ export default function AccountList() {
       id: 'reconcile', label: 'Lettrable', width: 90, value: (row) => row.reconcile ? 'Oui' : 'Non',
       render: (_, row) => <Badge color={row.reconcile ? 'green' : 'slate'}>{row.reconcile ? 'Oui' : 'Non'}</Badge>,
     },
-    { id: 'current_balance', label: 'Solde actuel', minWidth: 120, numeric: true, value: (row) => row.current_balance ?? '' },
+    { id: 'current_balance', label: 'Solde actuel', minWidth: 120, numeric: true, value: (row) => row.current_balance ?? '', render: (value) => <Monetary value={value} /> },
     {
       id: 'status', label: 'Statut', width: 90, value: (row) => row.active === false ? 'Inactif' : 'Actif',
       render: (_, row) => <Badge color={row.active === false ? 'slate' : 'green'}>{row.active === false ? 'Inactif' : 'Actif'}</Badge>,

@@ -1,22 +1,23 @@
 import React, {
   useCallback,
   useEffect,
-  useMemo,
   useRef,
   useState,
 } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { businessCacheKey, businessContextStorageKey } from '../services/businessCacheScope';
+import { getInvalidRequiredControl, shouldConfirmUnsavedChanges } from '../utils/unsavedChanges';
+import { formatFormHeaderIdentity } from '../utils/formHeaderIdentity';
 import { useLanguage } from '../context/LanguageContext';
 import { isCorePage } from '../services/pageModule';
 import { useNotifications } from '../context/NotificationContext';
 import { useAppearancePreferences } from '../context/AppearancePreferencesContext';
 import { FormMessage } from './FeedbackPrimitives';
 import {
-  FiChevronRight,
   FiChevronDown,
   FiInfo,
   FiPlus,
+  FiSettings,
   FiSearch,
   FiUploadCloud,
   FiX,
@@ -154,6 +155,7 @@ const resolvePreviousPages = (currentPath, locationState) => {
 export default function UnifiedFormPage({
   title,
   recordLabel = '',
+  recordStatus,
   pageLabel,
   mode = 'create',
   fallbackPath = '/dashboard',
@@ -161,7 +163,6 @@ export default function UnifiedFormPage({
   className = '',
 
   primaryAction = { label: 'Nouveau', icon: <FiPlus size={12} /> },
-  onTitleClick,
   headerActions = [],
   headerActionsCentered = true,
   actionsMenu,
@@ -176,6 +177,7 @@ export default function UnifiedFormPage({
   buildReturnState,
 
   hasUnsavedChanges = false,
+  onExitWithoutPrompt,
   exitTitle = 'Modifications non sauvegardées',
   exitMessage = 'Vous avez des modifications non sauvegardées. Voulez-vous les enregistrer avant de quitter cette page ?',
   exitSaveLabel = 'Enregistrer',
@@ -208,6 +210,7 @@ export default function UnifiedFormPage({
   const effectivePullToHeader = isCoreModulePage ? 0 : pullToHeader;
   const currentPath = `${location.pathname}${location.search || ''}`;
   const resolvedPageLabel = pageLabel || (mode === 'show' ? `Détail ${title}` : `Création ${title}`);
+  const headerIdentity = formatFormHeaderIdentity({ recordLabel, status: recordStatus, mode });
   const resolvedMemoryKey = memoryKey
     ? `${FORM_MEMORY_PREFIX}:${memoryKey}`
     : `${FORM_MEMORY_PREFIX}:${currentPath}`;
@@ -220,6 +223,7 @@ export default function UnifiedFormPage({
   const [recordNavigatorOpen, setRecordNavigatorOpen] = useState(false);
   const [recordNavigatorSearch, setRecordNavigatorSearch] = useState('');
   const recordNavigatorRef = useRef(null);
+  const formRootRef = useRef(null);
   const restoredRef = useRef(false);
   const saveTimerRef = useRef(null);
   const lastFeedbackRef = useRef('');
@@ -363,13 +367,20 @@ export default function UnifiedFormPage({
 
   const requestExit = useCallback(target => {
     const destination = target || getReturnTarget();
-    if (!hasUnsavedChanges) {
+    if (typeof onExitWithoutPrompt === 'function' && onExitWithoutPrompt() === false) return;
+    const invalidRequired = getInvalidRequiredControl(formRootRef.current);
+    if (invalidRequired && hasUnsavedChanges) {
+      invalidRequired.reportValidity?.();
+      invalidRequired.focus?.();
+      return;
+    }
+    if (!shouldConfirmUnsavedChanges({ dirty: hasUnsavedChanges, hasInvalidRequired: Boolean(invalidRequired) })) {
       performNavigation(destination);
       return;
     }
     setPendingTarget(destination);
     setExitDialogOpen(true);
-  }, [getReturnTarget, hasUnsavedChanges, performNavigation]);
+  }, [getReturnTarget, hasUnsavedChanges, onExitWithoutPrompt, performNavigation]);
 
   const save = useCallback(async ({ returnAfterSave = autoReturnAfterSave } = {}) => {
     debugUnifiedForm('Demande d’enregistrement', {
@@ -457,11 +468,6 @@ export default function UnifiedFormPage({
     });
   };
 
-  const history = useMemo(() => previousPages.slice(-1), [previousPages]);
-  const recordLabelIsCurrentItem = Boolean(
-    recordLabel && history[0]?.label?.trim().toLowerCase() === String(title).trim().toLowerCase(),
-  );
-
   if (noContext) {
     return (
       <div
@@ -483,6 +489,7 @@ export default function UnifiedFormPage({
 
   return (
     <div
+      ref={formRootRef}
       className={classNames(
         'somane-page-layout unified-form-root',
         isAccountingModulePage && 'somane-page-layout--accounting',
@@ -528,44 +535,17 @@ export default function UnifiedFormPage({
               )}
 
               <div className="flex min-w-0 flex-col justify-center">
-                {history.length > 0 && (
-                  <div className="somane-breadcrumb mb-0.5 flex h-3 max-w-[440px] items-center gap-1 overflow-hidden text-[10px] leading-none text-gray-500" aria-label="Fil d’Ariane">
-                    {history.map((page, index) => (
-                      <React.Fragment key={`${page.path}-${index}`}>
-                        {index > 0 && (
-                          <FiChevronRight className="shrink-0 text-gray-400" size={10} strokeWidth={2.4} />
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => requestExit({
-                            path: page.path,
-                            state: { restoredFromSmartBack: true },
-                          })}
-                          className="somane-breadcrumb__link max-w-44 truncate transition-colors hover:text-purple-700"
-                          title={`Revenir à ${page.label}`}
-                        >
-                          {t(page.label)}
-                        </button>
-                      </React.Fragment>
-                    ))}
-                  </div>
-                )}
-                <div className="flex min-w-0 items-baseline gap-1.5">
+                <div className="flex min-w-0 flex-col items-start gap-0.5">
                   <button
                     type="button"
-                    onClick={() => {
-                      if (onTitleClick) onTitleClick({ requestExit, getReturnTarget });
-                      else requestExit({ path: fallbackPath, state: { restoredFromSmartBack: true } });
-                    }}
-                    className="min-w-0 truncate text-left text-base font-bold leading-tight text-gray-900 transition-all duration-200 hover:text-purple-600"
+                    onClick={() => requestExit({ path: fallbackPath, state: { restoredFromSmartBack: true } })}
+                    className="somane-form-header-module max-w-full min-w-0 truncate text-left text-xs font-medium leading-tight text-gray-700 transition-all duration-200 hover:text-purple-600"
                   >
-                    {recordLabelIsCurrentItem && title !== 'Pièces comptables'
-                      ? recordLabel
-                    : title === 'Pièces comptables' ? t('Écriture') : t(title)}
+                    {t(title)}
                   </button>
-                  {recordLabel && (!recordLabelIsCurrentItem || title === 'Pièces comptables') && (
-                    <span className="max-w-48 truncate text-xs font-medium text-gray-700">
-                      {recordLabel}
+                  {headerIdentity && (
+                    <span className="somane-form-header-identity max-w-64 truncate text-xs font-medium leading-tight" style={{ color: 'var(--somane-primary)' }} title={headerIdentity}>
+                      {headerIdentity}
                     </span>
                   )}
                 </div>
@@ -658,27 +638,33 @@ export default function UnifiedFormPage({
                 </button>
               ))}
 
-              {actionsMenu && (
-                <div className="somane-form-actions-menu" title="Actions">
-                  {actionsMenu}
-                </div>
-              )}
+              <div className="somane-form-actions-menu" title={actionsMenu ? 'Actions' : 'Aucune action disponible'}>
+                {actionsMenu || (
+                  <button
+                    type="button"
+                    disabled
+                    title="Aucune action disponible"
+                    aria-label="Actions"
+                    className="somane-icon-btn somane-icon-btn--round somane-form-actions-trigger disabled:cursor-not-allowed"
+                  >
+                    <FiSettings size={16} aria-hidden="true" />
+                  </button>
+                )}
+              </div>
 
-              {onSave && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    debugUnifiedForm('Clic sur le bouton Enregistrer', { currentPath, saveLabel });
-                    void save();
-                  }}
-                  disabled={saving || saveDisabled}
-                  title={saveLabel}
-                  aria-label={saveLabel}
-                  className="somane-icon-btn somane-icon-btn--primary somane-icon-btn--round disabled:cursor-not-allowed"
-                >
-                  {saveIcon}
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={onSave ? () => {
+                  debugUnifiedForm('Clic sur le bouton Enregistrer', { currentPath, saveLabel });
+                  void save();
+                } : undefined}
+                disabled={!onSave || saving || saveDisabled}
+                title={!onSave ? 'Enregistrement non disponible' : saving ? 'Enregistrement en cours' : saveDisabled ? 'Enregistrement non disponible' : saveLabel}
+                aria-label="Enregistrer"
+                className="somane-icon-btn somane-icon-btn--primary somane-icon-btn--round disabled:cursor-not-allowed"
+              >
+                {saveIcon}
+              </button>
 
               <button
                 type="button"
@@ -689,11 +675,12 @@ export default function UnifiedFormPage({
               >
                 <FiX size={16} />
               </button>
+
             </div>
 
             {headerActionsCentered && headerActions.length > 0 && (
               <div className="somane-form-extra-actions pointer-events-none">
-                {headerActions.map((action) => (
+                {headerActions.map(action => (
                   <button
                     key={action.id || action.label}
                     type="button"
@@ -705,7 +692,7 @@ export default function UnifiedFormPage({
                       action.className,
                     )}
                   >
-                    {action.icon}{action.label && <span>{action.label}</span>}
+                    {action.icon}{action.label && <span>{t(action.label)}</span>}
                   </button>
                 ))}
               </div>

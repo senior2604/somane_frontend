@@ -688,8 +688,8 @@ function ActionsMenu({ state, disabled, canDuplicate, canResetToDraft, onAction,
 
   return (
     <div ref={rootRef} className="relative">
-      <button type="button" onClick={() => setOpen((value) => !value)} className="flex h-8 items-center gap-1 border border-gray-300 px-3 text-xs text-gray-700 transition-all hover:border-purple-500 hover:bg-purple-50 hover:text-purple-700">
-        <FiSettings size={13} /> Actions
+      <button type="button" onClick={() => setOpen((value) => !value)} aria-label="Actions" title="Actions" className="somane-form-actions-trigger flex h-8 items-center gap-1 border border-gray-300 px-3 text-xs text-gray-700 transition-all hover:border-purple-500 hover:bg-purple-50 hover:text-purple-700">
+        <FiSettings size={16} aria-hidden="true" />
       </button>
       {open && (
         <div className="absolute right-0 top-full z-[120] mt-1 w-52 border border-gray-300 bg-white py-1 shadow-lg">
@@ -2099,6 +2099,7 @@ export default function LoanForm({ mode = 'create' }) {
     <UnifiedFormPage
       title="Emprunts"
       recordLabel={formData.name || 'Nouvel emprunt'}
+      recordStatus={isShowMode ? (formData.state || 'draft') : 'new'}
       pageLabel={isShowMode ? "Détail de l'emprunt" : "Création d'un emprunt"}
       mode={isShowMode ? 'show' : 'create'}
       fallbackPath="/comptabilite/emprunts"

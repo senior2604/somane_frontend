@@ -8,20 +8,20 @@ jest.mock('../context/NotificationContext', () => ({
 }));
 
 const rows = [
-  { id: 'z', name: 'Zulu' },
-  { id: 'a', name: 'Alpha' },
+  { id: 'z', name: 'Zulu', detail: 'Z' },
+  { id: 'a', name: 'Alpha', detail: 'A' },
 ];
 
-const renderIndex = () => render(
+const renderIndex = ({ allowColumnVisibility = false } = {}) => render(
   <MemoryRouter>
     <UnifiedIndexPage
       title="Éléments"
       rows={rows}
-      columns={[{ id: 'name', label: 'Nom' }]}
+      columns={[{ id: 'name', label: 'Nom', minWidth: 200 }, { id: 'detail', label: 'Détail', minWidth: 120 }]}
       rowKey="id"
       viewModes={['list']}
       allowColumnResize
-      allowColumnVisibility={false}
+      allowColumnVisibility={allowColumnVisibility}
       lockMainScroll={false}
     />
   </MemoryRouter>,
@@ -44,7 +44,7 @@ const ControlledSortIndex = ({ onSortChange }) => {
       <UnifiedIndexPage
         title="Éléments"
         rows={rows}
-        columns={[{ id: 'name', label: 'Nom' }]}
+        columns={[{ id: 'name', label: 'Nom' }, { id: 'detail', label: 'Détail' }]}
         rowKey="id"
         viewModes={['list']}
         allowColumnResize={false}
@@ -95,15 +95,47 @@ test('controlled server-side sorting sends all three states to the page', () => 
   expect(onSortChange).toHaveBeenLastCalledWith('name', 'asc', expect.objectContaining({ id: 'name' }));
 });
 
-test('clicking the sort icon or the header edge still changes the sort state', () => {
+test('clicking the resize handle does not sort, while clicking the header still sorts', () => {
   renderIndex();
   const header = screen.getByRole('columnheader', { name: 'Nom' });
 
-  fireEvent.click(screen.getByRole('button', { name: 'Trier Nom par ordre croissant' }).querySelector('svg'));
-  expect(header).toHaveAttribute('aria-sort', 'ascending');
-
   fireEvent.click(screen.getByRole('button', { name: 'Redimensionner Nom' }));
-  expect(header).toHaveAttribute('aria-sort', 'descending');
+  expect(header).toHaveAttribute('aria-sort', 'none');
+
+  fireEvent.click(header);
+  expect(header).toHaveAttribute('aria-sort', 'ascending');
+});
+
+test('dragging the resize handle changes the rendered column width', () => {
+  const { container } = renderIndex();
+  const header = screen.getByRole('columnheader', { name: 'Nom' });
+  const handle = screen.getByRole('button', { name: 'Redimensionner Nom' });
+  const startWidth = Number.parseFloat(header.style.width);
+  jest.spyOn(header, 'getBoundingClientRect').mockReturnValue({ width: startWidth, x: 0, right: startWidth, left: 0 });
+
+  fireEvent.mouseDown(handle, { clientX: 100 });
+  fireEvent.mouseMove(document, { clientX: 160 });
+  fireEvent.mouseUp(document);
+
+  expect(Number.parseFloat(header.style.width)).toBeGreaterThan(startWidth);
+  expect(container.querySelector('.somane-list-table-scroll')).toBeInTheDocument();
+});
+
+test('resetting column widths restores the configured width after resizing', () => {
+  renderIndex({ allowColumnVisibility: true });
+  const header = screen.getByRole('columnheader', { name: 'Nom' });
+  const handle = screen.getByRole('button', { name: 'Redimensionner Nom' });
+  const initialWidth = Number.parseFloat(header.style.width);
+  jest.spyOn(header, 'getBoundingClientRect').mockReturnValue({ width: initialWidth, x: 0, right: initialWidth, left: 0 });
+
+  fireEvent.mouseDown(handle, { clientX: 100 });
+  fireEvent.mouseMove(document, { clientX: 160 });
+  fireEvent.mouseUp(document);
+  expect(Number.parseFloat(header.style.width)).toBeGreaterThan(initialWidth);
+
+  fireEvent.click(screen.getByTitle('Afficher ou masquer les colonnes'));
+  fireEvent.click(screen.getByText('Reinitialiser la largeur des colonnes'));
+  expect(Number.parseFloat(header.style.width)).toBe(initialWidth);
 });
 
 test('delays preview loading and aborts its request after leaving the row', async () => {

@@ -382,11 +382,11 @@ export default function SequencesShow() {
       <button
         type="button"
         onClick={() => setShowActionsMenu((open) => !open)}
-        className="flex h-8 items-center gap-1 border border-gray-300 px-3 text-xs text-gray-700 transition-all duration-200 hover:scale-105 hover:border-purple-500 hover:bg-purple-50 hover:text-purple-700"
+        aria-label="Actions"
+        className="somane-form-actions-trigger flex h-8 items-center gap-1 border border-gray-300 px-3 text-xs text-gray-700 transition-all duration-200 hover:scale-105 hover:border-purple-500 hover:bg-purple-50 hover:text-purple-700"
         title="Actions"
       >
-        <FiSettings size={12} />
-        Actions
+        <FiSettings size={16} aria-hidden="true" />
       </button>
       {showActionsMenu && (
         <div className="absolute right-0 top-full z-[120] mt-1 w-56 border border-gray-300 bg-white py-1 shadow-lg">
@@ -475,6 +475,7 @@ export default function SequencesShow() {
     <UnifiedFormPage
       title="Séquences"
       recordLabel={formData.name || sequenceType?.label || 'Séquence'}
+      recordStatus="record"
       pageLabel="Modification de la séquence"
       mode="show"
       fallbackPath="/comptabilite/sequences"

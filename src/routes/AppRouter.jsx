@@ -1,9 +1,10 @@
 // src/routes/AppRouter.jsx
-import React, { Suspense } from 'react';
-import { createBrowserRouter, Navigate, Route, RouterProvider, Routes, useNavigation, useRevalidator, useRouteLoaderData } from "react-router-dom";
+import React, { Suspense, useRef } from 'react';
+import { createBrowserRouter, Navigate, Route, RouterProvider, Routes, useLocation, useNavigation, useRevalidator, useRouteLoaderData } from "react-router-dom";
 import ProtectedLayout from "../components/Layout/ProtectedLayout";
 import RequireAuth from "../components/RequireAuth";
 import ModuleSubscriptionGate from "../components/ModuleSubscriptionGate";
+import CoreToolbarPortal from "../components/CoreToolbarPortal";
 import PermissionGate from "../components/PermissionGate";
 import ActivationPage from "../pages/Auth/ActivationPage";
 import ConfirmResetPage from "../pages/Auth/ConfirmResetPage";
@@ -26,7 +27,6 @@ import TranslationsPage from "../pages/Languages/TranslationsPage";
 import LoginPage from "../pages/Login/LoginPage";
 import ModulesPage from "../pages/Modules/ModulesPage";
 import PartnerBanksPage from "../pages/PartnerBanks/PartnerBanksPage";
-import PartnersPage from "../pages/Partners/PartnersPage";
 import PartnersCreate from "../pages/Partners/Create.jsx";
 import PartnersShow from "../pages/Partners/Show.jsx";
 import PartnersList from "../pages/Partners/List.jsx";
@@ -228,6 +228,12 @@ const LoadingFallback = () => (
 );
 
 const SomaneAIPage = () => (
+  <>
+  <CoreToolbarPortal>
+    <div className="somane-core-custom-toolbar">
+      <h1 className="somane-core-toolbar-title">Somane AI</h1>
+    </div>
+  </CoreToolbarPortal>
   <div className="min-h-screen bg-gradient-to-br from-gray-50 to-white">
     <div className="max-w-6xl mx-auto px-4 py-8">
       <div className="bg-white rounded-xl shadow-lg p-8">
@@ -246,6 +252,7 @@ const SomaneAIPage = () => (
       </div>
     </div>
   </div>
+  </>
 );
 
 const isValidRouteComponent = (value) => (
@@ -288,12 +295,17 @@ const RoutePage = ({ component, name }) => {
 
 // ========== ROUTER PRINCIPAL ==========
 function AppRoutes() {
+  const location = useLocation();
   const navigation = useNavigation();
   const revalidator = useRevalidator();
   const rootLoaderData = useRouteLoaderData('app-root');
+  const committedLocation = useRef(location);
+  const isLoading = navigation.state !== 'idle' || revalidator.state !== 'idle';
+  if (!isLoading) committedLocation.current = location;
+  const displayLocation = isLoading ? committedLocation.current : location;
   return (
     <>
-      <GlobalLoadingIndicator navigationPending={navigation.state !== 'idle' || revalidator.state !== 'idle'} />
+      <GlobalLoadingIndicator navigationPending={isLoading} />
       <GlobalBlocker />
       {rootLoaderData?.navigationError && (
         <NavigationLoadError
@@ -302,7 +314,7 @@ function AppRoutes() {
           retrying={revalidator.state !== 'idle'}
         />
       )}
-      <Routes>
+      <Routes location={displayLocation}>
         {/* ROUTES PUBLIQUES */}
         {process.env.NODE_ENV === 'development' && (
           <>
@@ -332,7 +344,7 @@ function AppRoutes() {
           <Route path="/entities/create" element={<PermissionGate model="core.Entite" action="create"><EntitiesCreate /></PermissionGate>} />
           <Route path="/entities" element={<PermissionGate model="core.Entite"><EntitiesList /></PermissionGate>} />
           <Route path="/entities/:id" element={<PermissionGate model="core.Entite"><EntitiesShow /></PermissionGate>} />
-          <Route path="/partner" element={<PermissionGate model="core.Partenaire"><PartnersPage /></PermissionGate>} />
+          <Route path="/partner" element={<Navigate to="/partners" replace />} />
           <Route path="/partners/create" element={<PermissionGate model="core.Partenaire" action="create"><PartnersCreate /></PermissionGate>} />
           <Route path="/partners" element={<PermissionGate model="core.Partenaire"><PartnersList /></PermissionGate>} />
           <Route path="/partners/:id" element={<PermissionGate model="core.Partenaire"><PartnersShow /></PermissionGate>} />
@@ -457,7 +469,7 @@ function AppRoutes() {
             <Route path="new" element={<AccountCreate />} />
             <Route path="import" element={<AccountImport />} />
             <Route path=":id" element={<AccountDetail />} />
-            <Route path=":id/edit" element={<AccountEdit />} />
+            <Route path=":id/edit" element={<AccountEdit mode="show" />} />
           </Route>
 
           <Route path="journaux">
@@ -665,6 +677,11 @@ const router = createBrowserRouter([{
   id: 'app-root',
   path: '*',
   loader: loadAccountingNavigation,
+  shouldRevalidate: ({ currentUrl, nextUrl, defaultShouldRevalidate }) => (
+    currentUrl.pathname !== nextUrl.pathname
+    || currentUrl.search !== nextUrl.search
+    || defaultShouldRevalidate
+  ),
   element: <AppRoutes />,
 }]);
 

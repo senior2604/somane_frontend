@@ -337,9 +337,11 @@ export default function FrameworkForm({ mode = 'create' }) {
       <button
         type="button"
         onClick={() => setActionsOpen((open) => !open)}
-        className="flex h-8 items-center gap-1 border border-gray-300 px-3 text-xs text-gray-700 transition-all hover:border-purple-500 hover:bg-purple-50 hover:text-purple-700"
+        aria-label="Actions"
+        title="Actions"
+        className="somane-form-actions-trigger flex h-8 items-center gap-1 border border-gray-300 px-3 text-xs text-gray-700 transition-all hover:border-purple-500 hover:bg-purple-50 hover:text-purple-700"
       >
-        <FiSettings size={12} /> Actions
+        <FiSettings size={16} aria-hidden="true" />
       </button>
       {actionsOpen && (
         <div className="absolute right-0 top-full z-50 mt-1 w-52 border border-gray-300 bg-white shadow-lg">
@@ -360,6 +362,7 @@ export default function FrameworkForm({ mode = 'create' }) {
     <UnifiedFormPage
       title="Plan comptable"
       recordLabel={recordLabel}
+      recordStatus={isExisting ? (watchedActive === false ? 'inactive' : 'active') : 'new'}
       pageLabel={isShowMode ? 'Détail du plan comptable' : (isExisting ? 'Modification du plan comptable' : 'Création d’un plan comptable')}
       mode={resolvedMode}
       fallbackPath="/comptabilite/frameworks"

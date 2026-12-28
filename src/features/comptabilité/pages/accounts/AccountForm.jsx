@@ -1,20 +1,20 @@
 // src/features/comptabilite/pages/accounts/AccountForm.jsx
 import { Form, Input, Select, Spin } from 'antd';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { FiBarChart2, FiBookOpen, FiInfo, FiPlus, FiSettings } from 'react-icons/fi';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import UnifiedFormPage from '../../../../components/UnifiedFormPage';
-import { ENDPOINTS } from '../../../../config/api';
-import axiosInstance from '../../../../config/axiosInstance';
-import { businessCacheKey, readFrameworkSelection, registerBusinessCacheClearer, writeFrameworkSelection } from '../../../../services/businessCacheScope';
+import { readFrameworkSelection, writeFrameworkSelection } from '../../../../services/businessCacheScope';
+import { queryClient } from '../../../../services/queryClient';
+import { useEntity } from '../../../../context/EntityContext';
+import { accountFormInitialQueryOptions, accountFrameworkOptionsQueryOptions } from './accountFormData';
 import useAccountStore from '../../../../stores/comptabilite/accountStore';
 import useFrameworkStore from '../../../../stores/comptabilite/frameworkStore';
 
 const { TextArea } = Input;
 const FRAMEWORK_SESSION_KEY = 'account_list_selected_framework';
 const ACCOUNT_COLUMN_WIDTHS_KEY = 'accountFormColumnWidths';
-const requestCache = new Map();
-registerBusinessCacheClearer(() => requestCache.clear());
 const DEFAULT_ACCOUNT_COLUMN_WIDTHS = {
   type: 210,
   group: 220,
@@ -80,17 +80,6 @@ const formatDateTime = (value) => {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString('fr-FR');
 };
-const cachedRequest = (key, loader) => {
-  const scopedKey = businessCacheKey(`account-form:${key}`);
-  if (!requestCache.has(scopedKey)) {
-    requestCache.set(scopedKey, Promise.resolve().then(loader).catch((error) => {
-      requestCache.delete(scopedKey);
-      throw error;
-    }));
-  }
-  return requestCache.get(scopedKey);
-};
-
 const RequiredLabel = ({ children, required = false }) => (
   <span className="w-40 shrink-0 text-xs font-medium text-gray-700">
     {children}{required && <span className="ml-0.5 text-red-500">*</span>}
@@ -336,26 +325,43 @@ export default function AccountForm({ mode = 'create' }) {
   const navigate = useNavigate();
   const location = useLocation();
   const { id } = useParams();
-  const { createAccount, updateAccount, fetchAccountById } = useAccountStore();
-  const { frameworks = [], fetchFrameworks } = useFrameworkStore();
+  const { activeEntity } = useEntity();
+  const entityId = String(activeEntity?.id ?? '');
+  const { createAccount, updateAccount } = useAccountStore();
+  const { frameworks = [], hydrateFrameworks } = useFrameworkStore();
+  const preferredFrameworkRef = useRef(null);
+  if (!preferredFrameworkRef.current || preferredFrameworkRef.current.entityId !== entityId) {
+    preferredFrameworkRef.current = {
+      entityId,
+      value: preferredFrameworkRef.current
+        ? readFrameworkSelection(FRAMEWORK_SESSION_KEY, null, entityId) || ''
+        : location.state?.frameworkId || readFrameworkSelection(FRAMEWORK_SESSION_KEY, null, entityId) || '',
+    };
+  }
+  const preferredFrameworkId = preferredFrameworkRef.current.value;
+  const initialQuery = useQuery({
+    ...accountFormInitialQueryOptions(entityId, id, isShowMode ? 'show' : 'create', preferredFrameworkId),
+    enabled: Boolean(entityId),
+  });
+  const initialData = initialQuery.data;
   const initialValuesRef = useRef({});
 
-  const [pageLoading, setPageLoading] = useState(isShowMode && !location.state?.accountRecord);
+  const [pageLoading, setPageLoading] = useState(() => isShowMode && !location.state?.accountRecord && !initialData);
   const [saving, setSaving] = useState(false);
   const [hasChanges, setHasChanges] = useState(false);
-  const [account, setAccount] = useState(() => location.state?.accountRecord || null);
-  const [frameworkId, setFrameworkId] = useState(() => location.state?.frameworkId || readFrameworkSelection(FRAMEWORK_SESSION_KEY) || '');
+  const [account, setAccount] = useState(() => location.state?.accountRecord || initialData?.account || null);
+  const [frameworkId, setFrameworkId] = useState(() => initialData?.frameworkId || preferredFrameworkId);
   const [activeTab, setActiveTab] = useState('classification');
   const [actionsOpen, setActionsOpen] = useState(false);
   const [traceabilityOpen, setTraceabilityOpen] = useState(isShowMode);
   const [feedback, setFeedback] = useState(null);
-  const [types, setTypes] = useState([]);
-  const [groups, setGroups] = useState([]);
-  const [entities, setEntities] = useState([]);
-  const [currencies, setCurrencies] = useState([]);
-  const [taxes, setTaxes] = useState([]);
-  const [journals, setJournals] = useState([]);
-  const [parentAccounts, setParentAccounts] = useState([]);
+  const [types, setTypes] = useState(() => initialData?.types || []);
+  const [groups, setGroups] = useState(() => initialData?.groups || []);
+  const [entities, setEntities] = useState(() => initialData?.entities || []);
+  const [currencies, setCurrencies] = useState(() => initialData?.currencies || []);
+  const [taxes, setTaxes] = useState(() => initialData?.taxes || []);
+  const [journals, setJournals] = useState(() => initialData?.journals || []);
+  const [parentAccounts, setParentAccounts] = useState(() => initialData?.parentAccounts || []);
   const columnResizeRef = useRef(null);
   const [columnWidths, setColumnWidths] = useState(() => {
     try {
@@ -382,20 +388,16 @@ export default function AccountForm({ mode = 'create' }) {
     }
     const key = String(selectedFrameworkId);
     try {
-      const [typeResponse, groupResponse, accountResponse] = await Promise.all([
-        cachedRequest(`account-types:${key}`, () => axiosInstance.get(ENDPOINTS.COMPTA.TYPES, { params: { framework: key, page_size: 500 } })),
-        cachedRequest(`account-groups:${key}`, () => axiosInstance.get(ENDPOINTS.COMPTA.GROUPS, { params: { framework: key, page_size: 500 } })),
-        cachedRequest(`account-parents:${key}`, () => axiosInstance.get(ENDPOINTS.COMPTA.ACCOUNTS, { params: { framework: key, page_size: 1000, ordering: 'code' } })),
-      ]);
-      setTypes(normalizeList(typeResponse.data));
-      setGroups(normalizeList(groupResponse.data));
-      setParentAccounts(normalizeList(accountResponse.data)
-        .filter((item) => String(item.id) !== String(id || ''))
-        .map((item) => ({ value: item.id, label: labelOf(item) })));
+      const data = await queryClient.fetchQuery(
+        accountFrameworkOptionsQueryOptions(entityId, key, id || ''),
+      );
+      setTypes(data.types);
+      setGroups(data.groups);
+      setParentAccounts(data.parentAccounts);
     } catch (error) {
       setFeedback({ type: 'error', message: errorMessage(error, 'Impossible de charger les paramètres du référentiel.') });
     }
-  }, [id]);
+  }, [entityId, id]);
 
   const applyValues = useCallback((values) => {
     form.setFieldsValue(values);
@@ -403,67 +405,42 @@ export default function AccountForm({ mode = 'create' }) {
     setHasChanges(false);
   }, [form]);
 
-  useEffect(() => {
-    let active = true;
-    const initialize = async () => {
-      setPageLoading(isShowMode && !account);
-      if (isShowMode && account) {
-        const immediateFramework = relationId(account.framework) || frameworkId || null;
-        applyValues(normalizeAccountValues(account, immediateFramework));
+  useLayoutEffect(() => {
+    if (initialQuery.error) {
+      setFeedback({ type: 'error', message: errorMessage(initialQuery.error, 'Impossible de charger le compte.') });
+      setPageLoading(false);
+      return;
+    }
+    const data = initialQuery.data;
+    if (!data) return;
+    hydrateFrameworks(data.frameworks, { page: 1, page_size: 500 });
+    setEntities(data.entities);
+    setCurrencies(data.currencies);
+    setTaxes(data.taxes);
+    setJournals(data.journals);
+    setTypes(data.types);
+    setGroups(data.groups);
+    setParentAccounts(data.parentAccounts);
+    setFrameworkId(data.frameworkId);
+    if (data.frameworkId) writeFrameworkSelection(FRAMEWORK_SESSION_KEY, data.frameworkId, data.frameworks, entityId);
+    if (isShowMode) {
+      if (!data.account) {
+        setFeedback({ type: 'error', message: 'Compte introuvable' });
+      } else {
+        setAccount(data.account);
+        applyValues(normalizeAccountValues(data.account, data.frameworkId));
       }
-      try {
-        const accountPromise = isShowMode
-          ? fetchAccountById(id)
-          : Promise.resolve(null);
-        const [frameworkPayload, loadedAccount, entityResponse, currencyResponse, taxResponse, journalResponse] = await Promise.all([
-          frameworks.length ? frameworks : fetchFrameworks({ page_size: 500 }),
-          accountPromise,
-          cachedRequest('account-entities', () => axiosInstance.get(ENDPOINTS.ENTITES)),
-          cachedRequest('account-currencies', () => axiosInstance.get(ENDPOINTS.DEVISES)),
-          cachedRequest('account-taxes', () => axiosInstance.get(ENDPOINTS.COMPTA.TAXES, { params: { page_size: 500 } })).catch(() => ({ data: [] })),
-          cachedRequest('account-journals', () => axiosInstance.get(ENDPOINTS.COMPTA.JOURNALS, { params: { page_size: 500 } })).catch(() => ({ data: [] })),
-        ]);
-        if (!active) return;
-        const availableFrameworks = normalizeList(frameworkPayload);
-        const source = loadedAccount || account;
-        const sourceFrameworkId = relationId(source?.framework);
-        const preferred = sourceFrameworkId || frameworkId;
-        const exists = availableFrameworks.some((item) => String(item.id) === String(preferred));
-        const selectedId = exists ? preferred : availableFrameworks[0]?.id || '';
-
-        setEntities(normalizeList(entityResponse.data));
-        setCurrencies(normalizeList(currencyResponse.data));
-        setTaxes(normalizeList(taxResponse.data));
-        setJournals(normalizeList(journalResponse.data));
-        setFrameworkId(String(selectedId || ''));
-        if (selectedId) writeFrameworkSelection(FRAMEWORK_SESSION_KEY, selectedId, availableFrameworks);
-
-        if (isShowMode) {
-          if (!source) throw new Error('Compte introuvable');
-          setAccount(source);
-          applyValues(normalizeAccountValues(source, selectedId));
-        } else {
-          applyValues(normalizeAccountValues({ active: true, account_type: 'detail' }, selectedId));
-        }
-        await loadFrameworkData(selectedId);
-      } catch (error) {
-        if (!active) return;
-        setFeedback({ type: 'error', message: errorMessage(error, 'Impossible de charger le compte.') });
-      } finally {
-        if (active) setPageLoading(false);
-      }
-    };
-    initialize();
-    return () => { active = false; };
-  // L'initialisation ne doit pas redémarrer à chaque mise à jour du store.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, isShowMode]);
+    } else {
+      applyValues(normalizeAccountValues({ active: true, account_type: 'detail' }, data.frameworkId));
+    }
+    setPageLoading(false);
+  }, [applyValues, entityId, hydrateFrameworks, initialQuery.data, initialQuery.error, isShowMode]);
 
   const handleFrameworkChange = useCallback(async (value) => {
     setFrameworkId(String(value || ''));
     form.setFieldsValue({ type: null, group: null, parent: null });
     setHasChanges(true);
-    if (value) writeFrameworkSelection(FRAMEWORK_SESSION_KEY, value, frameworks);
+    if (value) writeFrameworkSelection(FRAMEWORK_SESSION_KEY, value, frameworks, entityId);
     await loadFrameworkData(value);
   }, [form, frameworks, loadFrameworkData]);
 
@@ -563,7 +540,7 @@ export default function AccountForm({ mode = 'create' }) {
 
   const actionsMenu = (
     <div className="relative">
-      <button type="button" onClick={() => setActionsOpen((value) => !value)} className="flex h-8 items-center gap-1 border border-gray-300 px-3 text-xs text-gray-700 transition-all hover:border-purple-500 hover:bg-purple-50 hover:text-purple-700"><FiSettings size={12} /> Actions</button>
+      <button type="button" onClick={() => setActionsOpen((value) => !value)} aria-label="Actions" title="Actions" className="somane-form-actions-trigger flex h-8 items-center gap-1 border border-gray-300 px-3 text-xs text-gray-700 transition-all hover:border-purple-500 hover:bg-purple-50 hover:text-purple-700"><FiSettings size={16} aria-hidden="true" /></button>
       {actionsOpen && <div className="absolute right-0 top-full z-50 mt-1 w-52 border border-gray-300 bg-white shadow-lg">
         <button type="button" onClick={() => navigate('/comptabilite/accounts/new', { state: { frameworkId } })} className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs hover:bg-purple-50"><FiPlus size={12} /> Nouveau compte</button>
         {isShowMode && <button type="button" onClick={() => { setTraceabilityOpen((value) => !value); setActionsOpen(false); }} className="flex w-full items-center gap-2 border-t border-gray-100 px-3 py-2 text-left text-xs hover:bg-purple-50"><FiInfo size={12} /> {traceabilityOpen ? 'Masquer la traçabilité' : 'Afficher la traçabilité'}</button>}
@@ -579,6 +556,7 @@ export default function AccountForm({ mode = 'create' }) {
     <UnifiedFormPage
       title="Comptes comptables"
       recordLabel={recordLabel}
+      recordStatus={isShowMode ? (watchedActive === false ? 'inactive' : 'active') : 'new'}
       pageLabel={isShowMode ? 'Détail du compte comptable' : 'Création d’un compte comptable'}
       mode={mode}
       fallbackPath="/comptabilite/accounts"

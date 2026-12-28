@@ -230,6 +230,7 @@ export default function TypeForm({ mode = 'create' }) {
 
   const watchedCode = Form.useWatch('code', form);
   const watchedName = Form.useWatch('name', form);
+  const watchedActive = Form.useWatch('active', form);
   const recordLabel = useMemo(
     () => [watchedCode || typeData?.code, watchedName || typeData?.name].filter(Boolean).join(' - ') || 'Nouvelle nature',
     [typeData, watchedCode, watchedName],
@@ -461,8 +462,8 @@ export default function TypeForm({ mode = 'create' }) {
 
   const actionsMenu = (
     <div className="relative">
-      <button type="button" onClick={() => setActionsOpen((open) => !open)} className="flex h-8 items-center gap-1 border border-gray-300 px-3 text-xs text-gray-700 transition-all hover:border-purple-500 hover:bg-purple-50 hover:text-purple-700">
-        <FiSettings size={12} /> Actions
+      <button type="button" onClick={() => setActionsOpen((open) => !open)} aria-label="Actions" title="Actions" className="somane-form-actions-trigger flex h-8 items-center gap-1 border border-gray-300 px-3 text-xs text-gray-700 transition-all hover:border-purple-500 hover:bg-purple-50 hover:text-purple-700">
+        <FiSettings size={16} aria-hidden="true" />
       </button>
       {actionsOpen && (
         <div className="absolute right-0 top-full z-50 mt-1 w-52 border border-gray-300 bg-white shadow-lg">
@@ -498,6 +499,7 @@ export default function TypeForm({ mode = 'create' }) {
     <UnifiedFormPage
       title="Natures de comptes"
       recordLabel={recordLabel}
+      recordStatus={isCreate ? 'new' : (watchedActive === false ? 'inactive' : 'active')}
       pageLabel={isCreate ? 'Création d’une nature de compte' : isEdit ? 'Modification d’une nature de compte' : 'Détail d’une nature de compte'}
       mode={mode}
       fallbackPath={listPath}

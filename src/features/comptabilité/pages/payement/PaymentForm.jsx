@@ -1620,14 +1620,15 @@ export default function PaymentForm({ mode = 'create' }) {
   };
 
   const actionsMenu = (
-    <div className="relative z-[90]" ref={actionsMenuRef}>
+    <div className="somane-form-actions-control relative z-[90]" ref={actionsMenuRef}>
       <button
         type="button"
         onClick={() => setShowActionsMenu((value) => !value)}
-        className="flex h-8 items-center gap-1 border border-gray-300 px-3 text-xs text-gray-700 transition-all hover:border-purple-500 hover:bg-purple-50 hover:text-purple-700"
+        aria-label="Actions"
+        title="Actions"
+        className="somane-icon-btn somane-icon-btn--round somane-form-actions-trigger"
       >
-        <FiSettings size={12} />
-        <span>Actions</span>
+        <FiSettings size={16} aria-hidden="true" />
       </button>
       {showActionsMenu && (
         <div className="absolute right-0 z-[80] mt-1 w-56 border border-gray-300 bg-white shadow-lg">
@@ -1721,7 +1722,8 @@ export default function PaymentForm({ mode = 'create' }) {
     <>
     <UnifiedFormPage
       title="Paiements"
-      recordLabel={formData.name || 'Brouillon'}
+      recordLabel={formData.name || ''}
+      recordStatus={isShowMode ? (formData.state || 'draft') : 'new'}
       pageLabel={isShowMode ? 'Détail du paiement' : 'Création d’un paiement'}
       mode={isShowMode ? 'show' : 'create'}
       fallbackPath="/comptabilite/paiements"

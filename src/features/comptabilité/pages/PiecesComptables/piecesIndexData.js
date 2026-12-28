@@ -20,7 +20,7 @@ export function resolvePiecesIndexPlans(entityId) {
 export async function loadPiecesIndexBootstrap(entityId) {
   const plans = resolvePiecesIndexPlans(entityId);
   const [page, partners, journals, currencies, taxes] = await Promise.all(
-    Object.values(plans).map((plan) => queryClient.ensureQueryData(plan)),
+    Object.values(plans).map((plan) => queryClient.fetchQuery(plan)),
   );
   return { page, partners, journals, currencies, taxes, plans };
 }

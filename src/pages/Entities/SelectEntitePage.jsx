@@ -1,6 +1,6 @@
 // src/pages/Entities/SelectEntitePage.jsx
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { apiClient } from '../../services/apiClient';
 import {
   FiSearch,
@@ -19,6 +19,7 @@ import { useEntity } from '../../context/EntityContext';
 import { clearSession } from '../../services/session';
 import { clearBusinessCaches } from '../../services/businessCacheScope';
 import SomaneSelect from '../../components/SomaneSelect';
+import { useNotifications } from '../../context/NotificationContext';
 
 
 // ─────────────────────────────────────────────
@@ -54,6 +55,7 @@ const isActive = (entite) => entite.statut === true || entite.statut === 'true';
 // ─────────────────────────────────────────────
 function useEntities() {
   const navigate = useNavigate();
+  const { warning } = useNotifications();
   const { selectEntity } = useEntity(); // ← AJOUT
   const [entites, setEntites] = useState([]);
   const [pays, setPays] = useState([]);
@@ -116,6 +118,17 @@ function useEntities() {
       // Clear before the new entity is persisted or navigated to.
       clearBusinessCaches();
     }
+
+    let isSuperuser = false;
+    try {
+      isSuperuser = Boolean(JSON.parse(localStorage.getItem('security_data') || '{}')?.user?.is_superuser);
+    } catch { }
+    if (!isSuperuser) {
+      apiClient.post(`/entites/${entite.id}/set-default/`, {}).catch(() => {
+        warning('Votre choix est actif pour cette session, mais n’a pas pu être enregistré comme entité par défaut.');
+      });
+    }
+
     setSelectedEntite(entite);
     selectEntity(entite); // ← AJOUT : synchronise le contexte partagé avec le header
 
@@ -131,7 +144,7 @@ function useEntities() {
     } catch { }
 
     setTimeout(() => navigate('/dashboard'), 800);
-  }, [navigate, selectEntity, selectedEntite?.id]);
+  }, [navigate, selectEntity, selectedEntite?.id, warning]);
   
   return {
     entites, pays, devises, langues,
@@ -563,6 +576,7 @@ function PageFooter({ onLogout, onRefresh }) {
 // ─────────────────────────────────────────────
 export default function SelectEntitePage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [processing, setProcessing] = useState(false);
 
@@ -639,6 +653,12 @@ export default function SelectEntitePage() {
               onItemsPerPageChange={(val) => { setItemsPerPage(val); setCurrentPage(1); }}
               onCreateClick={() => setShowCreateForm(true)}
             />
+
+            {location.state?.invalidDefault && (
+              <div className="mb-3 rounded border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900" role="alert">
+                Votre entité par défaut n’est plus accessible, veuillez en choisir une autre.
+              </div>
+            )}
 
             <ErrorBanner message={error} onRetry={fetchAll} />
 

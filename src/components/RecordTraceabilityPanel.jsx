@@ -1,13 +1,23 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { FiClock, FiInfo, FiX } from 'react-icons/fi';
 import { apiClient } from '../services/apiClient';
 import { useLanguage } from '../context/LanguageContext';
 import { useAppearancePreferences } from '../context/AppearancePreferencesContext';
+import { useQuery } from '@tanstack/react-query';
+import { businessCacheKey } from '../services/businessCacheScope';
 
 function rowsOf(payload) {
   if (Array.isArray(payload)) return payload;
   return Array.isArray(payload?.results) ? payload.results : [];
 }
+
+export const recordTraceabilityQueryOptions = (model, recordId, entityId) => ({
+  queryKey: [businessCacheKey(`core.traceability:${model}:${recordId}`, entityId)],
+  queryFn: async () => rowsOf(await apiClient.get('/journals/', {
+    params: { modele: model, objet_id: recordId, ordering: '-date_action', page: 1 },
+  })),
+  staleTime: 30_000,
+});
 
 function actorName(entry) {
   const user = entry.utilisateur;
@@ -17,31 +27,18 @@ function actorName(entry) {
 }
 
 export function useRecordTraceability(model, recordId, enabled = true) {
-  const [rows, setRows] = useState([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
+  const query = useQuery({
+    ...recordTraceabilityQueryOptions(model, recordId),
+    enabled: Boolean(enabled && model && recordId),
+    staleTime: 30_000,
+  });
 
-  const reload = useCallback(async () => {
-    if (!model || !recordId) return;
-    setLoading(true);
-    setError('');
-    try {
-      const payload = await apiClient.get('/journals/', {
-        params: { modele: model, objet_id: recordId, ordering: '-date_action', page: 1 },
-      });
-      setRows(rowsOf(payload));
-    } catch (exception) {
-      setError(exception?.data?.detail || exception?.message || 'Impossible de charger la traçabilité.');
-    } finally {
-      setLoading(false);
-    }
-  }, [model, recordId]);
-
-  useEffect(() => {
-    if (enabled) void reload();
-  }, [enabled, reload]);
-
-  return { rows, loading, error, reload };
+  return {
+    rows: query.data || [],
+    loading: query.isLoading,
+    error: query.error?.data?.detail || query.error?.message || '',
+    reload: query.refetch,
+  };
 }
 
 export function RecordTraceabilityContent({ rows = [], loading = false, error = '', entityLabel = 'cet enregistrement', emptyDescription }) {

@@ -182,7 +182,7 @@ export default function AssetCategoryForm({ mode = 'create' }) {
 
   const actionsMenu = (
     <div className="relative" ref={menuRef}>
-      <button type="button" onClick={() => setMenuOpen((value) => !value)} className="flex h-8 items-center gap-1 border border-gray-300 px-3 text-xs text-gray-700 hover:border-purple-500 hover:bg-purple-50 hover:text-purple-700"><FiSettings size={12} />Actions</button>
+      <button type="button" onClick={() => setMenuOpen((value) => !value)} aria-label="Actions" title="Actions" className="somane-form-actions-trigger flex h-8 items-center gap-1 border border-gray-300 px-3 text-xs text-gray-700 hover:border-purple-500 hover:bg-purple-50 hover:text-purple-700"><FiSettings size={16} aria-hidden="true" /></button>
       {menuOpen && <div className="absolute right-0 z-[80] mt-1 w-56 border border-gray-300 bg-white shadow-lg">
         <button type="button" onClick={() => navigate('/comptabilite/categories-immobilisations')} className="w-full border-b border-gray-100 px-3 py-2 text-left text-xs hover:bg-purple-50">Liste des catégories</button>
         {isShow && <button type="button" onClick={duplicateRecord} className="flex w-full items-center gap-2 border-b border-gray-100 px-3 py-2 text-left text-xs hover:bg-purple-50"><FiCopy size={13} />Dupliquer</button>}
@@ -212,6 +212,7 @@ export default function AssetCategoryForm({ mode = 'create' }) {
     <UnifiedFormPage
       title="Catégories d'immobilisations"
       recordLabel={form.name || 'Nouvelle catégorie'}
+      recordStatus={isShow ? 'record' : 'new'}
       pageLabel={isShow ? "Détail de la catégorie d'immobilisation" : "Création d'une catégorie d'immobilisation"}
       mode={isShow ? 'show' : 'create'}
       fallbackPath="/comptabilite/categories-immobilisations"

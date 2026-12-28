@@ -7,7 +7,7 @@ export async function loadAccountsIndexBootstrap(entityId, requestedFrameworkId 
     entityId,
     params: { page_size: 500, ordering: 'code' },
   });
-  const frameworks = (await queryClient.ensureQueryData(frameworksPlan)).rows;
+  const frameworks = (await queryClient.fetchQuery(frameworksPlan)).rows;
   const rememberedFrameworkId = requestedFrameworkId
     || readFrameworkSelection('account_list_selected_framework', frameworks)
     || '';
@@ -17,15 +17,15 @@ export async function loadAccountsIndexBootstrap(entityId, requestedFrameworkId 
   if (!frameworkId) return { frameworks, frameworkId, accounts: [], accountTotal: 0, types: [], groups: [] };
 
   const [accounts, types, groups] = await Promise.all([
-    queryClient.ensureQueryData(resolveResourceDataPlan('accounting.accounts', {
+    queryClient.fetchQuery(resolveResourceDataPlan('accounting.accounts', {
       entityId,
       params: { framework: frameworkId, page: 1, page_size: 25 },
     })),
-    queryClient.ensureQueryData(resolveResourceDataPlan('accounting.account-types', {
+    queryClient.fetchQuery(resolveResourceDataPlan('accounting.account-types', {
       entityId,
       params: { framework: frameworkId, page_size: 500 },
     })),
-    queryClient.ensureQueryData(resolveResourceDataPlan('accounting.account-groups', {
+    queryClient.fetchQuery(resolveResourceDataPlan('accounting.account-groups', {
       entityId,
       params: { framework: frameworkId, page_size: 500 },
     })),
