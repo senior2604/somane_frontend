@@ -1,6 +1,7 @@
 // src/components/UnifiedHeader.jsx
 import { useNavigate, useLocation } from "react-router-dom";
-import { useState, useMemo, useEffect, useRef } from "react";
+import { useState, useMemo, useEffect, useRef, useCallback } from "react";
+import { createPortal } from "react-dom";
 import {
   FiBell,
   FiChevronDown,
@@ -399,17 +400,26 @@ export default function UnifiedHeader() {
   const location = useLocation();
   const isAccountingModulePage = location.pathname.startsWith('/comptabilite/');
   const [showModules, setShowModules] = useState(false);
+  const [moduleMenuPosition, setModuleMenuPosition] = useState(null);
   const [hoveredCategory, setHoveredCategory] = useState(null);
+  const [primaryMenuPosition, setPrimaryMenuPosition] = useState(null);
   const [isMobileNavOpen, setIsMobileNavOpen] = useState(false);
   const [showEntityMenu, setShowEntityMenu] = useState(false);
+  const [entityMenuPosition, setEntityMenuPosition] = useState(null);
   const [showUserMenu, setShowUserMenu] = useState(false);
   const [userEntities, setUserEntities] = useState([]);
   const [loadingEntities, setLoadingEntities] = useState(true);
   const [currentUserName, setCurrentUserName] = useState(getCurrentUserName);
   const [developerMode, setDeveloperMode] = useState(false);
   const modulesMenuRef = useRef(null);
+  const moduleTriggerRef = useRef(null);
+  const moduleMenuPopupRef = useRef(null);
   const navMenuRef = useRef(null);
+  const primaryMenuTriggerRef = useRef(null);
+  const primaryMenuPopupRef = useRef(null);
   const entityMenuRef = useRef(null);
+  const entityTriggerRef = useRef(null);
+  const entityMenuPopupRef = useRef(null);
   const userMenuRef = useRef(null);
 
   useEffect(() => {
@@ -448,13 +458,25 @@ export default function UnifiedHeader() {
 
   useEffect(() => {
     const handleClickOutside = (event) => {
-      if (modulesMenuRef.current && !modulesMenuRef.current.contains(event.target)) {
+      if (
+        modulesMenuRef.current
+        && !modulesMenuRef.current.contains(event.target)
+        && !moduleMenuPopupRef.current?.contains(event.target)
+      ) {
         setShowModules(false);
       }
-      if (navMenuRef.current && !navMenuRef.current.contains(event.target)) {
+      if (
+        navMenuRef.current
+        && !navMenuRef.current.contains(event.target)
+        && !primaryMenuPopupRef.current?.contains(event.target)
+      ) {
         setHoveredCategory(null);
       }
-      if (entityMenuRef.current && !entityMenuRef.current.contains(event.target)) {
+      if (
+        entityMenuRef.current
+        && !entityMenuRef.current.contains(event.target)
+        && !entityMenuPopupRef.current?.contains(event.target)
+      ) {
         setShowEntityMenu(false);
       }
       if (userMenuRef.current && !userMenuRef.current.contains(event.target)) {
@@ -465,6 +487,87 @@ export default function UnifiedHeader() {
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
+
+  const positionModuleMenu = useCallback(() => {
+    const trigger = moduleTriggerRef.current;
+    if (!trigger || typeof window === 'undefined') return;
+    const rect = trigger.getBoundingClientRect();
+    const viewportPadding = 12;
+    const width = Math.min(176, Math.max(0, window.innerWidth - viewportPadding * 2));
+    setModuleMenuPosition({
+      top: rect.bottom + 4,
+      left: Math.min(
+        Math.max(viewportPadding, rect.left),
+        window.innerWidth - width - viewportPadding,
+      ),
+      width,
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!showModules) return undefined;
+    positionModuleMenu();
+    window.addEventListener('resize', positionModuleMenu);
+    window.addEventListener('scroll', positionModuleMenu, true);
+    return () => {
+      window.removeEventListener('resize', positionModuleMenu);
+      window.removeEventListener('scroll', positionModuleMenu, true);
+    };
+  }, [showModules, positionModuleMenu]);
+
+  const positionEntityMenu = useCallback(() => {
+    const trigger = entityTriggerRef.current;
+    if (!trigger || typeof window === 'undefined') return;
+    const rect = trigger.getBoundingClientRect();
+    const viewportPadding = 12;
+    const width = Math.min(240, Math.max(0, window.innerWidth - viewportPadding * 2));
+    setEntityMenuPosition({
+      top: rect.bottom + 4,
+      left: Math.min(
+        Math.max(viewportPadding, rect.left),
+        window.innerWidth - width - viewportPadding,
+      ),
+      width,
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!showEntityMenu) return undefined;
+    positionEntityMenu();
+    window.addEventListener('resize', positionEntityMenu);
+    window.addEventListener('scroll', positionEntityMenu, true);
+    return () => {
+      window.removeEventListener('resize', positionEntityMenu);
+      window.removeEventListener('scroll', positionEntityMenu, true);
+    };
+  }, [showEntityMenu, positionEntityMenu]);
+
+  const positionPrimaryMenu = useCallback(() => {
+    const trigger = primaryMenuTriggerRef.current;
+    if (!trigger || typeof window === 'undefined') return;
+    const rect = trigger.getBoundingClientRect();
+    const viewportPadding = 12;
+    const width = Math.min(272, Math.max(0, window.innerWidth - viewportPadding * 2));
+    setPrimaryMenuPosition({
+      top: rect.bottom + 4,
+      left: Math.min(
+        Math.max(viewportPadding, rect.left),
+        window.innerWidth - width - viewportPadding,
+      ),
+      width,
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!hoveredCategory) return undefined;
+    positionPrimaryMenu();
+    window.addEventListener('resize', positionPrimaryMenu);
+    window.addEventListener('scroll', positionPrimaryMenu, true);
+    return () => {
+      window.removeEventListener('resize', positionPrimaryMenu);
+      window.removeEventListener('scroll', positionPrimaryMenu, true);
+    };
+  }, [hoveredCategory, positionPrimaryMenu]);
 
   // === VERIFICATION DE L'EXISTENCE DE L'ENTITE ACTIVE ===
   useEffect(() => {
@@ -596,6 +699,12 @@ export default function UnifiedHeader() {
   const isActive = (path) => Boolean(path && (
     location.pathname === path || location.pathname.startsWith(`${path}/`)
   ));
+  const activeNavigationCategory = visibleNavigation.find((item) => (
+    item.name === hoveredCategory && item.items?.length > 0
+  ));
+  const activeNavigationIndex = activeNavigationCategory
+    ? visibleNavigation.indexOf(activeNavigationCategory)
+    : -1;
 
   return (
     <header className={isAccountingModulePage ? "somane-global-header somane-global-header--accounting sticky top-0 z-40" : isCoreModulePage ? "somane-global-header somane-global-header--core sticky top-0 z-40" : "somane-global-header sticky top-0 z-40 bg-white border-b border-gray-200 shadow-sm"}>
@@ -621,7 +730,16 @@ export default function UnifiedHeader() {
             <div className="relative" ref={modulesMenuRef}>
               <button
                 type="button"
-                onClick={() => !isOnEntitySelectionPage && setShowModules(!showModules)}
+                ref={moduleTriggerRef}
+                onClick={() => {
+                  if (isOnEntitySelectionPage) return;
+                  if (showModules) {
+                    setShowModules(false);
+                    return;
+                  }
+                  positionModuleMenu();
+                  setShowModules(true);
+                }}
                 aria-haspopup="true"
                 aria-expanded={showModules}
                 aria-controls="somane-module-menu"
@@ -637,10 +755,18 @@ export default function UnifiedHeader() {
                 <FiChevronDown size={14} className={`transition-transform ${showModules ? "rotate-180" : ""}`} />
               </button>
 
-              {showModules && !isOnEntitySelectionPage && (
+              {showModules && !isOnEntitySelectionPage && moduleMenuPosition && typeof document !== 'undefined' && createPortal(
                   <div
                     id="somane-module-menu"
-                    className="somane-nav-menu absolute top-full left-0 mt-1 w-44 bg-white border border-gray-300 shadow-lg rounded z-50"
+                    ref={moduleMenuPopupRef}
+                    className="somane-nav-menu bg-white border border-gray-300 shadow-lg rounded"
+                    style={{
+                      position: 'fixed',
+                      top: moduleMenuPosition.top,
+                      left: moduleMenuPosition.left,
+                      width: moduleMenuPosition.width,
+                      zIndex: 1000,
+                    }}
                   >
                     <div className="px-4 py-2 border-b border-gray-200">
                       <p className="text-xs text-gray-500 font-medium">Modules ERP</p>
@@ -661,7 +787,8 @@ export default function UnifiedHeader() {
                         </button>
                       ))}
                     </div>
-                  </div>
+                  </div>,
+                  document.body,
               )}
             </div>
           </div>
@@ -686,9 +813,15 @@ export default function UnifiedHeader() {
                         aria-controls={hasItems ? menuId : undefined}
                         aria-current={!hasItems && isActive(item.path) ? 'page' : undefined}
                         type="button"
-                        onClick={() => {
+                        onClick={(event) => {
                           if (hasItems) {
-                            setHoveredCategory((current) => current === item.name ? null : item.name);
+                            if (hoveredCategory === item.name) {
+                              setHoveredCategory(null);
+                              return;
+                            }
+                            primaryMenuTriggerRef.current = event.currentTarget;
+                            positionPrimaryMenu();
+                            setHoveredCategory(item.name);
                           } else if (item.path) {
                             setHoveredCategory(null);
                             navigate(item.path);
@@ -707,36 +840,46 @@ export default function UnifiedHeader() {
                       </button>
                     </div>
 
-                    {hasItems && hoveredCategory === item.name && (
-                      <div
-                        id={menuId}
-                        className="somane-nav-menu absolute top-full left-0 mt-1 w-48 bg-white border border-gray-300 shadow-lg rounded py-2 z-50 max-h-[400px] overflow-y-auto"
-                      >
-                        {item.items.map((subItem) => (
-                          <button
-                            key={subItem.path}
-                            type="button"
-                            aria-current={location.pathname === subItem.path ? 'page' : undefined}
-                            onClick={() => {
-                              setHoveredCategory(null);
-                              navigate(subItem.path);
-                            }}
-                            className={`somane-nav-menu__item w-full px-4 py-2.5 text-sm text-left transition-colors flex items-center ${
-                              location.pathname === subItem.path
-                                ? `${bgClass} ${textClass} font-medium is-active`
-                                : "text-gray-700 hover:bg-gray-50"
-                            }`}
-                          >
-                            <div className={`w-1 h-4 mr-3 ${location.pathname === subItem.path ? dotClass : "bg-gray-300"}`} />
-                            {subItem.label}
-                          </button>
-                        ))}
-                      </div>
-                    )}
                   </div>
                 );
               })}
             </nav>
+          )}
+
+          {activeNavigationCategory && primaryMenuPosition && typeof document !== 'undefined' && createPortal(
+            <div
+              id={`somane-primary-menu-${activeNavigationIndex}`}
+              ref={primaryMenuPopupRef}
+              className="somane-nav-menu bg-white border border-gray-300 shadow-lg rounded py-2 max-h-[400px] overflow-y-auto"
+              style={{
+                position: 'fixed',
+                top: primaryMenuPosition.top,
+                left: primaryMenuPosition.left,
+                width: primaryMenuPosition.width,
+                zIndex: 1000,
+              }}
+            >
+              {activeNavigationCategory.items.map((subItem) => (
+                <button
+                  key={subItem.path}
+                  type="button"
+                  aria-current={location.pathname === subItem.path ? 'page' : undefined}
+                  onClick={() => {
+                    setHoveredCategory(null);
+                    navigate(subItem.path);
+                  }}
+                  className={`somane-nav-menu__item w-full px-4 py-2.5 text-sm text-left transition-colors flex items-center ${
+                    location.pathname === subItem.path
+                      ? `${bgClass} ${textClass} font-medium is-active`
+                      : "text-gray-700 hover:bg-gray-50"
+                  }`}
+                >
+                  <div className={`w-1 h-4 mr-3 ${location.pathname === subItem.path ? dotClass : "bg-gray-300"}`} />
+                  {subItem.label}
+                </button>
+              ))}
+            </div>,
+            document.body,
           )}
 
           {/* DROITE : Actions utilisateur */}
@@ -762,7 +905,15 @@ export default function UnifiedHeader() {
             <div className="relative" ref={entityMenuRef}>
               <button
                 type="button"
-                onClick={() => setShowEntityMenu(!showEntityMenu)}
+                ref={entityTriggerRef}
+                onClick={() => {
+                  if (showEntityMenu) {
+                    setShowEntityMenu(false);
+                    return;
+                  }
+                  positionEntityMenu();
+                  setShowEntityMenu(true);
+                }}
                 aria-haspopup="true"
                 aria-expanded={showEntityMenu}
                 aria-controls="somane-entity-menu"
@@ -780,10 +931,18 @@ export default function UnifiedHeader() {
                 <FiChevronDown size={14} className={`transition-transform ${showEntityMenu ? 'rotate-180' : ''}`} />
               </button>
 
-              {showEntityMenu && (
+              {showEntityMenu && entityMenuPosition && typeof document !== 'undefined' && createPortal(
                   <div
                     id="somane-entity-menu"
-                    className="somane-nav-menu absolute top-full right-0 mt-1 w-60 bg-white border border-gray-300 shadow-lg rounded z-50"
+                    ref={entityMenuPopupRef}
+                    className="somane-nav-menu bg-white border border-gray-300 shadow-lg rounded"
+                    style={{
+                      position: 'fixed',
+                      top: entityMenuPosition.top,
+                      left: entityMenuPosition.left,
+                      width: entityMenuPosition.width,
+                      zIndex: 1000,
+                    }}
                   >
                     <div className="px-4 py-2 border-b border-gray-200">
                       <p className="text-xs text-gray-500 font-medium">
@@ -827,7 +986,8 @@ export default function UnifiedHeader() {
                         </button>
                       </div>
                     </div>
-                  </div>
+                  </div>,
+                  document.body,
               )}
             </div>
 

@@ -234,21 +234,8 @@ export default function UtilisateurEntitePage() {
         return;
       }
 
-      // Désactiver toutes les entités par défaut pour cet utilisateur
-      const autresAffiliations = affiliations.filter(
-        aff => String(getAffiliationUserId(aff)) === String(userId) && aff.id !== affiliation.id
-      );
-      
-      for (const aff of autresAffiliations) {
-        await apiClient.patch(`/utilisateurentites/${aff.id}/`, {
-          est_defaut: false
-        });
-      }
-      
-      // Définir celle-ci comme défaut
-      await apiClient.patch(`/utilisateurentites/${affiliation.id}/`, {
-        est_defaut: true
-      });
+      // L’API applique le changement de façon atomique pour cet utilisateur.
+      await apiClient.post(`/utilisateurentites/${affiliation.id}/set-default/`, {});
       
       await fetchAllData();
     } catch (err) {

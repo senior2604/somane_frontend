@@ -199,14 +199,14 @@ if (resp.data?.access) {
 
       if (loginUser?.default_entity_invalid) {
         navigate('/select-entite', { state: { invalidDefault: true }, replace: true });
-      } else if (profileEntities.length > 1 && isSuperuser) {
-        navigate('/select-entite', { replace: true });
-      } else if (fallbackEntity) {
+      } else if (profileDefault || (profileEntities.length === 1 && onlyProfileEntity)) {
         persistActiveEntity(fallbackEntity, selectEntity);
         localStorage.setItem('userEntites', JSON.stringify(
           profileEntities.map(getProfileEntity).filter(Boolean)
         ));
         navigate('/dashboard', { replace: true });
+      } else if (profileEntities.length > 1 && isSuperuser) {
+        navigate('/select-entite', { replace: true });
       } else {
         navigate('/select-entite', { replace: true });
       }
@@ -225,11 +225,9 @@ if (resp.data?.access) {
       return;
     }
 
-    const isSuperuser = isEnabled(loginUser?.is_superuser)
-      || isEnabled(authService.getSecurity()?.user?.is_superuser);
-    const entite = entites.length === 1
-      ? entites[0]
-      : (isSuperuser ? null : preferredEntity);
+    // Une entité par défaut est prioritaire pour tous les comptes, y compris
+    // les superutilisateurs. Sans défaut, plusieurs entités restent à choisir.
+    const entite = preferredEntity ?? (entites.length === 1 ? entites[0] : null);
 
     if (entite) {
       persistActiveEntity(entite, selectEntity);

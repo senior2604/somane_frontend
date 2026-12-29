@@ -313,7 +313,7 @@ export default function JournalPage() {
 
   if (loading) {
     return (
-      <div className="p-4 bg-gradient-to-br from-gray-50 to-white min-h-screen">
+      <div className="p-2 sm:p-4 bg-gradient-to-br from-gray-50 to-white min-h-screen min-w-0">
         <div className="flex flex-col items-center justify-center h-96">
           <div className="relative">
             <div className="w-12 h-12 border-3 border-gray-200 rounded-full"></div>
@@ -329,22 +329,22 @@ export default function JournalPage() {
   }
 
   return (
-    <div className="p-4 bg-gradient-to-br from-gray-50 to-white min-h-screen">
+    <div className="p-2 sm:p-4 bg-gradient-to-br from-gray-50 to-white min-h-screen min-w-0">
       {/* HEADER COMPACT AVEC RECHERCHE AU CENTRE */}
       <div className="mb-6">
         {/* Barre de recherche au centre */}
         <CoreToolbarPortal>
         <div className="somane-core-custom-toolbar somane-core-custom-toolbar--search">
         <h1 className="somane-core-toolbar-title">Journal système</h1>
-        <div className="flex items-center justify-center gap-3 mb-4">
-          <div className="relative flex items-center">
-            <div className="relative flex-1">
+        <div className="flex w-full flex-wrap items-center justify-end gap-2 mb-4">
+          <div className="relative flex w-full min-w-0 items-center sm:w-80 sm:flex-1">
+            <div className="relative w-full min-w-0 flex-1">
               <FiSearch className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400" size={16} />
               <input
                 type="text"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                className="pl-9 pr-24 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-violet-500 focus:border-transparent text-sm w-80"
+                className="box-border w-full min-w-0 pl-9 pr-24 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-violet-500 focus:border-transparent text-sm"
                 placeholder="Rechercher dans le journal..."
               />
               {searchTerm && (
@@ -466,7 +466,7 @@ export default function JournalPage() {
             
             <button 
               onClick={handleRetry}
-              className="ml-3 px-3 py-2 rounded-lg border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 transition-all duration-300 flex items-center gap-1.5 text-sm"
+              className="px-3 py-2 rounded-lg border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 transition-all duration-300 flex items-center gap-1.5 text-sm"
             >
               <FiRefreshCw className={`${loading ? 'animate-spin' : ''}`} size={14} />
               <span>Actualiser</span>
@@ -474,7 +474,7 @@ export default function JournalPage() {
             
             <button 
               onClick={handleExport}
-              className="ml-2 px-3 py-2 rounded-lg bg-gradient-to-r from-violet-600 to-violet-500 text-white hover:from-violet-700 hover:to-violet-600 transition-all duration-300 flex items-center gap-1.5 text-sm shadow"
+              className="px-3 py-2 rounded-lg bg-gradient-to-r from-violet-600 to-violet-500 text-white hover:from-violet-700 hover:to-violet-600 transition-all duration-300 flex items-center gap-1.5 text-sm shadow"
             >
               <FiDownload size={14} />
               <span>Exporter CSV</span>
@@ -485,7 +485,7 @@ export default function JournalPage() {
         </CoreToolbarPortal>
 
         {/* Statistiques en ligne compactes - AMÉLIORÉES */}
-        <div className="grid grid-cols-4 gap-2 mb-3">
+        <div className="grid grid-cols-2 xl:grid-cols-4 gap-2 mb-3">
           <div className="bg-white rounded-lg p-2 border border-gray-200 shadow-sm">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -575,7 +575,7 @@ export default function JournalPage() {
       <div className="mb-4">
         <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-3">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            <div className="md:col-span-3 grid grid-cols-2 md:grid-cols-6 gap-2">
+            <div className="md:col-span-3 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-6 gap-2">
               <div className="col-span-1">
                 <label className="block text-xs font-medium text-gray-700 mb-1">Utilisateur</label>
                 <SomaneSelect
@@ -655,8 +655,8 @@ export default function JournalPage() {
       <div className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
         {/* En-tête du tableau avec actions compact */}
         <div className="px-3 py-2 border-b border-gray-200 bg-gradient-to-r from-gray-50 to-white">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
               <div className="flex items-center gap-1.5">
                 <input
                   type="checkbox"
@@ -693,7 +693,7 @@ export default function JournalPage() {
                 </div>
               )}
             </div>
-            <div className="flex items-center gap-1">
+            <div className="flex shrink-0 items-center gap-1">
               <button className="p-1 hover:bg-gray-100 rounded transition-colors text-gray-600">
                 <FiDownload size={14} />
               </button>
@@ -715,8 +715,13 @@ export default function JournalPage() {
         </div>
 
         {/* Tableau */}
-        <div className="overflow-x-auto">
-          <table className="min-w-full divide-y divide-gray-200">
+        <div
+          className="somane-responsive-table-scroll max-w-full overflow-x-auto"
+          role="region"
+          aria-label="Liste des événements du journal, défilement horizontal"
+          tabIndex={0}
+        >
+          <table className="w-full min-w-[760px] divide-y divide-gray-200">
             <thead>
               <tr className="bg-gradient-to-r from-gray-50 to-gray-100">
                 <th scope="col" className="px-3 py-2 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider border-r border-gray-300">

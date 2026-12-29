@@ -164,13 +164,12 @@ test('aucune entité mène toujours à la page dédiée', async ({ page }) => {
   await expect(page).toHaveURL(/\/no-entite$/);
 });
 
-test('le superutilisateur conserve le choix manuel et ne persiste pas le défaut', async ({ page }) => {
+test('le superutilisateur ouvre directement son entité par défaut', async ({ page }) => {
   const state = { defaultId: 101, defaultConfigured: true, defaultInvalid: false, superuser: true, setDefaultCalls: [] };
   await installEntityApi(page, state);
 
   await signIn(page);
-  await expect(page).toHaveURL(/\/select-entite$/);
-  await page.getByRole('row').filter({ hasText: 'Entité Bêta' }).getByRole('button', { name: 'Sélectionner' }).click();
   await expect(page).toHaveURL(/\/dashboard$/);
+  await expect(page.getByRole('button', { name: /Entité Alpha/ })).toBeVisible();
   expect(state.setDefaultCalls).toEqual([]);
 });
